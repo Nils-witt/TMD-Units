@@ -1,5 +1,5 @@
 import { type FormEvent, useState } from 'react';
-import { Alert, Button, Paper, TextField, Typography } from '@mui/material';
+import { Button, Paper, TextField, Typography } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import ErrorBanner from '../components/ErrorBanner';
 import { useSettings } from '../hooks/useSettings';
@@ -13,15 +13,11 @@ export default function SettingsPage() {
   // Null until edited, so the field shows the stored value once it loads.
   const [draft, setDraft] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const mapStyleUrl = draft ?? settings.mapStyleUrl;
 
-  const edit = (value: string) => {
-    setDraft(value);
-    setSaved(false);
-  };
+  const edit = (value: string) => setDraft(value);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -29,8 +25,10 @@ export default function SettingsPage() {
     setError(null);
     try {
       await saveSettings({ mapStyleUrl: mapStyleUrl.trim() });
-      setDraft(null);
-      setSaved(true);
+      // The browser keeps enforcing the Content-Security-Policy this page
+      // was loaded with, which allows only the old style's origin: reload to
+      // get one that allows the new style's tiles, sprites and fonts.
+      window.location.reload();
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -44,7 +42,6 @@ export default function SettingsPage() {
         {t('settings.mapSection')}
       </Typography>
       <ErrorBanner message={error ?? loadError} />
-      {saved && <Alert severity="success">{t('settings.saved')}</Alert>}
       <TextField
         label={t('settings.mapStyleUrl')}
         placeholder="https://example.com/style.json"

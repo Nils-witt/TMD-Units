@@ -375,8 +375,7 @@
     "mapSection": "Karte",
     "mapStyleUrl": "URL des Kartenstils",
     "mapStyleUrlHelp": "URL eines MapLibre-Style-JSON, gilt für alle Benutzer. Kacheln, Sprites und Schriften müssen vom selben Host kommen. Leer lassen, um OpenStreetMap zu verwenden.",
-    "useDefault": "OpenStreetMap verwenden",
-    "saved": "Einstellungen gespeichert."
+    "useDefault": "OpenStreetMap verwenden"
   },
   "syncPage": {
     "identityTitle": "Diese Instanz",

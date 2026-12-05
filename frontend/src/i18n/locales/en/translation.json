@@ -375,8 +375,7 @@
     "mapSection": "Map",
     "mapStyleUrl": "Map style URL",
     "mapStyleUrlHelp": "URL of a MapLibre style JSON, used by everyone. Its tiles, sprites and fonts must be served from the same host. Leave empty to use OpenStreetMap.",
-    "useDefault": "Use OpenStreetMap",
-    "saved": "Settings saved."
+    "useDefault": "Use OpenStreetMap"
   },
   "syncPage": {
     "identityTitle": "This instance",
