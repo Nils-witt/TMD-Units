@@ -32,8 +32,9 @@ Clients in the TMD stack: the [TMD-API](https://github.com/Nils-witt/TMD-API) re
 ## Quick start
 
 ```sh
-make db                                   # start Postgres via docker compose
-ADMIN_PASSWORD=change-me make run         # build UI + server, run on :8080
+docker compose up -d postgres                       # start Postgres (the DATABASE_URL default)
+npm --prefix frontend ci && npm --prefix frontend run build   # build the UI that go:embed picks up
+ADMIN_PASSWORD=change-me go run .                   # run on :8080
 ```
 
 On startup, if no account is an administrator (on first start, or after SSO group sync revoked the role from everyone), a local administrator is created from `ADMIN_USERNAME` (default `admin`) and `ADMIN_PASSWORD`. Existing accounts are never promoted: if `ADMIN_USERNAME` is taken, the server logs a warning and you need to pick an unused name. With SSO configured, `ADMIN_PASSWORD` is optional: without it no local account is created, and administrators come from `OIDC_ADMIN_GROUP` (see below); if that isn't set either, the server logs a warning that nobody can manage users. Without SSO, startup fails if there is no administrator and no `ADMIN_PASSWORD`.
@@ -74,13 +75,13 @@ B then lists A's units right away and every poll interval ("full sync"), and fol
 
 ## Development
 
-Run the Go server (`go run .`) and, in another terminal, `make dev-frontend`. Vite serves the UI with hot reload on http://localhost:5173 and proxies `/api` to `:8080`.
+Run the Go server (`go run .`) and, in another terminal, `npm --prefix frontend run dev`. Vite serves the UI with hot reload on http://localhost:5173 and proxies `/api` to `:8080`.
 
 Format and lint the UI with `npm run format` and `npm run lint` in `frontend/`.
 
 `npm install` in `frontend/` sets up a [Husky](https://typicode.github.io/husky/) pre-commit hook (`frontend/.husky/pre-commit`) that runs `oxlint`, `golangci-lint run` and `govulncheck`. Install the Go tools first (`brew install golangci-lint govulncheck`, or `go install golang.org/x/vuln/cmd/govulncheck@latest`). Skip the hook with `git commit --no-verify`.
 
-`go build` embeds whatever is in `frontend/dist`, so run `npm run build` in `frontend/` before building the binary (`make build` does this).
+`go build` embeds whatever is in `frontend/dist`, so run `npm run build` in `frontend/` before building the binary (the Dockerfile does this).
 
 ## CI
 
