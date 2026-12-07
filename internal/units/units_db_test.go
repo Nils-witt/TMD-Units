@@ -44,7 +44,12 @@ func TestPatchWithoutChangesWritesNothing(t *testing.T) {
 	ts := time.Now().UTC().Truncate(time.Second)
 	in := Input{Name: rand.Text()[:8] + "-noop", Position: &Position{Latitude: 51, Longitude: 10, Timestamp: ts}}
 
-	unit, err := s.Create(ctx, in, user)
+	created, err := s.Create(ctx, in, user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// As stored: PostgreSQL keeps microseconds, the clock may have more.
+	unit, err := s.Get(ctx, created.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
