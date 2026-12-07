@@ -2,6 +2,33 @@
 
 A Go web server (net/http + GORM + PostgreSQL) with JWT-based login (`Authorization: Bearer` tokens backed by revocable server-side sessions). The UI in `frontend/` (Vite + React, MUI, React Router, TanStack Query, i18next with English and German) follows the structure of [TMD-Tiles](https://github.com/Nils-witt/TMD-Tiles)'s frontend and is built and embedded into the Go binary.
 
+In the TMD stack it is the units server of Universam: the [TMD-API](https://github.com/Nils-witt/TMD-API) follows its units' FMS statuses and positions, and dispatch systems alarm units through it. To run it behind a reverse proxy (TLS, forwarded headers, WebSockets, rate limiting), see [docs/REVERSE-PROXY.md](docs/REVERSE-PROXY.md).
+
+## Features
+
+- **Units** with a name, tactical name and symbol, live **positions** (with a position history) and an **FMS status** (0-9). FMS 0, 5 and 9 are **status requests** that wait to be acknowledged instead of changing the status.
+- **Alarms** sent to a unit by other systems (e.g. a dispatch system), kept as a history and pushed live.
+- **Live updates** of every unit change over a WebSocket (`/api/units/events`).
+- **CSV import and export** of units.
+- **Map** of the units (MapLibre; OpenStreetMap or any style an administrator sets).
+- **Sync between instances**: mirror the units of other instances, signed with each instance's key pair.
+- **Users**: local accounts and OpenID Connect SSO with group sync and an admin group; API tokens, RS256 API keys and OIDC access tokens for API clients.
+- **Service discovery** over RabbitMQ: hands the TMD API its token automatically.
+- **Audit log** of sign-ins and changes, with optional retention.
+- **Web UI** embedded in the binary, in English and German.
+
+## Dependencies
+
+| Dependency | Required | Used for |
+|---|---|---|
+| PostgreSQL | yes | Units, positions, alarms, users, tokens, sync remotes, audit log |
+| Disk (`KEYS_DIR`) | yes | The instance's sync identity (server UUID and RSA key pair) |
+| OpenID Connect provider (Keycloak, Authentik, ...) | no | SSO sign-in, group sync, accepting other apps' access tokens |
+| RabbitMQ | no | Service discovery for the TMD services |
+| Other go-unit-mangement instances | no | Sync remotes |
+
+Clients in the TMD stack: the [TMD-API](https://github.com/Nils-witt/TMD-API) reads the units with a service token, and other web apps (e.g. MapExplorer) can call the API from the browser.
+
 ## Quick start
 
 ```sh
@@ -79,6 +106,38 @@ Behind a reverse proxy, set `TRUSTED_PROXIES` to its addresses (comma-separated 
 
 The unit position history is kept forever unless `POSITION_HISTORY_RETENTION` is set to a duration (e.g. `720h` for 30 days); older positions are then deleted hourly, except each unit's newest one.
 
+| Variable | Default | Description |
+|---|---|---|
+| `ADDR` | `:8080` | Listen address |
+| `DATABASE_URL` | `postgres://app:app@localhost:5432/app?sslmode=disable` | PostgreSQL connection string |
+| `SESSION_TTL` | `24h` | How long a sign-in lasts |
+| `JWT_SECRET` | random per start | Signs the sign-in tokens, at least 32 bytes |
+| `COOKIE_SECURE` | `false` | Mark the SSO sign-in cookie HTTPS-only; `true` behind HTTPS |
+| `INSTANCE_NAME` | empty | Deployment name in the title, header and login page |
+| `KEYS_DIR` | `./data/keys` | Server UUID and RSA key pair for sync |
+| `TRUSTED_PROXIES` | empty | IPs/CIDRs of reverse proxies whose `X-Forwarded-For`/`X-Real-IP` name the client |
+| `CORS_ALLOWED_ORIGINS` | empty (same-origin only) | Origins of other web apps allowed to call the API |
+| `AUDIT_LOG_RETENTION` | `0` (forever) | How long audit log entries are kept, e.g. `2160h` |
+| `POSITION_HISTORY_RETENTION` | `0` (forever) | How long positions are kept; each unit's newest one always stays |
+| `ADMIN_USERNAME` | `admin` | Local administrator created when nobody is one |
+| `ADMIN_PASSWORD` | empty | Its password; required without SSO when there is no administrator |
+| `OIDC_ISSUER_URL`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_REDIRECT_URL` | empty (SSO off) | SSO; set all four. Redirect URL `<public URL>/api/auth/oidc/callback` |
+| `OIDC_DISPLAY_NAME` | `SSO` | Label of the SSO button |
+| `OIDC_GROUPS_CLAIM` | `groups` | Claim listing the user's groups |
+| `OIDC_ADMIN_GROUP` | empty | Group whose members are administrators (synced at each sign-in) |
+| `OIDC_EXTRA_SCOPES` | empty | Extra scopes to request, e.g. `groups` for Dex |
+| `OIDC_ACCESS_TOKEN_AUDIENCE` | empty (off) | Accept OIDC access tokens whose `aud` holds one of these (comma-separated) |
+| `OIDC_ACCESS_TOKEN_ISSUERS` | empty | Further issuers whose access tokens are accepted |
+| `AMQP_URL` | empty (off) | RabbitMQ for service discovery |
+| `SERVICE_DISCOVERY_SECRET` | empty (off) | Secret shared by the TMD services, at least 32 bytes |
+| `SERVICE_URL` | empty | URL the other services reach this server at, e.g. `http://units:8080` |
+| `SERVICE_TOKEN_CLIENTS` | `api` | Services that get an API token over service discovery |
+| `SERVICE_TOKEN_TTL` | `168h` | Lifetime of those tokens (at least `1h`) |
+| `SERVICE_ANNOUNCE_INTERVAL` | `1m` | How often the server announces itself |
+| `TZ` | system | Time zone |
+
+Behind a reverse proxy, see [docs/REVERSE-PROXY.md](docs/REVERSE-PROXY.md) for `TRUSTED_PROXIES`, `COOKIE_SECURE` and what the proxy must do.
+
 ### Service discovery
 
 With `AMQP_URL` and `SERVICE_DISCOVERY_SECRET` (shared by the TMD services, at least 32 bytes) set, the server announces itself at `SERVICE_URL` (e.g. `http://units:8080`) on the RabbitMQ topic exchange `tmd.services` every `SERVICE_ANNOUNCE_INTERVAL` (default `1m`), and hands API tokens to the services listed in `SERVICE_TOKEN_CLIENTS` (default `api`): the TMD API finds the units server this way, without a hand-made token. Requests and replies are signed with the secret, and the token travels encrypted. Each token acts as the account `service:<client>` (created on first use; not an administrator, no password, so nobody can sign in as it), lasts `SERVICE_TOKEN_TTL` (default `168h`) and replaces the token that instance of the service had before. Issued tokens appear in the audit log. Deleting the account ends its tokens; the service gets a new one on its next 401. `internal/servicebus` is a verbatim copy of the tile server's package (also in address-serv and the API); keep all copies identical.
@@ -112,6 +171,9 @@ The full API is described in [`api/openapi.yaml`](api/openapi.yaml) (OpenAPI 3.1
 | GET    | `/api/users/{id}/api-keys` | List the user's API keys (admin) |
 | POST   | `/api/users/{id}/api-keys` | `{id, name, publicKeyPem}`: register a public key (admin) |
 | DELETE | `/api/users/{id}/api-keys/{keyId}` | Delete an API key (admin) |
+| GET    | `/api/users/{id}/tokens` | List the user's API tokens (admin) |
+| POST   | `/api/users/{id}/tokens` | Issue an API token (admin) |
+| DELETE | `/api/users/{id}/tokens/{tokenId}` | Revoke an API token (admin) |
 | GET    | `/api/groups`      | List groups with members (admin)     |
 | GET    | `/api/settings`    | `{mapStyleUrl}`: instance-wide settings |
 | PUT    | `/api/settings`    | `{mapStyleUrl}`; empty restores the default (admin) |
@@ -127,7 +189,11 @@ The full API is described in [`api/openapi.yaml`](api/openapi.yaml) (OpenAPI 3.1
 | GET    | `/api/units`       | List units                           |
 | POST   | `/api/units`       | `{name, position?: {lat, lon, height?, accuracy?, speed?, course?, timestamp?}, symbol?, tacticalName?}` |
 | GET    | `/api/units/events` | WebSocket pushing `{type, id, unit?}` on every unit create/update/delete |
+| GET    | `/api/units/csv`   | Export the local units as CSV        |
+| POST   | `/api/units/csv`   | Import units from CSV (up to 4 MiB)  |
 | GET    | `/api/units/{id}`  | Get unit by UUID                     |
+| PUT    | `/api/units/{id}/position` | Sets the unit's position |
+| DELETE | `/api/units/{id}/position` | Clears the unit's position |
 | PUT    | `/api/units/{id}/status` | `{code: 0-9, timestamp?}`: sets the FMS status; the same status again changes nothing. 0, 5 and 9 are requests: the status stays, and the unit's request of that code is replaced, pending |
 | POST   | `/api/units/{id}/status-requests/{code}/acknowledge` | Acknowledges the unit's request of code 0, 5 or 9; a synced unit's at its remote |
 | DELETE | `/api/units/{id}/status` | Clears the FMS status |
