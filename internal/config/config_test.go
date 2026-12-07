@@ -14,6 +14,7 @@ func TestLoadOIDCAccessTokens(t *testing.T) {
 		"OIDC_CLIENT_SECRET": "secret",
 		"OIDC_REDIRECT_URL":  "https://app.example/api/auth/oidc/callback",
 	}
+
 	tests := []struct {
 		name          string
 		env           map[string]string
@@ -22,28 +23,32 @@ func TestLoadOIDCAccessTokens(t *testing.T) {
 		wantAudiences []string
 	}{
 		{"disabled", nil, false, false, nil},
-		{"audience with sso", map[string]string{"OIDC_ACCESS_TOKEN_AUDIENCE": " api , ,client"}, true, false, []string{"api", "client"}},
-		{"audience with extra issuer", map[string]string{"OIDC_ACCESS_TOKEN_AUDIENCE": "api", "OIDC_ACCESS_TOKEN_ISSUERS": "https://idp.example"}, false, false, []string{"api"}},
-		{"audience without issuer", map[string]string{"OIDC_ACCESS_TOKEN_AUDIENCE": "api"}, false, true, nil},
-		{"issuer without audience", map[string]string{"OIDC_ACCESS_TOKEN_ISSUERS": "https://idp.example"}, true, true, nil},
+		{"audience with sso", map[string]string{envAccessTokenAudience: " api , ,client"}, true, false, []string{clientAPI, "client"}},                                              //nolint:gosec // G101: variable names, not credentials
+		{"audience with extra issuer", map[string]string{envAccessTokenAudience: clientAPI, "OIDC_ACCESS_TOKEN_ISSUERS": "https://idp.example"}, false, false, []string{clientAPI}}, //nolint:gosec // G101: variable names, not credentials
+		{"audience without issuer", map[string]string{envAccessTokenAudience: clientAPI}, false, true, nil},
+		{"issuer without audience", map[string]string{"OIDC_ACCESS_TOKEN_ISSUERS": "https://idp.example"}, true, true, nil}, //nolint:gosec // G101: variable names, not credentials
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			for _, k := range []string{"OIDC_ISSUER_URL", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET", "OIDC_REDIRECT_URL", "OIDC_ACCESS_TOKEN_AUDIENCE", "OIDC_ACCESS_TOKEN_ISSUERS"} {
+			for _, k := range []string{"OIDC_ISSUER_URL", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET", "OIDC_REDIRECT_URL", envAccessTokenAudience, "OIDC_ACCESS_TOKEN_ISSUERS"} {
 				t.Setenv(k, "")
 			}
+
 			if tc.sso {
 				for k, v := range sso {
 					t.Setenv(k, v)
 				}
 			}
+
 			for k, v := range tc.env {
 				t.Setenv(k, v)
 			}
+
 			cfg, err := Load()
 			if (err != nil) != tc.wantErr {
 				t.Fatalf("err = %v, want error %t", err, tc.wantErr)
 			}
+
 			if err == nil && !slices.Equal(cfg.OIDC.AccessTokenAudiences, tc.wantAudiences) {
 				t.Errorf("audiences = %q, want %q", cfg.OIDC.AccessTokenAudiences, tc.wantAudiences)
 			}
@@ -53,10 +58,13 @@ func TestLoadOIDCAccessTokens(t *testing.T) {
 
 func TestLoadAdminPasswordLength(t *testing.T) {
 	t.Setenv("ADMIN_PASSWORD", strings.Repeat("x", 72))
+
 	if _, err := Load(); err != nil {
 		t.Fatalf("72 bytes: err = %v, want nil", err)
 	}
+
 	t.Setenv("ADMIN_PASSWORD", strings.Repeat("x", 73))
+
 	if _, err := Load(); err == nil {
 		t.Fatal("73 bytes: err = nil, want error")
 	}
@@ -76,10 +84,12 @@ func TestLoadPositionHistoryRetention(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.value, func(t *testing.T) {
 			t.Setenv("POSITION_HISTORY_RETENTION", tc.value)
+
 			cfg, err := Load()
 			if (err != nil) != tc.wantErr {
 				t.Fatalf("err = %v, want error %t", err, tc.wantErr)
 			}
+
 			if err == nil && cfg.PositionHistoryRetention != tc.want {
 				t.Errorf("retention = %s, want %s", cfg.PositionHistoryRetention, tc.want)
 			}
@@ -106,10 +116,12 @@ func TestLoadCORSAllowedOrigins(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.raw, func(t *testing.T) {
 			t.Setenv("CORS_ALLOWED_ORIGINS", tc.raw)
+
 			cfg, err := Load()
 			if (err != nil) != tc.wantErr {
 				t.Fatalf("err = %v, want error %t", err, tc.wantErr)
 			}
+
 			if err == nil && !slices.Equal(cfg.CORSAllowedOrigins, tc.want) {
 				t.Errorf("origins = %q, want %q", cfg.CORSAllowedOrigins, tc.want)
 			}

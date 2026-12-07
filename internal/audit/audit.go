@@ -5,17 +5,17 @@ package audit
 import (
 	"context"
 	"fmt"
+	"go-unit-mangement/internal/models"
 	"log/slog"
 	"time"
 
 	"gorm.io/gorm"
-
-	"go-unit-mangement/internal/models"
 )
 
 // Action names what an entry records.
 type Action string
 
+// Actions.
 const (
 	ActionLogin       Action = "auth.login"
 	ActionLoginFailed Action = "auth.login_failed"
@@ -29,7 +29,7 @@ const (
 	// names the user it acts as.
 	ActionAPIKeyCreate Action = "api_key.create"
 	ActionAPIKeyDelete Action = "api_key.delete"
-	// ActionSyncRemote* target the sync remote.
+	// The sync remote actions target the sync remote.
 	ActionSyncRemoteCreate  Action = "sync_remote.create"
 	ActionSyncRemoteUpdate  Action = "sync_remote.update"
 	ActionSyncRemoteDelete  Action = "sync_remote.delete"
@@ -57,8 +57,8 @@ const (
 	TargetSyncRemote = "sync_remote"
 )
 
+// DefaultLimit and MaxLimit bound how many entries List returns.
 const (
-	// DefaultLimit and MaxLimit bound how many entries List returns.
 	DefaultLimit = 100
 	MaxLimit     = 500
 )
@@ -89,10 +89,12 @@ type Filter struct {
 	Since, To  time.Time
 }
 
+// Service records and lists audit entries.
 type Service struct {
 	db *gorm.DB
 }
 
+// NewService returns a Service on db.
 func NewService(db *gorm.DB) *Service {
 	return &Service{db: db}
 }
@@ -126,25 +128,32 @@ func (s *Service) List(ctx context.Context, f Filter) ([]models.AuditLog, error)
 	if f.Limit <= 0 || f.Limit > MaxLimit {
 		f.Limit = DefaultLimit
 	}
+
 	query := s.db.WithContext(ctx)
 	if f.BeforeID != 0 {
 		query = query.Where("id < ?", f.BeforeID)
 	}
+
 	if f.Action != "" {
 		query = query.Where("action = ?", string(f.Action))
 	}
+
 	if f.ActorID != 0 {
 		query = query.Where("actor_id = ?", f.ActorID)
 	}
+
 	if f.TargetType != "" {
 		query = query.Where("target_type = ?", f.TargetType)
 	}
+
 	if f.TargetID != "" {
 		query = query.Where("target_id = ?", f.TargetID)
 	}
+
 	if !f.Since.IsZero() {
 		query = query.Where("created_at >= ?", f.Since)
 	}
+
 	if !f.To.IsZero() {
 		query = query.Where("created_at <= ?", f.To)
 	}
@@ -154,6 +163,7 @@ func (s *Service) List(ctx context.Context, f Filter) ([]models.AuditLog, error)
 	if err := query.Order("id DESC").Limit(f.Limit).Find(&entries).Error; err != nil {
 		return nil, fmt.Errorf("list audit log: %w", err)
 	}
+
 	return entries, nil
 }
 
@@ -162,6 +172,7 @@ func (s *Service) List(ctx context.Context, f Filter) ([]models.AuditLog, error)
 func (s *Service) Cleanup(ctx context.Context, retention, interval time.Duration) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
+
 	for {
 		select {
 		case <-ctx.Done():

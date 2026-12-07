@@ -2,12 +2,11 @@ package server
 
 import (
 	"errors"
-	"log/slog"
-	"net/http"
-
 	"go-unit-mangement/internal/audit"
 	"go-unit-mangement/internal/auth"
 	"go-unit-mangement/internal/settings"
+	"log/slog"
+	"net/http"
 )
 
 // settingsBody is both the response and the request body; empty fields mean
@@ -16,7 +15,7 @@ type settingsBody struct {
 	MapStyleURL string `json:"mapStyleUrl"`
 }
 
-func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleGetSettings(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, settingsBody{MapStyleURL: s.settings.Get().MapStyleURL})
 }
 
@@ -25,6 +24,7 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req) {
 		return
 	}
+
 	changed, err := s.settings.Update(r.Context(), settings.Settings{MapStyleURL: req.MapStyleURL})
 	switch {
 	case errors.Is(err, settings.ErrInvalid):
@@ -33,11 +33,14 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		slog.Error("update settings", "err", err)
 		writeError(w, http.StatusInternalServerError, "internal error")
+
 		return
 	}
+
 	if len(changed) > 0 {
 		slog.Info("settings updated", "by", auth.UserFromContext(r.Context()).Username, "changed", changed)
 		s.record(r, audit.Entry{Action: audit.ActionSettingsUpdate, Details: map[string]any{"changed": changed}})
 	}
+
 	s.handleGetSettings(w, r)
 }

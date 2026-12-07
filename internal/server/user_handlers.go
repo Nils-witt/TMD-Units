@@ -2,15 +2,17 @@ package server
 
 import (
 	"errors"
+	"go-unit-mangement/internal/audit"
+	"go-unit-mangement/internal/auth"
+	"go-unit-mangement/internal/models"
 	"log/slog"
 	"net/http"
 	"strconv"
 	"time"
-
-	"go-unit-mangement/internal/audit"
-	"go-unit-mangement/internal/auth"
-	"go-unit-mangement/internal/models"
 )
+
+// detailUserID is the audit detail key that names the user an action is about.
+const detailUserID = "userId"
 
 type createUserRequest struct {
 	Username string `json:"username"`
@@ -56,10 +58,12 @@ func (s *Server) handleListUsers(w http.ResponseWriter, r *http.Request) {
 		writeUserError(w, err)
 		return
 	}
+
 	resp := make([]userResponse, len(users))
 	for i := range users {
 		resp[i] = s.toUserResponse(&users[i])
 	}
+
 	writeJSON(w, http.StatusOK, resp)
 }
 
@@ -68,11 +72,13 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req) {
 		return
 	}
+
 	user, err := s.auth.CreateUser(r.Context(), req.Username, req.Password, req.IsAdmin)
 	if err != nil {
 		writeUserError(w, err)
 		return
 	}
+
 	slog.Info("user created", "by", auth.UserFromContext(r.Context()).Username, "user", user.Username, "isAdmin", user.IsAdmin)
 	s.record(r, audit.Entry{
 		Action: audit.ActionUserCreate, TargetType: audit.TargetUser, TargetID: formatID(user.ID), TargetName: user.Username,
@@ -86,43 +92,52 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+
 	var req updateUserRequest
 	if !decodeJSON(w, r, &req) {
 		return
 	}
+
 	current := auth.UserFromContext(r.Context())
 	// Otherwise the last administrator could lock everyone out of user management.
 	if id == current.ID && !req.IsAdmin {
 		writeError(w, http.StatusBadRequest, "you cannot remove your own administrator role")
 		return
 	}
+
 	target, err := s.auth.GetUser(r.Context(), id)
 	if err != nil {
 		writeUserError(w, err)
 		return
 	}
+
 	if s.oidc.ManagesAdminRole() {
 		if s.adminManaged(target) && target.IsAdmin != req.IsAdmin {
 			writeError(w, http.StatusBadRequest, "the administrator role of SSO accounts is managed by the provider's groups")
 			return
 		}
 	}
+
 	user, err := s.auth.UpdateUser(r.Context(), id, req.IsAdmin, req.Password)
 	if err != nil {
 		writeUserError(w, err)
 		return
 	}
+
 	slog.Info("user updated", "by", current.Username, "user", user.Username, "isAdmin", user.IsAdmin, "passwordChanged", req.Password != "")
+
 	if target.IsAdmin != user.IsAdmin || req.Password != "" {
 		details := map[string]any{"passwordChanged": req.Password != ""}
 		if target.IsAdmin != user.IsAdmin {
 			details["isAdmin"] = user.IsAdmin
 		}
+
 		s.record(r, audit.Entry{
 			Action: audit.ActionUserUpdate, TargetType: audit.TargetUser, TargetID: formatID(user.ID), TargetName: user.Username,
 			Details: details,
 		})
 	}
+
 	writeJSON(w, http.StatusOK, s.toUserResponse(user))
 }
 
@@ -131,16 +146,19 @@ func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+
 	current := auth.UserFromContext(r.Context())
 	if id == current.ID {
 		writeError(w, http.StatusBadRequest, "you cannot delete your own account")
 		return
 	}
+
 	deleted, err := s.auth.DeleteUser(r.Context(), id)
 	if err != nil {
 		writeUserError(w, err)
 		return
 	}
+
 	slog.Info("user deleted", "by", current.Username, "id", id)
 	s.record(r, audit.Entry{Action: audit.ActionUserDelete, TargetType: audit.TargetUser, TargetID: formatID(id), TargetName: deleted.Username})
 	w.WriteHeader(http.StatusNoContent)
@@ -153,6 +171,7 @@ func (s *Server) handleCreateToken(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+
 	var req createTokenRequest
 	if !decodeJSON(w, r, &req) {
 		return
@@ -162,15 +181,17 @@ func (s *Server) handleCreateToken(w http.ResponseWriter, r *http.Request) {
 		writeUserError(w, auth.ErrInvalidTokenTTL)
 		return
 	}
+
 	token, session, err := s.auth.CreateToken(r.Context(), id, req.Name, time.Duration(req.TTLSeconds)*time.Second)
 	if err != nil {
 		writeUserError(w, err)
 		return
 	}
+
 	slog.Info("api token created", "by", auth.UserFromContext(r.Context()).Username, "user", session.User.Username, "token", session.ID, "name", session.Name, "expiresAt", session.ExpiresAt)
 	s.record(r, audit.Entry{
 		Action: audit.ActionTokenCreate, TargetType: audit.TargetToken, TargetID: formatID(session.ID), TargetName: session.Name,
-		Details: map[string]any{"userId": session.UserID, "username": session.User.Username, "expiresAt": session.ExpiresAt},
+		Details: map[string]any{detailUserID: session.UserID, "username": session.User.Username, "expiresAt": session.ExpiresAt},
 	})
 	writeJSON(w, http.StatusCreated, createdTokenResponse{
 		apiTokenResponse: toAPITokenResponse(session),
@@ -184,15 +205,18 @@ func (s *Server) handleListTokens(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+
 	tokens, err := s.auth.ListTokens(r.Context(), id)
 	if err != nil {
 		writeUserError(w, err)
 		return
 	}
+
 	resp := make([]apiTokenResponse, len(tokens))
 	for i := range tokens {
 		resp[i] = toAPITokenResponse(&tokens[i])
 	}
+
 	writeJSON(w, http.StatusOK, resp)
 }
 
@@ -201,21 +225,26 @@ func (s *Server) handleRevokeToken(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+
 	tokenID, err := strconv.ParseUint(r.PathValue("tokenId"), 10, 0)
 	if err != nil || tokenID == 0 {
 		writeError(w, http.StatusNotFound, auth.ErrTokenNotFound.Error())
 		return
 	}
+
 	token, err := s.auth.RevokeToken(r.Context(), id, uint(tokenID))
 	if err != nil {
 		writeUserError(w, err)
 		return
 	}
+
 	slog.Info("api token revoked", "by", auth.UserFromContext(r.Context()).Username, "user", id, "token", tokenID)
-	details := map[string]any{"userId": id}
+
+	details := map[string]any{detailUserID: id}
 	if user, err := s.auth.GetUser(r.Context(), id); err == nil {
 		details["username"] = user.Username
 	}
+
 	s.record(r, audit.Entry{
 		Action: audit.ActionTokenRevoke, TargetType: audit.TargetToken, TargetID: formatID(token.ID), TargetName: token.Name,
 		Details: details,
@@ -232,6 +261,7 @@ func userIDFromPath(w http.ResponseWriter, r *http.Request) (uint, bool) {
 		writeError(w, http.StatusNotFound, "user not found")
 		return 0, false
 	}
+
 	return uint(id), true
 }
 

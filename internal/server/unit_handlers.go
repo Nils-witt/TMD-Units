@@ -1,9 +1,15 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"go-unit-mangement/internal/audit"
+	"go-unit-mangement/internal/auth"
+	"go-unit-mangement/internal/models"
+	"go-unit-mangement/internal/remotesync"
+	"go-unit-mangement/internal/units"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -11,12 +17,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-
-	"go-unit-mangement/internal/audit"
-	"go-unit-mangement/internal/auth"
-	"go-unit-mangement/internal/models"
-	"go-unit-mangement/internal/remotesync"
-	"go-unit-mangement/internal/units"
 )
 
 type positionJSON struct {
@@ -127,6 +127,7 @@ func (st *statusJSON) status() *units.Status {
 	if st.Timestamp != nil {
 		ts = *st.Timestamp
 	}
+
 	return &units.Status{Code: *st.Code, Timestamp: ts}
 }
 
@@ -152,15 +153,19 @@ func toUnitResponse(u *models.Unit) unitResponse {
 	for i, r := range u.StatusRequests {
 		resp.Requests[i] = statusRequestJSON{Code: r.Code, Timestamp: r.Timestamp, AcknowledgedAt: r.AcknowledgedAt, AcknowledgedBy: r.AcknowledgedBy}
 	}
+
 	if resp.Attributes == nil {
 		resp.Attributes = []models.UnitAttribute{}
 	}
+
 	if u.SyncRemote != nil {
 		resp.SyncedFrom = &syncRemoteRefResponse{ID: u.SyncRemote.ID, Name: u.SyncRemote.Name}
 	}
+
 	if u.Status != nil && u.StatusTimestamp != nil {
 		resp.Status = &statusJSON{Code: u.Status, Timestamp: u.StatusTimestamp}
 	}
+
 	if u.HasPosition() {
 		resp.Position = &positionJSON{
 			Lat:       *u.Latitude,
@@ -172,6 +177,7 @@ func toUnitResponse(u *models.Unit) unitResponse {
 			Timestamp: u.PositionTimestamp,
 		}
 	}
+
 	return resp
 }
 
@@ -184,11 +190,10 @@ type positionHistoryEntry struct {
 
 func toPositionHistoryEntry(p *models.UnitPosition) positionHistoryEntry {
 	ts := p.Timestamp
+
 	return positionHistoryEntry{
-		positionJSON: positionJSON{
-			Lat: p.Latitude, Lon: p.Longitude, Height: p.Height, Accuracy: p.Accuracy,
-			Speed: p.Speed, Course: p.Course, Timestamp: &ts,
-		},
+		Lat: p.Latitude, Lon: p.Longitude, Height: p.Height, Accuracy: p.Accuracy,
+		Speed: p.Speed, Course: p.Course, Timestamp: &ts,
 		RecordedAt: p.CreatedAt,
 		RecordedBy: toUserRef(p.RecordedBy),
 	}
@@ -198,6 +203,7 @@ func toUserRef(u *models.User) *userRefResponse {
 	if u == nil {
 		return nil
 	}
+
 	return &userRefResponse{ID: u.ID, Username: u.Username}
 }
 
@@ -218,7 +224,9 @@ func rejectGroups(w http.ResponseWriter, present, isAdmin bool) bool {
 	if !present || isAdmin {
 		return false
 	}
+
 	writeError(w, http.StatusForbidden, errGroupsAdminOnly.Error())
+
 	return true
 }
 
@@ -229,6 +237,7 @@ func (p *positionJSON) position() *units.Position {
 	if p.Timestamp != nil {
 		ts = *p.Timestamp
 	}
+
 	return &units.Position{
 		Latitude: p.Lat, Longitude: p.Lon, Height: p.Height, Accuracy: p.Accuracy,
 		Speed: p.Speed, Course: p.Course, Timestamp: ts,
@@ -245,7 +254,9 @@ func rejectPosition(w http.ResponseWriter, position json.RawMessage) bool {
 	if position == nil {
 		return false
 	}
+
 	writeError(w, http.StatusBadRequest, errPositionInUnitBody.Error())
+
 	return true
 }
 
@@ -258,7 +269,9 @@ func rejectStatus(w http.ResponseWriter, status json.RawMessage) bool {
 	if status == nil {
 		return false
 	}
+
 	writeError(w, http.StatusBadRequest, errStatusInUnitBody.Error())
+
 	return true
 }
 
@@ -279,27 +292,35 @@ func (req *unitPatchRequest) patch() (func(*units.Input), error) {
 		if f.raw == nil {
 			continue
 		}
+
 		if err := json.Unmarshal(f.raw, f.v); err != nil {
 			return nil, err
 		}
 	}
+
 	if string(req.Name) == "null" {
 		return nil, units.ErrInvalidName
 	}
+
 	patched := fields.input()
+
 	return func(in *units.Input) {
 		if req.Name != nil {
 			in.Name = patched.Name
 		}
+
 		if req.Symbol != nil {
 			in.Symbol = patched.Symbol
 		}
+
 		if req.TacticalName != nil {
 			in.TacticalName = patched.TacticalName
 		}
+
 		if req.Attributes != nil {
 			in.Attributes = patched.Attributes
 		}
+
 		if req.GroupIDs != nil {
 			in.GroupIDs = patched.GroupIDs
 		}
@@ -312,10 +333,12 @@ func (s *Server) handleListUnits(w http.ResponseWriter, r *http.Request) {
 		writeUnitError(w, err)
 		return
 	}
+
 	resp := make([]unitResponse, len(list))
 	for i := range list {
 		resp[i] = toUnitResponse(&list[i])
 	}
+
 	writeJSON(w, http.StatusOK, resp)
 }
 
@@ -324,11 +347,13 @@ func (s *Server) handleGetUnit(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+
 	unit, err := s.units.Get(r.Context(), id)
 	if err != nil {
 		writeUnitError(w, err)
 		return
 	}
+
 	writeJSON(w, http.StatusOK, toUnitResponse(unit))
 }
 
@@ -336,50 +361,71 @@ func (s *Server) handleGetUnit(w http.ResponseWriter, r *http.Request) {
 // position history. since and to are zero when absent.
 func parseHistoryQuery(q url.Values) (limit int, since, to time.Time, err error) {
 	limit = units.MaxHistoryLimit
+
 	if v := q.Get("limit"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 || n > units.MaxHistoryLimit {
 			return 0, time.Time{}, time.Time{}, fmt.Errorf("limit must be between 1 and %d", units.MaxHistoryLimit)
 		}
+
 		limit = n
 	}
+
 	if v := q.Get("since"); v != "" {
 		since, err = time.Parse(time.RFC3339, v)
 		if err != nil {
 			return 0, time.Time{}, time.Time{}, errors.New("since must be an RFC 3339 timestamp")
 		}
 	}
+
 	if v := q.Get("to"); v != "" {
 		to, err = time.Parse(time.RFC3339, v)
 		if err != nil {
 			return 0, time.Time{}, time.Time{}, errors.New("to must be an RFC 3339 timestamp")
 		}
+
 		if !since.IsZero() && to.Before(since) {
 			return 0, time.Time{}, time.Time{}, errors.New("to must not be before since")
 		}
 	}
+
 	return limit, since, to, nil
 }
 
 func (s *Server) handleUnitPositions(w http.ResponseWriter, r *http.Request) {
+	serveUnitHistory(w, r, s.units.History, toPositionHistoryEntry)
+}
+
+// serveUnitHistory answers with the entries list returns for the unit in the
+// path, filtered by the limit, since and to query parameters, each converted
+// for the response.
+func serveUnitHistory[E, R any](
+	w http.ResponseWriter, r *http.Request,
+	list func(ctx context.Context, id uuid.UUID, limit int, since, to time.Time) ([]E, error),
+	convert func(*E) R,
+) {
 	id, ok := unitIDFromPath(w, r)
 	if !ok {
 		return
 	}
+
 	limit, since, to, err := parseHistoryQuery(r.URL.Query())
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	history, err := s.units.History(r.Context(), id, limit, since, to)
+
+	entries, err := list(r.Context(), id, limit, since, to)
 	if err != nil {
 		writeUnitError(w, err)
 		return
 	}
-	resp := make([]positionHistoryEntry, len(history))
-	for i := range history {
-		resp[i] = toPositionHistoryEntry(&history[i])
+
+	resp := make([]R, len(entries))
+	for i := range entries {
+		resp[i] = convert(&entries[i])
 	}
+
 	writeJSON(w, http.StatusOK, resp)
 }
 
@@ -388,12 +434,15 @@ func (s *Server) handleCreateUnit(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req) || rejectPosition(w, req.Position) || rejectStatus(w, req.Status) || rejectGroups(w, req.GroupIDs != nil, auth.UserFromContext(r.Context()).IsAdmin) {
 		return
 	}
+
 	current := auth.UserFromContext(r.Context())
+
 	unit, err := s.units.Create(r.Context(), req.input(), current)
 	if err != nil {
 		writeUnitError(w, err)
 		return
 	}
+
 	slog.Info("unit created", "by", current.Username, "unit", unit.Name, "id", unit.ID)
 	s.record(r, audit.Entry{Action: audit.ActionUnitCreate, TargetType: audit.TargetUnit, TargetID: unit.ID.String(), TargetName: unit.Name})
 	writeJSON(w, http.StatusCreated, toUnitResponse(unit))
@@ -404,16 +453,20 @@ func (s *Server) handleUpdateUnit(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+
 	var req unitRequest
 	if !decodeJSON(w, r, &req) || rejectPosition(w, req.Position) || rejectStatus(w, req.Status) || rejectGroups(w, req.GroupIDs != nil, auth.UserFromContext(r.Context()).IsAdmin) {
 		return
 	}
+
 	current := auth.UserFromContext(r.Context())
+
 	unit, changed, err := s.units.Update(r.Context(), id, req.input(), current)
 	if err != nil {
 		writeUnitError(w, err)
 		return
 	}
+
 	slog.Info("unit updated", "by", current.Username, "unit", unit.Name, "id", unit.ID)
 	s.recordUnitUpdate(r, unit, changed)
 	writeJSON(w, http.StatusOK, toUnitResponse(unit))
@@ -424,25 +477,31 @@ func (s *Server) handlePatchUnit(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+
 	var req unitPatchRequest
 	if !decodeJSON(w, r, &req) || rejectPosition(w, req.Position) || rejectStatus(w, req.Status) || rejectGroups(w, req.GroupIDs != nil, auth.UserFromContext(r.Context()).IsAdmin) {
 		return
 	}
+
 	patch, err := req.patch()
 	if errors.Is(err, units.ErrInvalidName) {
 		writeUnitError(w, err)
 		return
 	}
+
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
+
 	current := auth.UserFromContext(r.Context())
+
 	unit, changed, err := s.units.Patch(r.Context(), id, patch, current)
 	if err != nil {
 		writeUnitError(w, err)
 		return
 	}
+
 	slog.Info("unit patched", "by", current.Username, "unit", unit.Name, "id", unit.ID)
 	s.recordUnitUpdate(r, unit, changed)
 	writeJSON(w, http.StatusOK, toUnitResponse(unit))
@@ -455,10 +514,12 @@ func (s *Server) handleSetUnitPosition(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+
 	var req positionJSON
 	if !decodeJSON(w, r, &req) {
 		return
 	}
+
 	s.setUnitPosition(w, r, id, req.position())
 }
 
@@ -467,6 +528,7 @@ func (s *Server) handleClearUnitPosition(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
+
 	s.setUnitPosition(w, r, id, nil)
 }
 
@@ -474,11 +536,13 @@ func (s *Server) handleClearUnitPosition(w http.ResponseWriter, r *http.Request)
 // responds with the unit.
 func (s *Server) setUnitPosition(w http.ResponseWriter, r *http.Request, id uuid.UUID, p *units.Position) {
 	current := auth.UserFromContext(r.Context())
+
 	unit, err := s.units.SetPosition(r.Context(), id, p, current)
 	if err != nil {
 		writeUnitError(w, err)
 		return
 	}
+
 	slog.Debug("unit position set", "by", current.Username, "id", id, "cleared", p == nil)
 	writeJSON(w, http.StatusOK, toUnitResponse(unit))
 }
@@ -490,14 +554,17 @@ func (s *Server) handleSetUnitStatus(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+
 	var req statusJSON
 	if !decodeJSON(w, r, &req) {
 		return
 	}
+
 	if req.Code == nil {
 		writeUnitError(w, units.ErrInvalidStatus)
 		return
 	}
+
 	s.setUnitStatus(w, r, id, req.status())
 }
 
@@ -506,6 +573,7 @@ func (s *Server) handleClearUnitStatus(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+
 	s.setUnitStatus(w, r, id, nil)
 }
 
@@ -513,11 +581,13 @@ func (s *Server) handleClearUnitStatus(w http.ResponseWriter, r *http.Request) {
 // responds with the unit.
 func (s *Server) setUnitStatus(w http.ResponseWriter, r *http.Request, id uuid.UUID, st *units.Status) {
 	current := auth.UserFromContext(r.Context())
+
 	unit, err := s.units.SetStatus(r.Context(), id, st, current)
 	if err != nil {
 		writeUnitError(w, err)
 		return
 	}
+
 	slog.Debug("unit status set", "by", current.Username, "id", id, "cleared", st == nil)
 	writeJSON(w, http.StatusOK, toUnitResponse(unit))
 }
@@ -531,21 +601,26 @@ func (s *Server) handleAcknowledgeStatusRequest(w http.ResponseWriter, r *http.R
 	if !ok {
 		return
 	}
+
 	code, err := strconv.Atoi(r.PathValue("code"))
 	if err != nil || !units.IsRequestCode(code) {
 		writeUnitError(w, units.ErrRequestNotFound)
 		return
 	}
+
 	current := auth.UserFromContext(r.Context())
+
 	unit, err := s.units.AcknowledgeRequest(r.Context(), id, code, current)
 	if errors.Is(err, units.ErrUnitSynced) {
 		s.acknowledgeRemoteRequest(w, r, id, code)
 		return
 	}
+
 	if err != nil {
 		writeUnitError(w, err)
 		return
 	}
+
 	slog.Info("unit status request acknowledged", "by", current.Username, "unit", unit.Name, "code", code)
 	s.record(r, audit.Entry{
 		Action: audit.ActionUnitRequestAck, TargetType: audit.TargetUnit, TargetID: unit.ID.String(), TargetName: unit.Name,
@@ -563,11 +638,14 @@ func (s *Server) acknowledgeRemoteRequest(w http.ResponseWriter, r *http.Request
 		writeUnitError(w, err)
 		return
 	}
+
 	if unit.SyncRemoteID == nil || s.sync == nil {
 		writeUnitError(w, units.ErrUnitSynced)
 		return
 	}
+
 	err = s.sync.AcknowledgeRequest(r.Context(), *unit.SyncRemoteID, id, code)
+
 	var statusErr *remotesync.StatusError
 	switch {
 	case errors.As(err, &statusErr) && statusErr.Status == http.StatusNotFound:
@@ -576,8 +654,10 @@ func (s *Server) acknowledgeRemoteRequest(w http.ResponseWriter, r *http.Request
 	case err != nil:
 		slog.Warn("forward status request acknowledgement", "unit", id, "remote", *unit.SyncRemoteID, "err", err)
 		writeError(w, http.StatusBadGateway, "the instance the unit is synced from could not acknowledge it: "+err.Error())
+
 		return
 	}
+
 	current := auth.UserFromContext(r.Context())
 	slog.Info("unit status request acknowledged at its remote", "by", current.Username, "unit", unit.Name, "code", code)
 	s.record(r, audit.Entry{
@@ -592,11 +672,13 @@ func (s *Server) handleDeleteUnit(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+
 	unit, err := s.units.Delete(r.Context(), id)
 	if err != nil {
 		writeUnitError(w, err)
 		return
 	}
+
 	slog.Info("unit deleted", "by", auth.UserFromContext(r.Context()).Username, "id", id)
 	s.record(r, audit.Entry{Action: audit.ActionUnitDelete, TargetType: audit.TargetUnit, TargetID: id.String(), TargetName: unit.Name})
 	w.WriteHeader(http.StatusNoContent)
@@ -609,6 +691,7 @@ func (s *Server) recordUnitUpdate(r *http.Request, unit *models.Unit, changed []
 	if len(changed) == 0 {
 		return
 	}
+
 	s.record(r, audit.Entry{
 		Action: audit.ActionUnitUpdate, TargetType: audit.TargetUnit, TargetID: unit.ID.String(), TargetName: unit.Name,
 		Details: map[string]any{"changed": changed},
@@ -621,6 +704,7 @@ func unitIDFromPath(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
 		writeError(w, http.StatusNotFound, units.ErrUnitNotFound.Error())
 		return uuid.Nil, false
 	}
+
 	return id, true
 }
 

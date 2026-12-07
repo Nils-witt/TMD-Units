@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"go-unit-mangement/internal/models"
 	"math"
 	"net/url"
 	"slices"
@@ -12,8 +13,6 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
-
-	"go-unit-mangement/internal/models"
 )
 
 const (
@@ -64,27 +63,35 @@ func normalizeAttributes(in []models.UnitAttribute) ([]models.UnitAttribute, err
 	if len(in) == 0 {
 		return nil, nil
 	}
+
 	if len(in) > MaxAttributes {
 		return nil, fmt.Errorf("%w: a unit can have at most %d attributes", ErrInvalidAttributes, MaxAttributes)
 	}
+
 	out := make([]models.UnitAttribute, len(in))
+
 	seen := make(map[string]bool, len(in))
 	for i, a := range in {
 		key := strings.TrimSpace(a.Key)
 		if key == "" || utf8.RuneCountInString(key) > MaxAttributeKeyLength || strings.ContainsFunc(key, unicode.IsControl) {
 			return nil, attributeError(i, key, "the key must be 1 to %d characters without control characters", MaxAttributeKeyLength)
 		}
+
 		folded := strings.ToLower(key)
 		if seen[folded] {
 			return nil, attributeError(i, key, "the key is used more than once")
 		}
+
 		seen[folded] = true
+
 		value, err := normalizeAttributeValue(AttributeType(a.Type), a.Value)
 		if err != nil {
 			return nil, attributeError(i, key, "%v", err)
 		}
+
 		out[i] = models.UnitAttribute{Key: key, Type: a.Type, Value: value}
 	}
+
 	return out, nil
 }
 
@@ -92,61 +99,97 @@ func normalizeAttributes(in []models.UnitAttribute) ([]models.UnitAttribute, err
 // canonical encoding.
 func normalizeAttributeValue(typ AttributeType, raw json.RawMessage) (json.RawMessage, error) {
 	if len(bytes.TrimSpace(raw)) == 0 || string(bytes.TrimSpace(raw)) == "null" {
-		return nil, fmt.Errorf("the value is missing")
+		return nil, errors.New("the value is missing")
 	}
-	var v any
-	switch typ {
-	case AttributeText:
-		var s string
-		if err := json.Unmarshal(raw, &s); err != nil {
-			return nil, fmt.Errorf("a text value must be a string")
-		}
-		if utf8.RuneCountInString(s) > MaxAttributeTextLength ||
-			strings.ContainsFunc(s, func(r rune) bool { return unicode.IsControl(r) && r != '\n' && r != '\t' }) {
-			return nil, fmt.Errorf("a text value must be at most %d characters without control characters other than newlines and tabs", MaxAttributeTextLength)
-		}
-		v = s
-	case AttributeNumber:
-		var f float64
-		if err := json.Unmarshal(raw, &f); err != nil || math.IsInf(f, 0) || math.IsNaN(f) {
-			return nil, fmt.Errorf("a number value must be a finite number")
-		}
-		v = f
-	case AttributeBoolean:
-		var b bool
-		if err := json.Unmarshal(raw, &b); err != nil {
-			return nil, fmt.Errorf("a boolean value must be true or false")
-		}
-		v = b
-	case AttributeDate:
-		var s string
-		if err := json.Unmarshal(raw, &s); err != nil {
-			return nil, fmt.Errorf("a date value must be a YYYY-MM-DD string")
-		}
-		s = strings.TrimSpace(s)
-		if _, err := time.Parse(time.DateOnly, s); err != nil {
-			return nil, fmt.Errorf("a date value must be a valid YYYY-MM-DD date")
-		}
-		v = s
-	case AttributeURL:
-		var s string
-		if err := json.Unmarshal(raw, &s); err != nil {
-			return nil, fmt.Errorf("a url value must be a string")
-		}
-		s = strings.TrimSpace(s)
-		u, err := url.Parse(s)
-		if err != nil || len(s) > MaxAttributeURLLength || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-			return nil, fmt.Errorf("a url value must be an absolute http or https URL of at most %d bytes", MaxAttributeURLLength)
-		}
-		v = s
-	default:
-		return nil, fmt.Errorf("the type must be one of text, number, boolean, date or url")
+
+	parse, ok := attributeParsers[typ]
+	if !ok {
+		return nil, errors.New("the type must be one of text, number, boolean, date or url")
 	}
+
+	v, err := parse(raw)
+	if err != nil {
+		return nil, err
+	}
+
 	out, err := json.Marshal(v)
 	if err != nil {
 		return nil, fmt.Errorf("encode value: %w", err)
 	}
+
 	return out, nil
+}
+
+// attributeParsers validate a raw value of each type and return it in its
+// normalized form.
+var attributeParsers = map[AttributeType]func(json.RawMessage) (any, error){
+	AttributeText:    parseTextAttribute,
+	AttributeNumber:  parseNumberAttribute,
+	AttributeBoolean: parseBooleanAttribute,
+	AttributeDate:    parseDateAttribute,
+	AttributeURL:     parseURLAttribute,
+}
+
+func parseTextAttribute(raw json.RawMessage) (any, error) {
+	var s string
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return nil, errors.New("a text value must be a string")
+	}
+
+	if utf8.RuneCountInString(s) > MaxAttributeTextLength ||
+		strings.ContainsFunc(s, func(r rune) bool { return unicode.IsControl(r) && r != '\n' && r != '\t' }) {
+		return nil, fmt.Errorf("a text value must be at most %d characters without control characters other than newlines and tabs", MaxAttributeTextLength)
+	}
+
+	return s, nil
+}
+
+func parseNumberAttribute(raw json.RawMessage) (any, error) {
+	var f float64
+	if err := json.Unmarshal(raw, &f); err != nil || math.IsInf(f, 0) || math.IsNaN(f) {
+		return nil, errors.New("a number value must be a finite number")
+	}
+
+	return f, nil
+}
+
+func parseBooleanAttribute(raw json.RawMessage) (any, error) {
+	var b bool
+	if err := json.Unmarshal(raw, &b); err != nil {
+		return nil, errors.New("a boolean value must be true or false")
+	}
+
+	return b, nil
+}
+
+func parseDateAttribute(raw json.RawMessage) (any, error) {
+	var s string
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return nil, errors.New("a date value must be a YYYY-MM-DD string")
+	}
+
+	s = strings.TrimSpace(s)
+	if _, err := time.Parse(time.DateOnly, s); err != nil {
+		return nil, errors.New("a date value must be a valid YYYY-MM-DD date")
+	}
+
+	return s, nil
+}
+
+func parseURLAttribute(raw json.RawMessage) (any, error) {
+	var s string
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return nil, errors.New("a url value must be a string")
+	}
+
+	s = strings.TrimSpace(s)
+
+	u, err := url.Parse(s)
+	if err != nil || len(s) > MaxAttributeURLLength || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return nil, fmt.Errorf("a url value must be an absolute http or https URL of at most %d bytes", MaxAttributeURLLength)
+	}
+
+	return s, nil
 }
 
 // sameAttributes reports whether a and b hold the same attributes in the

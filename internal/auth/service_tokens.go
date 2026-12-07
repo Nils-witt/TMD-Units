@@ -4,13 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"go-unit-mangement/internal/models"
 	"strings"
 	"time"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
-
-	"go-unit-mangement/internal/models"
 )
 
 // ServiceUserPrefix starts the username of the account a service gets its
@@ -26,7 +25,7 @@ const serviceTokenPrefix = "auto:"
 var ErrNotServiceUser = errors.New("the service's account is a regular account")
 
 // ReplaceServiceToken issues an API token valid for ttl to the instance
-// instance of the service client, ending the one that instance had before.
+// of the service client, ending the one that instance had before.
 // The token acts as the account "service:<client>", created on first use:
 // not an administrator, with no password and no SSO identity, so nobody can
 // sign in as it. Deleting the account ends its tokens; the service then asks
@@ -36,34 +35,43 @@ func (s *Service) ReplaceServiceToken(ctx context.Context, client, instance stri
 	if client == "" {
 		return "", nil, ErrInvalidUsername
 	}
+
 	username, err := normalizeUsername(ServiceUserPrefix + client)
 	if err != nil {
 		return "", nil, err
 	}
+
 	name := truncateRunes(serviceTokenPrefix+instance, MaxTokenNameLength)
+
 	if ttl < MinTokenTTL || ttl > MaxTokenTTL {
 		return "", nil, ErrInvalidTokenTTL
 	}
 
 	var created *newSession
+
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		user, err := ensureServiceUser(tx, username)
 		if err != nil {
 			return err
 		}
+
 		if err := tx.Where("user_id = ? AND api_token AND name = ?", user.ID, name).Delete(&models.Session{}).Error; err != nil {
 			return fmt.Errorf("delete old service token: %w", err)
 		}
+
 		created, err = s.createSessionIn(ctx, tx, models.Session{UserID: user.ID, APIToken: true, Name: name}, ttl)
 		if err != nil {
 			return err
 		}
+
 		created.User = *user
+
 		return nil
 	})
 	if err != nil {
 		return "", nil, fmt.Errorf("replace token of %s: %w", username, err)
 	}
+
 	return created.token, &created.Session, nil
 }
 
@@ -73,6 +81,7 @@ func ensureServiceUser(tx *gorm.DB, username string) (*models.User, error) {
 	if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&models.User{Username: username}).Error; err != nil {
 		return nil, fmt.Errorf("create service account: %w", err)
 	}
+
 	var user models.User
 	if err := tx.Where("username = ?", username).First(&user).Error; err != nil {
 		return nil, fmt.Errorf("get service account: %w", err)
@@ -82,5 +91,6 @@ func ensureServiceUser(tx *gorm.DB, username string) (*models.User, error) {
 	if user.IsAdmin || user.HasPassword() || user.SSO() {
 		return nil, ErrNotServiceUser
 	}
+
 	return &user, nil
 }

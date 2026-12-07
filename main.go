@@ -1,18 +1,13 @@
+// Command go-unit-mangement serves the units, their FMS status and positions,
+// with an embedded web UI.
 package main
 
 import (
 	"context"
 	"crypto/rand"
+	"crypto/rsa"
 	"errors"
 	"fmt"
-	"log/slog"
-	"net"
-	"net/http"
-	"os"
-	"os/signal"
-	"syscall"
-	"time"
-
 	"go-unit-mangement/frontend"
 	"go-unit-mangement/internal/audit"
 	"go-unit-mangement/internal/auth"
@@ -25,6 +20,17 @@ import (
 	"go-unit-mangement/internal/settings"
 	"go-unit-mangement/internal/units"
 	"go-unit-mangement/internal/version"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/google/uuid"
+
+	"gorm.io/gorm"
 )
 
 func main() {
@@ -35,8 +41,10 @@ func main() {
 			fmt.Fprintln(os.Stderr, "unhealthy:", err)
 			os.Exit(1)
 		}
+
 		return
 	}
+
 	if err := run(); err != nil {
 		slog.Error("fatal", "err", err)
 		os.Exit(1)
@@ -51,22 +59,36 @@ func healthcheck() error {
 	if addr == "" {
 		addr = ":8080"
 	}
+
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
 		return fmt.Errorf("parse ADDR %q: %w", addr, err)
 	}
+
 	if ip := net.ParseIP(host); host == "" || (ip != nil && ip.IsUnspecified()) {
 		host = "127.0.0.1"
 	}
-	client := &http.Client{Timeout: 3 * time.Second}
-	resp, err := client.Get("http://" + net.JoinHostPort(host, port) + "/api/health")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+
+	// G704: the probe calls this server's own listen address, from its own ADDR.
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+net.JoinHostPort(host, port)+"/api/health", nil) //nolint:gosec // see above
 	if err != nil {
 		return err
 	}
+
+	resp, err := http.DefaultClient.Do(req) //nolint:gosec // see above
+	if err != nil {
+		return err
+	}
+
 	defer func() { _ = resp.Body.Close() }()
+
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("status %s", resp.Status)
 	}
+
 	return nil
 }
 
@@ -84,18 +106,99 @@ func run() error {
 		return err
 	}
 
+	authService, err := newAuthService(ctx, cfg, db)
+	if err != nil {
+		return err
+	}
+
+	oidcProvider, err := setupOIDC(ctx, cfg, authService)
+	if err != nil {
+		return err
+	}
+
+	auditService := audit.NewService(db)
+	unitService := units.NewService(db)
+	startCleanups(ctx, cfg, authService, auditService, unitService)
+
+	settingsService, err := settings.NewService(ctx, db)
+	if err != nil {
+		return err
+	}
+
+	serverKey, serverUUID, err := loadIdentity(cfg.KeysDir)
+	if err != nil {
+		return err
+	}
+
+	if err := startDiscovery(ctx, cfg.Discovery, authService, auditService, cfg.InstanceName); err != nil {
+		return err
+	}
+
+	syncManager := remotesync.NewManager(db, unitService, serverKey, serverUUID)
+
+	syncDone := make(chan struct{})
+	go func() {
+		defer close(syncDone)
+
+		syncManager.Run(ctx)
+	}()
+
+	app := server.New(cfg, authService, oidcProvider, unitService, auditService, settingsService, syncManager)
+	srv := &http.Server{
+		Addr:              cfg.Addr,
+		Handler:           app.Handler(frontend.Dist()),
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+
+	errCh := make(chan error, 1)
+
+	go func() {
+		slog.Info("listening", "addr", cfg.Addr, "version", version.Version, "commit", version.Commit)
+
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- err
+		}
+
+		close(errCh)
+	}()
+
+	select {
+	case err := <-errCh:
+		return err
+	case <-ctx.Done():
+	}
+
+	slog.Info("shutting down")
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	err = errors.Join(srv.Shutdown(shutdownCtx), app.CloseStreams(shutdownCtx))
+	// ctx is done, so the sync workers are stopping too.
+	<-syncDone
+
+	return err
+}
+
+// newAuthService returns the auth service and makes sure an administrator
+// exists, or explains in the log why none can be created yet.
+func newAuthService(ctx context.Context, cfg *config.Config, db *gorm.DB) (*auth.Service, error) {
 	jwtSecret := cfg.JWTSecret
 	if len(jwtSecret) == 0 {
 		jwtSecret = make([]byte, auth.MinJWTSecretLength)
 		if _, err := rand.Read(jwtSecret); err != nil {
-			return err
+			return nil, err
 		}
+
 		slog.Warn("JWT_SECRET is not set; using a random key, so every sign-in ends when the server restarts")
 	}
+
 	authService, err := auth.NewService(db, cfg.SessionTTL, jwtSecret)
 	if err != nil {
-		return err
+		return nil, err
 	}
+
 	created, err := authService.EnsureAdmin(ctx, cfg.AdminUsername, cfg.AdminPassword)
 	switch {
 	case created:
@@ -109,94 +212,78 @@ func run() error {
 	case errors.Is(err, auth.ErrAdminPasswordRequired) && cfg.OIDCEnabled():
 		slog.Warn("no administrator exists, so nobody can manage users: set OIDC_ADMIN_GROUP or ADMIN_PASSWORD")
 	case err != nil:
-		return err
+		return nil, err
 	}
 
-	var oidcProvider *auth.OIDCProvider
+	return authService, nil
+}
+
+// setupOIDC discovers the SSO provider, if configured, and lets authService
+// accept OIDC access tokens, if configured. The provider is nil without SSO.
+func setupOIDC(ctx context.Context, cfg *config.Config, authService *auth.Service) (*auth.OIDCProvider, error) {
+	var (
+		oidcProvider *auth.OIDCProvider
+		err          error
+	)
+
 	if cfg.OIDCEnabled() {
 		discoverCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		oidcProvider, err = auth.NewOIDCProvider(discoverCtx, cfg.OIDC)
+
 		cancel()
+
 		if err != nil {
-			return err
+			return nil, err
 		}
+
 		slog.Info("sso enabled", "issuer", cfg.OIDC.IssuerURL)
 	}
+
 	if cfg.OIDCAccessTokensEnabled() {
 		discoverCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		accessTokens, err := auth.NewOIDCAccessTokens(discoverCtx, oidcProvider, cfg.OIDC)
+
 		cancel()
+
 		if err != nil {
-			return fmt.Errorf("init oidc access tokens: %w", err)
+			return nil, fmt.Errorf("init oidc access tokens: %w", err)
 		}
+
 		authService.SetOIDCAccessTokens(accessTokens)
 		slog.Info("oidc access tokens accepted", "audiences", cfg.OIDC.AccessTokenAudiences, "extraIssuers", cfg.OIDC.AccessTokenIssuers)
 	}
+
+	return oidcProvider, nil
+}
+
+// startCleanups runs the hourly removal of expired sessions and of audit
+// entries and position history past their retention, if one is set.
+func startCleanups(ctx context.Context, cfg *config.Config, authService *auth.Service, auditService *audit.Service, unitService *units.Service) {
 	go authService.CleanupExpiredSessions(ctx, time.Hour)
 
-	auditService := audit.NewService(db)
 	if cfg.AuditLogRetention > 0 {
 		go auditService.Cleanup(ctx, cfg.AuditLogRetention, time.Hour)
 	}
 
-	unitService := units.NewService(db)
 	if cfg.PositionHistoryRetention > 0 {
 		go unitService.CleanupHistory(ctx, cfg.PositionHistoryRetention, time.Hour)
 	}
+}
 
-	settingsService, err := settings.NewService(ctx, db)
+// loadIdentity loads this instance's key pair and UUID from keysDir, creating
+// them on first start: its identity towards the instances it syncs from.
+func loadIdentity(keysDir string) (*rsa.PrivateKey, uuid.UUID, error) {
+	serverKey, err := serverkey.EnsureLoadPrivateKey(keysDir)
 	if err != nil {
-		return err
+		return nil, uuid.Nil, err
 	}
 
-	// This instance's identity towards the instances it syncs from.
-	serverKey, err := serverkey.EnsureLoadPrivateKey(cfg.KeysDir)
+	serverUUID, err := serverid.EnsureServerUUID(keysDir)
 	if err != nil {
-		return err
-	}
-	serverUUID, err := serverid.EnsureServerUUID(cfg.KeysDir)
-	if err != nil {
-		return err
-	}
-	slog.Info("server identity", "uuid", serverUUID, "keysDir", cfg.KeysDir)
-	if err := startDiscovery(ctx, cfg.Discovery, authService, auditService, cfg.InstanceName); err != nil {
-		return err
-	}
-	syncManager := remotesync.NewManager(db, unitService, serverKey, serverUUID)
-	syncDone := make(chan struct{})
-	go func() {
-		defer close(syncDone)
-		syncManager.Run(ctx)
-	}()
-
-	app := server.New(cfg, authService, oidcProvider, unitService, auditService, settingsService, syncManager)
-	srv := &http.Server{
-		Addr:              cfg.Addr,
-		Handler:           app.Handler(frontend.Dist()),
-		ReadHeaderTimeout: 10 * time.Second,
-		IdleTimeout:       120 * time.Second,
+		return nil, uuid.Nil, err
 	}
 
-	errCh := make(chan error, 1)
-	go func() {
-		slog.Info("listening", "addr", cfg.Addr, "version", version.Version, "commit", version.Commit)
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			errCh <- err
-		}
-		close(errCh)
-	}()
+	slog.Info("server identity", "uuid", serverUUID, "keysDir", keysDir)
 
-	select {
-	case err := <-errCh:
-		return err
-	case <-ctx.Done():
-	}
-
-	slog.Info("shutting down")
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	err = errors.Join(srv.Shutdown(shutdownCtx), app.CloseStreams(shutdownCtx))
-	// ctx is done, so the sync workers are stopping too.
-	<-syncDone
-	return err
+	return serverKey, serverUUID, nil
 }

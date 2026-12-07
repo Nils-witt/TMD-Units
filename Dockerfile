@@ -1,3 +1,5 @@
+# syntax=docker/dockerfile:1
+
 # Build stages run on the build host's platform; only the Go binary is
 # cross-compiled for the target, so multi-arch builds need no emulation.
 FROM --platform=$BUILDPLATFORM node:26-alpine AS frontend
@@ -24,7 +26,8 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 # a fresh volume mounted at /data takes over its owner.
 RUN mkdir -p /out/data/keys
 
-FROM gcr.io/distroless/static-debian12:nonroot
+FROM gcr.io/distroless/static-debian13:nonroot
+LABEL org.opencontainers.image.source="https://github.com/Nils-witt/TMD-Units"
 COPY --from=backend /server /server
 COPY --from=backend --chown=nonroot:nonroot /out/data /data
 EXPOSE 8080

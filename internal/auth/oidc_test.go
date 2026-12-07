@@ -21,15 +21,16 @@ func TestProvisionedUsername(t *testing.T) {
 	t.Parallel()
 
 	long := strings.Repeat("x", MaxUsernameLength+10)
+
 	tests := []struct {
 		name string
 		id   OIDCIdentity
 		want string
 	}{
-		{"preferred username", OIDCIdentity{PreferredUsername: "jane", Email: "j@example.com", Subject: "s1"}, "jane"},
-		{"falls back to email", OIDCIdentity{PreferredUsername: "  ", Email: "j@example.com", Subject: "s1"}, "j@example.com"},
+		{"preferred username", OIDCIdentity{PreferredUsername: "jane", Email: testEmail, Subject: "s1"}, "jane"},
+		{"falls back to email", OIDCIdentity{PreferredUsername: "  ", Email: testEmail, Subject: "s1"}, testEmail},
 		{"falls back to subject", OIDCIdentity{Subject: "s1"}, "s1"},
-		{"skips a too long claim", OIDCIdentity{PreferredUsername: long, Email: "j@example.com"}, "j@example.com"},
+		{"skips a too long claim", OIDCIdentity{PreferredUsername: long, Email: testEmail}, testEmail},
 		{"truncates a too long subject", OIDCIdentity{Subject: long}, long[:MaxUsernameLength]},
 	}
 	for _, tc := range tests {
@@ -75,40 +76,46 @@ func TestExchangeSyncsGroups(t *testing.T) {
 		wantGroups []string
 		wantAdmin  *bool
 	}{
-		{"admin sync off", "", map[string]any{"groups": []string{"admins"}}, nil, []string{"admins"}, nil},
-		{"member via id token", "admins", map[string]any{"groups": []string{"staff", "admins"}}, nil, []string{"admins", "staff"}, ptr(true)},
-		{"not a member", "admins", map[string]any{"groups": []string{"staff"}}, nil, []string{"staff"}, ptr(false)},
-		{"single group string", "admins", map[string]any{"groups": "admins"}, nil, []string{"admins"}, ptr(true)},
-		{"member via userinfo", "admins", nil, map[string]any{"groups": []string{"admins"}}, []string{"admins"}, ptr(true)},
-		{"id token wins over userinfo", "admins", map[string]any{"groups": []string{}}, map[string]any{"groups": []string{"admins"}}, []string{}, ptr(false)},
-		{"claim missing everywhere", "admins", nil, map[string]any{}, []string{}, ptr(false)},
+		{"admin sync off", "", map[string]any{claimGroups: []string{groupAdmins}}, nil, []string{groupAdmins}, nil},
+		{"member via id token", groupAdmins, map[string]any{claimGroups: []string{groupStaff, groupAdmins}}, nil, []string{groupAdmins, groupStaff}, new(true)},
+		{"not a member", groupAdmins, map[string]any{claimGroups: []string{groupStaff}}, nil, []string{groupStaff}, new(false)},
+		{"single group string", groupAdmins, map[string]any{claimGroups: groupAdmins}, nil, []string{groupAdmins}, new(true)},
+		{"member via userinfo", groupAdmins, nil, map[string]any{claimGroups: []string{groupAdmins}}, []string{groupAdmins}, new(true)},
+		{"id token wins over userinfo", groupAdmins, map[string]any{claimGroups: []string{}}, map[string]any{claimGroups: []string{groupAdmins}}, []string{}, new(false)},
+		{"claim missing everywhere", groupAdmins, nil, map[string]any{}, []string{}, new(false)},
 		{"no userinfo endpoint", "", nil, nil, []string{}, nil},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			op := newFakeOP(t, tc.idToken, tc.userinfo)
+
 			p, err := NewOIDCProvider(t.Context(), OIDCConfig{
 				IssuerURL:   op.URL,
 				ClientID:    "client",
 				RedirectURL: "http://app.example" + OIDCCallbackPath,
 				AdminGroup:  tc.adminGroup,
-				GroupsClaim: "groups",
+				GroupsClaim: claimGroups,
 			})
 			if err != nil {
 				t.Fatal(err)
 			}
+
 			flow := OIDCFlow{State: "state", Nonce: fakeNonce, Verifier: "verifier"}
+
 			id, err := p.Exchange(t.Context(), flow, "state", "code")
 			if err != nil {
 				t.Fatal(err)
 			}
-			if id.Subject != "sub-1" {
+
+			if id.Subject != testSubject {
 				t.Errorf("subject = %q", id.Subject)
 			}
+
 			if !slices.Equal(id.Groups, tc.wantGroups) || id.Groups == nil {
 				t.Errorf("Groups = %#v, want %q", id.Groups, tc.wantGroups)
 			}
+
 			if (id.IsAdmin == nil) != (tc.wantAdmin == nil) || (id.IsAdmin != nil && *id.IsAdmin != *tc.wantAdmin) {
 				t.Errorf("IsAdmin = %v, want %v", deref(id.IsAdmin), deref(tc.wantAdmin))
 			}
@@ -124,6 +131,7 @@ const fakeNonce = "nonce"
 func newFakeOP(t *testing.T, extraClaims, userinfo map[string]any) *httptest.Server {
 	t.Helper()
 	srv, _ := newSigningFakeOP(t, extraClaims, userinfo)
+
 	return srv
 }
 
@@ -131,10 +139,12 @@ func newFakeOP(t *testing.T, extraClaims, userinfo map[string]any) *httptest.Ser
 // arbitrary claims with the provider's key, e.g. to mint access tokens.
 func newSigningFakeOP(t *testing.T, extraClaims, userinfo map[string]any) (*httptest.Server, func(claims map[string]any) string) {
 	t.Helper()
+
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	b64 := base64.RawURLEncoding.EncodeToString
 	mux := http.NewServeMux()
 	srv := httptest.NewServer(mux)
@@ -155,6 +165,7 @@ func newSigningFakeOP(t *testing.T, extraClaims, userinfo map[string]any) (*http
 		if userinfo != nil {
 			doc["userinfo_endpoint"] = srv.URL + "/userinfo"
 		}
+
 		writeJSON(w, doc)
 	})
 	mux.HandleFunc("/keys", func(w http.ResponseWriter, _ *http.Request) {
@@ -163,21 +174,25 @@ func newSigningFakeOP(t *testing.T, extraClaims, userinfo map[string]any) (*http
 			"n": b64(key.N.Bytes()), "e": b64(big.NewInt(int64(key.E)).Bytes()),
 		}}})
 	})
+
 	sign := func(claims map[string]any) string {
 		header, _ := json.Marshal(map[string]string{"alg": "RS256", "kid": "k1", "typ": "JWT"})
 		payload, _ := json.Marshal(claims)
 		signed := b64(header) + "." + b64(payload)
 		digest := sha256.Sum256([]byte(signed))
+
 		sig, err := rsa.SignPKCS1v15(rand.Reader, key, crypto.SHA256, digest[:])
 		if err != nil {
 			t.Error(err)
 		}
+
 		return signed + "." + b64(sig)
 	}
+
 	mux.HandleFunc("/token", func(w http.ResponseWriter, _ *http.Request) {
 		claims := map[string]any{
-			"iss": srv.URL, "sub": "sub-1", "aud": "client", "nonce": fakeNonce,
-			"iat": time.Now().Unix(), "exp": time.Now().Add(time.Minute).Unix(),
+			"iss": srv.URL, claimSub: testSubject, claimAud: "client", "nonce": fakeNonce,
+			"iat": time.Now().Unix(), claimExp: time.Now().Add(time.Minute).Unix(),
 		}
 		maps.Copy(claims, extraClaims)
 		writeJSON(w, map[string]any{
@@ -186,18 +201,20 @@ func newSigningFakeOP(t *testing.T, extraClaims, userinfo map[string]any) (*http
 		})
 	})
 	mux.HandleFunc("/userinfo", func(w http.ResponseWriter, _ *http.Request) {
-		info := map[string]any{"sub": "sub-1"}
+		info := map[string]any{claimSub: testSubject}
 		maps.Copy(info, userinfo)
 		writeJSON(w, info)
 	})
+
 	return srv, sign
 }
 
-func ptr[T any](v T) *T { return &v }
+//go:fix inline
 
 func deref(b *bool) any {
 	if b == nil {
 		return nil
 	}
+
 	return *b
 }

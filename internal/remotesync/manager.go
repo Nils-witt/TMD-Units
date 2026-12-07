@@ -15,6 +15,8 @@ import (
 	"crypto/rsa"
 	"errors"
 	"fmt"
+	"go-unit-mangement/internal/models"
+	"go-unit-mangement/internal/serverkey"
 	"log/slog"
 	"net/url"
 	"strings"
@@ -24,22 +26,21 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
-
-	"go-unit-mangement/internal/models"
-	"go-unit-mangement/internal/serverkey"
 )
 
-const (
-	// reconcileInterval is how often the manager re-reads the configured
-	// remotes and starts, stops and restarts workers to match, besides right
-	// after every change made through it.
-	reconcileInterval = 30 * time.Second
+// reconcileInterval is how often the manager re-reads the configured
+// remotes and starts, stops and restarts workers to match, besides right
+// after every change made through it.
+const reconcileInterval = 30 * time.Second
 
+// Remote limits.
+const (
 	MaxNameLength      = 64
 	MinPollIntervalSec = 10
 	MaxPollIntervalSec = 24 * 60 * 60
 )
 
+// Errors returned by the Manager.
 var (
 	ErrRemoteNotFound      = errors.New("sync remote not found")
 	ErrRemoteNotRunning    = errors.New("sync remote is not enabled")
@@ -99,8 +100,10 @@ func (m *Manager) PublicKeyPEM() (string, error) { return serverkey.PublicKeyPEM
 // then stops every worker and waits for them.
 func (m *Manager) Run(ctx context.Context) {
 	m.reconcile(ctx)
+
 	ticker := time.NewTicker(reconcileInterval)
 	defer ticker.Stop()
+
 	for {
 		select {
 		case <-ctx.Done():
@@ -124,8 +127,10 @@ func (m *Manager) reconcile(ctx context.Context) {
 		if ctx.Err() == nil {
 			slog.Error("sync: list remotes", "err", err)
 		}
+
 		return
 	}
+
 	desired := make(map[uuid.UUID]models.SyncRemote, len(remotes))
 	for _, r := range remotes {
 		if r.Enabled {
@@ -134,15 +139,19 @@ func (m *Manager) reconcile(ctx context.Context) {
 	}
 
 	m.mu.Lock()
+
 	var stopped []*runningWorker
+
 	for id, rw := range m.workers {
 		r, ok := desired[id]
 		if ok && r.BaseURL == rw.w.remote.BaseURL && r.PollIntervalSec == rw.w.remote.PollIntervalSec {
 			rw.w.remote.Name = r.Name // only used in log lines
 			continue
 		}
+
 		rw.cancel()
 		stopped = append(stopped, rw)
+
 		delete(m.workers, id)
 	}
 	m.mu.Unlock()
@@ -155,6 +164,7 @@ func (m *Manager) reconcile(ctx context.Context) {
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
 	for id, r := range desired {
 		if _, ok := m.workers[id]; !ok {
 			m.startLocked(r)
@@ -176,9 +186,11 @@ func (m *Manager) startLocked(r models.SyncRemote) {
 		trigger: make(chan struct{}, 1),
 	}
 	rw := &runningWorker{w: w, cancel: cancel, done: make(chan struct{})}
+
 	m.workers[r.ID] = rw
 	go func() {
 		defer close(rw.done)
+
 		w.run(ctx)
 	}()
 }
@@ -188,9 +200,11 @@ func (m *Manager) stopAll() {
 	workers := m.workers
 	m.workers = make(map[uuid.UUID]*runningWorker)
 	m.mu.Unlock()
+
 	for _, rw := range workers {
 		rw.cancel()
 	}
+
 	for _, rw := range workers {
 		<-rw.done
 	}
@@ -201,15 +215,19 @@ func (m *Manager) Trigger(ctx context.Context, id uuid.UUID) error {
 	m.mu.Lock()
 	rw, ok := m.workers[id]
 	m.mu.Unlock()
+
 	if !ok {
 		if _, err := m.Get(ctx, id); err != nil {
 			return err
 		}
+
 		return ErrRemoteNotRunning
 	}
+
 	if rw.w.requestSync() {
 		m.logs.infof(id, "sync requested")
 	}
+
 	return nil
 }
 
@@ -221,6 +239,7 @@ func (m *Manager) AcknowledgeRequest(ctx context.Context, id, unitID uuid.UUID, 
 	if err != nil {
 		return err
 	}
+
 	return NewClient(r.BaseURL, m.serverUUID, m.key).AcknowledgeRequest(ctx, unitID, code)
 }
 
@@ -232,6 +251,7 @@ func (m *Manager) setStatus(ctx context.Context, id uuid.UUID, syncErr error) {
 	if syncErr != nil {
 		status, msg = "error", syncErr.Error()
 	}
+
 	err := m.db.WithContext(ctx).Model(&models.SyncRemote{}).Where("id = ?", id).Updates(map[string]any{
 		"last_sync_at": time.Now(), "last_sync_status": status, "last_sync_error": msg,
 	}).Error
@@ -246,18 +266,23 @@ func (m *Manager) List(ctx context.Context) ([]models.SyncRemote, error) {
 	if err := m.db.WithContext(ctx).Order("name").Find(&remotes).Error; err != nil {
 		return nil, fmt.Errorf("list sync remotes: %w", err)
 	}
+
 	return remotes, nil
 }
 
+// Get returns the remote with id, or ErrRemoteNotFound.
 func (m *Manager) Get(ctx context.Context, id uuid.UUID) (*models.SyncRemote, error) {
 	var r models.SyncRemote
+
 	err := m.db.WithContext(ctx).First(&r, "id = ?", id).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, ErrRemoteNotFound
 	}
+
 	if err != nil {
 		return nil, fmt.Errorf("get sync remote %s: %w", id, err)
 	}
+
 	return &r, nil
 }
 
@@ -267,10 +292,13 @@ func (m *Manager) Create(ctx context.Context, in RemoteInput) (*models.SyncRemot
 	if err := applyRemote(r, in); err != nil {
 		return nil, err
 	}
+
 	if err := m.db.WithContext(ctx).Create(r).Error; err != nil {
 		return nil, fmt.Errorf("create sync remote: %w", err)
 	}
+
 	m.reconcile(ctx)
+
 	return r, nil
 }
 
@@ -281,16 +309,20 @@ func (m *Manager) Update(ctx context.Context, id uuid.UUID, in RemoteInput) (*mo
 	if err != nil {
 		return nil, err
 	}
+
 	if err := applyRemote(r, in); err != nil {
 		return nil, err
 	}
+
 	err = m.db.WithContext(ctx).Model(r).
 		Select("name", "base_url", "poll_interval_sec", "enabled", "updated_at").
 		Updates(r).Error
 	if err != nil {
 		return nil, fmt.Errorf("update sync remote %s: %w", id, err)
 	}
+
 	m.reconcile(ctx)
+
 	return r, nil
 }
 
@@ -301,15 +333,19 @@ func (m *Manager) Delete(ctx context.Context, id uuid.UUID) (*models.SyncRemote,
 	if err != nil {
 		return nil, err
 	}
+
 	res := m.db.WithContext(ctx).Delete(&models.SyncRemote{}, "id = ?", id)
 	if res.Error != nil {
 		return nil, fmt.Errorf("delete sync remote %s: %w", id, res.Error)
 	}
+
 	if res.RowsAffected == 0 {
 		return nil, ErrRemoteNotFound
 	}
+
 	m.reconcile(ctx)
 	m.logs.forget(id)
+
 	return r, nil
 }
 
@@ -319,14 +355,18 @@ func applyRemote(r *models.SyncRemote, in RemoteInput) error {
 	if name == "" || utf8.RuneCountInString(name) > MaxNameLength {
 		return ErrInvalidName
 	}
+
 	baseURL, err := normalizeBaseURL(in.BaseURL)
 	if err != nil {
 		return err
 	}
+
 	if in.PollIntervalSec < MinPollIntervalSec || in.PollIntervalSec > MaxPollIntervalSec {
 		return ErrInvalidPollInterval
 	}
+
 	r.Name, r.BaseURL, r.PollIntervalSec, r.Enabled = name, baseURL, in.PollIntervalSec, in.Enabled
+
 	return nil
 }
 
@@ -338,7 +378,9 @@ func normalizeBaseURL(raw string) (string, error) {
 		u.RawQuery != "" || u.Fragment != "" || u.User != nil {
 		return "", ErrInvalidBaseURL
 	}
+
 	u.Path = strings.TrimSuffix(u.Path, "/")
 	u.RawPath = ""
+
 	return u.String(), nil
 }

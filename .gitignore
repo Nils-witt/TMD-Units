@@ -1,10 +1,27 @@
-/bin/
+# TMD base: build output, coverage, IDE and OS files, local config
+bin/
+dist/
+coverage.out
+*.iml
+.idea/
 .env
+node_modules/
+__pycache__/
 .DS_Store
 
-/.agents
-/agent
-/.claude
-/dist
-/.idea
+# Test binaries
+*.test
+
+# The embedded UI's build output (make ui); dist/.gitkeep keeps the embed
+# compiling before the first build
+frontend/dist/*
+!frontend/dist/.gitkeep
+
+# Local data and keys (KEYS_DIR)
 /data/
+
+# Local agent settings
+/.claude
+
+# The binary of a plain `go build`
+/go-unit-mangement

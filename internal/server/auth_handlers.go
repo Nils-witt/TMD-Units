@@ -2,15 +2,14 @@ package server
 
 import (
 	"errors"
+	"go-unit-mangement/internal/audit"
+	"go-unit-mangement/internal/auth"
+	"go-unit-mangement/internal/models"
 	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
-
-	"go-unit-mangement/internal/audit"
-	"go-unit-mangement/internal/auth"
-	"go-unit-mangement/internal/models"
 )
 
 // userResponse is the JSON shape of a user; it never includes the password
@@ -48,6 +47,7 @@ func groupRefs(groups []models.Group) []groupRef {
 	for i, g := range groups {
 		refs[i] = groupRef{ID: g.ID, Name: g.Name}
 	}
+
 	return refs
 }
 
@@ -73,11 +73,12 @@ type loginRequest struct {
 }
 
 // handleAuthMethods tells the login page which sign-in options to offer.
-func (s *Server) handleAuthMethods(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleAuthMethods(w http.ResponseWriter, _ *http.Request) {
 	resp := map[string]any{"oidc": s.oidc != nil}
 	if s.oidc != nil {
 		resp["oidcName"] = s.cfg.OIDCDisplayName
 	}
+
 	writeJSON(w, http.StatusOK, resp)
 }
 
@@ -86,6 +87,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req) {
 		return
 	}
+
 	if req.Username == "" || req.Password == "" {
 		writeError(w, http.StatusBadRequest, "username and password are required")
 		return
@@ -96,10 +98,12 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if addr, ok := parseIP(r.RemoteAddr); ok {
 		ipKey = addr.String()
 	}
+
 	userKey := truncate(strings.TrimSpace(req.Username), auth.MaxUsernameLength)
 	if wait := max(s.loginFailuresByIP.retryAfter(ipKey), s.loginFailuresByUser.retryAfter(userKey)); wait > 0 {
 		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Round(time.Second).Seconds())))
 		writeError(w, http.StatusTooManyRequests, "too many failed sign-ins, try again later")
+
 		return
 	}
 
@@ -109,13 +113,17 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		s.loginFailuresByUser.fail(userKey)
 		s.record(r, audit.Entry{Action: audit.ActionLoginFailed, ActorName: truncate(req.Username, auth.MaxUsernameLength), Details: map[string]any{"method": "password"}})
 		writeError(w, http.StatusUnauthorized, err.Error())
+
 		return
 	}
+
 	if err != nil {
 		slog.Error("login", "err", err)
 		writeError(w, http.StatusInternalServerError, "internal error")
+
 		return
 	}
+
 	s.loginFailuresByUser.reset(userKey)
 	s.record(r, audit.Entry{Action: audit.ActionLogin, Actor: user, Details: map[string]any{"method": "password"}})
 
@@ -140,6 +148,7 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 			s.record(r, audit.Entry{Action: audit.ActionLogout, Actor: user})
 		}
 	}
+
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -150,7 +159,9 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		slog.Error("load current user", "err", err)
 		writeError(w, http.StatusInternalServerError, "internal error")
+
 		return
 	}
+
 	writeJSON(w, http.StatusOK, s.toUserResponse(user))
 }

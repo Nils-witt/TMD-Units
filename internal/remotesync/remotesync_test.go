@@ -6,6 +6,8 @@ import (
 	"crypto/rsa"
 	"encoding/json"
 	"errors"
+	"go-unit-mangement/internal/models"
+	"go-unit-mangement/internal/units"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -20,9 +22,6 @@ import (
 	"github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
 	"github.com/google/uuid"
-
-	"go-unit-mangement/internal/models"
-	"go-unit-mangement/internal/units"
 )
 
 // fakeUnits records what a worker mirrors, keyed by unit ID.
@@ -43,37 +42,47 @@ func newFakeUnits() *fakeUnits {
 func (f *fakeUnits) UpsertSynced(_ context.Context, _, id uuid.UUID, in units.Input) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+
 	if f.foreign[id] {
 		return false, units.ErrNotMirrored
 	}
+
 	f.mirrored[id] = in
 	f.changed <- &in
+
 	return true, nil
 }
 
 func (f *fakeUnits) DeleteSynced(_ context.Context, _, id uuid.UUID) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+
 	_, ok := f.mirrored[id]
 	delete(f.mirrored, id)
+
 	f.changed <- nil
+
 	return ok, nil
 }
 
 func (f *fakeUnits) SyncedIDs(context.Context, uuid.UUID) ([]uuid.UUID, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+
 	var ids []uuid.UUID
 	for id := range f.mirrored {
 		ids = append(ids, id)
 	}
+
 	return ids, nil
 }
 
 func (f *fakeUnits) get(id uuid.UUID) (units.Input, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+
 	in, ok := f.mirrored[id]
+
 	return in, ok
 }
 
@@ -85,34 +94,42 @@ func TestMain(m *testing.M) {
 
 func testKey(t *testing.T) *rsa.PrivateKey {
 	t.Helper()
+
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	return key
 }
 
 // requireKey rejects requests without a valid RS256 JWT from key under keyID,
 // like the remote's API key authentication does.
 func requireKey(t *testing.T, keyID uuid.UUID, key *rsa.PrivateKey, next http.HandlerFunc) http.HandlerFunc {
+	t.Helper()
+
 	return func(w http.ResponseWriter, r *http.Request) {
 		raw, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		if !ok {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
+
 		tok, err := jwt.ParseSigned(raw, []jose.SignatureAlgorithm{jose.RS256})
 		if err != nil || tok.Headers[0].KeyID != keyID.String() {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
+
 		var claims jwt.Claims
 		if err := tok.Claims(&key.PublicKey, &claims); err != nil || claims.Expiry == nil ||
 			claims.Validate(jwt.Expected{Time: time.Now()}) != nil {
 			t.Errorf("bad token: %v", err)
 			w.WriteHeader(http.StatusUnauthorized)
+
 			return
 		}
+
 		next(w, r)
 	}
 }
@@ -124,6 +141,7 @@ func remoteUnit(name string, lat float64) RemoteUnit {
 
 func newTestWorker(t *testing.T, url string, keyID uuid.UUID, key *rsa.PrivateKey, store unitStore) *worker {
 	t.Helper()
+
 	return &worker{
 		remote:  models.SyncRemote{ID: uuid.New(), Name: "remote", BaseURL: url, PollIntervalSec: 3600, Enabled: true},
 		client:  NewClient(url, keyID, key),
@@ -139,6 +157,7 @@ func TestSyncOnceMirrorsAndDeletesVanished(t *testing.T) {
 	key, keyID := testKey(t), uuid.New()
 	a, b, ours := remoteUnit("A", 51), remoteUnit("B", 52), remoteUnit("ours", 53)
 	list := []RemoteUnit{a, b, ours}
+
 	var mu sync.Mutex
 
 	srv := httptest.NewServer(requireKey(t, keyID, key, func(w http.ResponseWriter, r *http.Request) {
@@ -146,8 +165,10 @@ func TestSyncOnceMirrorsAndDeletesVanished(t *testing.T) {
 			http.NotFound(w, r)
 			return
 		}
+
 		mu.Lock()
 		defer mu.Unlock()
+
 		_ = json.NewEncoder(w).Encode(list)
 	}))
 	defer srv.Close()
@@ -159,12 +180,14 @@ func TestSyncOnceMirrorsAndDeletesVanished(t *testing.T) {
 	if err := w.syncOnce(t.Context()); err != nil {
 		t.Fatalf("first sync: %v", err)
 	}
+
 	for _, u := range []RemoteUnit{a, b} {
 		in, ok := store.get(u.ID)
 		if !ok || in.Name != u.Name || in.Position == nil || in.Position.Latitude != u.Position.Lat {
 			t.Errorf("unit %s: got %+v, %v", u.Name, in, ok)
 		}
 	}
+
 	if _, ok := store.get(ours.ID); ok {
 		t.Error("a unit not mirrored from the remote was taken over")
 	}
@@ -172,12 +195,15 @@ func TestSyncOnceMirrorsAndDeletesVanished(t *testing.T) {
 	mu.Lock()
 	list = []RemoteUnit{a}
 	mu.Unlock()
+
 	if err := w.syncOnce(t.Context()); err != nil {
 		t.Fatalf("second sync: %v", err)
 	}
+
 	if _, ok := store.get(b.ID); ok {
 		t.Error("unit gone from the remote was not deleted")
 	}
+
 	if _, ok := store.get(a.ID); !ok {
 		t.Error("unit still on the remote was deleted")
 	}
@@ -187,7 +213,8 @@ func TestSyncOnceKeepsUnitsWhenListingFails(t *testing.T) {
 	t.Parallel()
 
 	key, keyID := testKey(t), uuid.New()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
 		_, _ = w.Write([]byte(`{"error":"unauthorized"}`))
 	}))
@@ -199,10 +226,12 @@ func TestSyncOnceKeepsUnitsWhenListingFails(t *testing.T) {
 	w := newTestWorker(t, srv.URL, keyID, key, store)
 
 	err := w.syncOnce(t.Context())
+
 	var statusErr *StatusError
 	if !errors.As(err, &statusErr) || statusErr.Status != http.StatusUnauthorized || statusErr.Message != "unauthorized" {
 		t.Fatalf("err = %v, want a 401 StatusError", err)
 	}
+
 	if _, ok := store.get(kept); !ok {
 		t.Error("a failed listing deleted mirrored units")
 	}
@@ -222,7 +251,7 @@ func TestListenerAppliesEvents(t *testing.T) {
 	}
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/units", requireKey(t, keyID, key, func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/units", requireKey(t, keyID, key, func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte("[]"))
 	}))
 	mux.HandleFunc("/api/units/events", requireKey(t, keyID, key, func(w http.ResponseWriter, r *http.Request) {
@@ -231,23 +260,29 @@ func TestListenerAppliesEvents(t *testing.T) {
 			return
 		}
 		defer func() { _ = c.CloseNow() }()
+
 		for _, msg := range script {
 			if err := wsjson.Write(r.Context(), c, msg); err != nil {
 				return
 			}
 		}
+
 		<-r.Context().Done()
 	}))
+
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 
 	store := newFakeUnits()
 	w := newTestWorker(t, srv.URL, keyID, key, store)
+
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
+
 	go w.listen(ctx)
 
 	var applied []*units.Input
+
 	for i := range 3 {
 		select {
 		case in := <-store.changed:
@@ -256,18 +291,23 @@ func TestListenerAppliesEvents(t *testing.T) {
 			t.Fatalf("timed out waiting for event %d", i+1)
 		}
 	}
+
 	if in := applied[0]; in == nil || in.Name != "new" || in.Position.Latitude != 50 {
 		t.Errorf("created: %+v", in)
 	}
+
 	if in := applied[1]; in == nil || in.Position.Latitude != 49 {
 		t.Errorf("updated: %+v", in)
 	}
+
 	if applied[2] != nil {
 		t.Errorf("deleted: got %+v, want a deletion", applied[2])
 	}
+
 	if _, ok := store.get(created.ID); ok {
 		t.Error("deleted event did not delete the unit")
 	}
+
 	select {
 	case <-w.trigger:
 	default:
@@ -301,34 +341,44 @@ func TestLogStoreBounded(t *testing.T) {
 	t.Parallel()
 
 	s := newLogStore()
+
 	id := uuid.New()
 	for i := range maxLogEntries + 10 {
 		s.infof(id, "line %d", i)
 	}
+
 	logs := s.logs(id)
 	if len(logs) != maxLogEntries || logs[len(logs)-1].Message != "line 209" {
 		t.Fatalf("got %d entries, last %q", len(logs), logs[len(logs)-1].Message)
 	}
+
 	if got := s.logs(uuid.New()); got == nil || len(got) != 0 {
 		t.Errorf("unknown remote: %v, want empty non-nil", got)
 	}
 }
 
 func TestClientAcknowledgeRequest(t *testing.T) {
+	t.Parallel()
+
 	keyID, key := uuid.New(), testKey(t)
 	unitID := uuid.New()
 	status := http.StatusOK
+
 	var gotPath string
+
 	srv := httptest.NewServer(requireKey(t, keyID, key, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			t.Errorf("method = %s, want POST", r.Method)
 		}
+
 		gotPath = r.URL.Path
+
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
 		_, _ = w.Write([]byte(`{"error":"nope"}`))
 	}))
 	defer srv.Close()
+
 	c := NewClient(srv.URL, keyID, key)
 
 	for _, s := range []int{http.StatusOK, http.StatusAccepted} {
@@ -337,10 +387,13 @@ func TestClientAcknowledgeRequest(t *testing.T) {
 			t.Errorf("status %d: %v", s, err)
 		}
 	}
+
 	if want := "/api/units/" + unitID.String() + "/status-requests/5/acknowledge"; gotPath != want {
 		t.Errorf("path = %s, want %s", gotPath, want)
 	}
+
 	status = http.StatusNotFound
+
 	var statusErr *StatusError
 	if err := c.AcknowledgeRequest(t.Context(), unitID, 5); !errors.As(err, &statusErr) || statusErr.Status != http.StatusNotFound || statusErr.Message != "nope" {
 		t.Errorf("404: err = %v", err)
@@ -348,9 +401,12 @@ func TestClientAcknowledgeRequest(t *testing.T) {
 }
 
 func TestRemoteUnitInputCarriesRequests(t *testing.T) {
+	t.Parallel()
+
 	ts := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	by := "alice"
 	u := RemoteUnit{Name: "Alpha", Requests: []RemoteStatusRequest{{Code: 0, Timestamp: ts}, {Code: 5, Timestamp: ts, AcknowledgedAt: &ts, AcknowledgedBy: &by}}}
+
 	in := u.Input()
 	if len(in.StatusRequests) != 2 || in.StatusRequests[1].AcknowledgedBy != &by || in.StatusRequests[0].AcknowledgedAt != nil {
 		t.Errorf("requests = %+v", in.StatusRequests)

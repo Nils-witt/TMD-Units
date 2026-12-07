@@ -2,10 +2,9 @@ package auth
 
 import (
 	"context"
+	"go-unit-mangement/internal/models"
 	"net/http"
 	"strings"
-
-	"go-unit-mangement/internal/models"
 )
 
 // WebSocketProtocol is the WebSocket subprotocol that marks the next one as
@@ -29,17 +28,21 @@ func TokenFromRequest(r *http.Request) string {
 	if scheme, token, ok := strings.Cut(r.Header.Get("Authorization"), " "); ok && strings.EqualFold(scheme, "Bearer") {
 		return strings.TrimSpace(token)
 	}
+
 	if strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
 		var protocols []string
+
 		for _, v := range r.Header.Values("Sec-WebSocket-Protocol") {
 			for p := range strings.SplitSeq(v, ",") {
 				protocols = append(protocols, strings.TrimSpace(p))
 			}
 		}
+
 		if len(protocols) == 2 && protocols[0] == WebSocketProtocol {
 			return protocols[1]
 		}
 	}
+
 	return ""
 }
 
@@ -51,14 +54,18 @@ func (s *Service) RequireAuth(next http.Handler) http.Handler {
 		if token == "" {
 			w.Header().Set("WWW-Authenticate", "Bearer")
 			writeAuthError(w, http.StatusUnauthorized, "unauthorized")
+
 			return
 		}
+
 		user, err := s.UserForToken(r.Context(), token)
 		if err != nil {
 			w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
 			writeAuthError(w, http.StatusUnauthorized, "unauthorized")
+
 			return
 		}
+
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, user)))
 	})
 }
@@ -71,6 +78,7 @@ func RequireAdmin(next http.Handler) http.Handler {
 			writeAuthError(w, http.StatusForbidden, "forbidden")
 			return
 		}
+
 		next.ServeHTTP(w, r)
 	})
 }

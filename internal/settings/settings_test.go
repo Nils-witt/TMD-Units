@@ -6,6 +6,8 @@ import (
 )
 
 func TestValidate(t *testing.T) {
+	t.Parallel()
+
 	for _, u := range []string{
 		"",
 		"https://sgx.geodatenzentrum.de/gdz_basemapde_vektor/styles/bm_web_col.json",
@@ -15,6 +17,7 @@ func TestValidate(t *testing.T) {
 			t.Errorf("%q: %v", u, err)
 		}
 	}
+
 	for _, u := range []string{
 		"style.json",
 		"/styles/style.json",
@@ -31,6 +34,8 @@ func TestValidate(t *testing.T) {
 }
 
 func TestMapOrigin(t *testing.T) {
+	t.Parallel()
+
 	for in, want := range map[string]string{
 		"": "",
 		"https://tiles.example.com/styles/a.json?key=1": "https://tiles.example.com",

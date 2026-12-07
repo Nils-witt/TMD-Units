@@ -31,10 +31,12 @@ func EnsureLoadPrivateKey(dir string) (*rsa.PrivateKey, error) {
 	if err := EnsureKeyPair(dir); err != nil {
 		return nil, fmt.Errorf("ensure server key pair: %w", err)
 	}
+
 	key, err := LoadPrivateKey(dir)
 	if err != nil {
 		return nil, fmt.Errorf("load server key pair: %w", err)
 	}
+
 	return key, nil
 }
 
@@ -58,10 +60,12 @@ func EnsureKeyPair(dir string) error {
 	if err != nil {
 		return fmt.Errorf("generate server key pair: %w", err)
 	}
+
 	privDER, err := x509.MarshalPKCS8PrivateKey(key)
 	if err != nil {
 		return fmt.Errorf("encode server private key: %w", err)
 	}
+
 	pubDER, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
 	if err != nil {
 		return fmt.Errorf("encode server public key: %w", err)
@@ -70,36 +74,44 @@ func EnsureKeyPair(dir string) error {
 	// The public key is written first: a crash in between then leaves no
 	// server.key, so the next startup generates a fresh, matching pair.
 	publicPath := filepath.Join(dir, PublicKeyFileName)
+
 	publicPEM := pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: pubDER})
 	if err := os.WriteFile(publicPath, publicPEM, 0o644); err != nil { //nolint:gosec // a public key is not a secret
 		return fmt.Errorf("write %s: %w", publicPath, err)
 	}
+
 	privatePEM := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: privDER})
 	if err := os.WriteFile(privatePath, privatePEM, 0o600); err != nil {
 		return fmt.Errorf("write %s: %w", privatePath, err)
 	}
+
 	return nil
 }
 
 // LoadPrivateKey reads the private key EnsureKeyPair wrote to dir.
 func LoadPrivateKey(dir string) (*rsa.PrivateKey, error) {
 	privatePath := filepath.Join(dir, PrivateKeyFileName)
+
 	pemBytes, err := os.ReadFile(privatePath) //nolint:gosec // dir is operator configuration, not request input
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", privatePath, err)
 	}
+
 	block, _ := pem.Decode(pemBytes)
 	if block == nil {
 		return nil, fmt.Errorf("%s: not a valid PEM file", privatePath)
 	}
+
 	key, err := x509.ParsePKCS8PrivateKey(block.Bytes)
 	if err != nil {
 		return nil, fmt.Errorf("parse %s: %w", privatePath, err)
 	}
+
 	rsaKey, ok := key.(*rsa.PrivateKey)
 	if !ok {
 		return nil, errors.New(privatePath + ": not an RSA private key")
 	}
+
 	return rsaKey, nil
 }
 
@@ -110,5 +122,6 @@ func PublicKeyPEM(key *rsa.PrivateKey) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("encode server public key: %w", err)
 	}
+
 	return string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der})), nil
 }

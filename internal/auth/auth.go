@@ -1,3 +1,5 @@
+// Package auth handles accounts, sessions, API tokens and keys, and the
+// OIDC and access-token sign-ins.
 package auth
 
 import (
@@ -8,6 +10,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"go-unit-mangement/internal/models"
 	"log/slog"
 	"strings"
 	"sync"
@@ -17,10 +20,9 @@ import (
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
-
-	"go-unit-mangement/internal/models"
 )
 
+// Errors returned by the Service.
 var (
 	ErrInvalidCredentials = errors.New("invalid username or password")
 	ErrInvalidSession     = errors.New("invalid or expired session")
@@ -48,6 +50,7 @@ var dummyHash = sync.OnceValue(func() []byte {
 	return hash
 })
 
+// Service manages accounts, sessions and API tokens.
 type Service struct {
 	db         *gorm.DB
 	sessionTTL time.Duration
@@ -64,14 +67,17 @@ func NewService(db *gorm.DB, sessionTTL time.Duration, jwtSecret []byte) (*Servi
 	if err != nil {
 		return nil, err
 	}
+
 	return &Service{db: db, sessionTTL: sessionTTL, tokens: tokens}, nil
 }
 
+// HashPassword returns the bcrypt hash of password.
 func HashPassword(password string) (string, error) {
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	if err != nil {
 		return "", err
 	}
+
 	return string(hash), nil
 }
 
@@ -85,6 +91,7 @@ func (s *Service) EnsureAdmin(ctx context.Context, username, password string) (b
 	if ok, err := s.HasAdmin(ctx); ok || err != nil {
 		return false, err
 	}
+
 	if password == "" {
 		return false, ErrAdminPasswordRequired
 	}
@@ -93,12 +100,15 @@ func (s *Service) EnsureAdmin(ctx context.Context, username, password string) (b
 	if err := s.db.WithContext(ctx).Model(&models.User{}).Where("username = ?", strings.TrimSpace(username)).Count(&taken).Error; err != nil {
 		return false, err
 	}
+
 	if taken > 0 {
 		return false, ErrUsernameTaken
 	}
+
 	if _, err := s.createUser(ctx, username, password, true); err != nil {
 		return false, err
 	}
+
 	return true, nil
 }
 
@@ -108,6 +118,7 @@ func (s *Service) HasAdmin(ctx context.Context) (bool, error) {
 	if err := s.db.WithContext(ctx).Model(&models.User{}).Where("is_admin").Count(&admins).Error; err != nil {
 		return false, err
 	}
+
 	return admins > 0, nil
 }
 
@@ -115,6 +126,7 @@ func (s *Service) HasAdmin(ctx context.Context) (bool, error) {
 // session's access token (a JWT to be sent to the client) and its expiry.
 func (s *Service) Login(ctx context.Context, username, password string) (string, *models.User, time.Time, error) {
 	var user models.User
+
 	err := s.db.WithContext(ctx).Preload("Groups", byName).Where("username = ?", strings.TrimSpace(username)).First(&user).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) || (err == nil && !user.HasPassword()) {
 		// SSO-only accounts have no password; compare anyway so they are
@@ -122,9 +134,11 @@ func (s *Service) Login(ctx context.Context, username, password string) (string,
 		_ = bcrypt.CompareHashAndPassword(dummyHash(), []byte(password))
 		return "", nil, time.Time{}, ErrInvalidCredentials
 	}
+
 	if err != nil {
 		return "", nil, time.Time{}, err
 	}
+
 	if bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password)) != nil {
 		return "", nil, time.Time{}, ErrInvalidCredentials
 	}
@@ -133,6 +147,7 @@ func (s *Service) Login(ctx context.Context, username, password string) (string,
 	if err != nil {
 		return "", nil, time.Time{}, err
 	}
+
 	return session.token, &user, session.ExpiresAt, nil
 }
 
@@ -145,18 +160,23 @@ func (s *Service) CreateToken(ctx context.Context, id uint, name string, ttl tim
 	if name == "" || utf8.RuneCountInString(name) > MaxTokenNameLength {
 		return "", nil, ErrInvalidTokenName
 	}
+
 	if ttl < MinTokenTTL || ttl > MaxTokenTTL {
 		return "", nil, ErrInvalidTokenTTL
 	}
+
 	user, err := s.GetUser(ctx, id)
 	if err != nil {
 		return "", nil, err
 	}
+
 	session, err := s.createSession(ctx, models.Session{UserID: user.ID, APIToken: true, Name: name}, ttl)
 	if err != nil {
 		return "", nil, err
 	}
+
 	session.User = *user
+
 	return session.token, &session.Session, nil
 }
 
@@ -166,7 +186,9 @@ func (s *Service) ListTokens(ctx context.Context, userID uint) ([]models.Session
 	if _, err := s.GetUser(ctx, userID); err != nil {
 		return nil, err
 	}
+
 	var tokens []models.Session
+
 	err := s.db.WithContext(ctx).
 		Where("user_id = ? AND api_token AND expires_at > ?", userID, time.Now()).
 		Order("created_at DESC, id DESC").
@@ -174,6 +196,7 @@ func (s *Service) ListTokens(ctx context.Context, userID uint) ([]models.Session
 	if err != nil {
 		return nil, fmt.Errorf("list tokens of user %d: %w", userID, err)
 	}
+
 	return tokens, nil
 }
 
@@ -181,13 +204,16 @@ func (s *Service) ListTokens(ctx context.Context, userID uint) ([]models.Session
 // was. Sign-in sessions can't be revoked this way.
 func (s *Service) RevokeToken(ctx context.Context, userID, tokenID uint) (*models.Session, error) {
 	var token models.Session
+
 	res := s.db.WithContext(ctx).Clauses(clause.Returning{}).Where("user_id = ? AND api_token", userID).Delete(&token, tokenID)
 	if res.Error != nil {
 		return nil, fmt.Errorf("revoke token %d: %w", tokenID, res.Error)
 	}
+
 	if res.RowsAffected == 0 {
 		return nil, ErrTokenNotFound
 	}
+
 	return &token, nil
 }
 
@@ -210,18 +236,22 @@ func (s *Service) createSessionIn(ctx context.Context, db *gorm.DB, session mode
 	if err != nil {
 		return nil, err
 	}
+
 	now := time.Now()
 	session.TokenHash = hashToken(sessionID)
 	// JWT times have second precision; truncating keeps the token's expiry
 	// and the session's in step.
 	session.ExpiresAt = now.Add(ttl).Truncate(time.Second)
+
 	token, err := s.tokens.sign(sessionID, session.UserID, now, session.ExpiresAt)
 	if err != nil {
 		return nil, err
 	}
+
 	if err := db.WithContext(ctx).Create(&session).Error; err != nil {
 		return nil, fmt.Errorf("create session: %w", err)
 	}
+
 	return &newSession{Session: session, token: token}, nil
 }
 
@@ -231,22 +261,27 @@ func (s *Service) createSessionIn(ctx context.Context, db *gorm.DB, session mode
 func (s *Service) Logout(ctx context.Context, token string) (*models.User, error) {
 	sessionID, _, err := s.tokens.verify(token)
 	if err != nil {
-		return nil, nil
+		return nil, nil //nolint:nilerr // no session to end is not an error (see above)
 	}
+
 	var session models.Session
+
 	res := s.db.WithContext(ctx).Clauses(clause.Returning{}).
 		Where("token_hash = ? AND expires_at > ?", hashToken(sessionID), time.Now()).
 		Delete(&session)
 	if res.Error != nil {
 		return nil, fmt.Errorf("delete session: %w", res.Error)
 	}
+
 	if res.RowsAffected == 0 {
 		return nil, nil
 	}
+
 	user, err := s.GetUser(ctx, session.UserID)
 	if errors.Is(err, ErrUserNotFound) {
 		return nil, nil
 	}
+
 	return user, err
 }
 
@@ -261,14 +296,18 @@ func (s *Service) UserForToken(ctx context.Context, token string) (*models.User,
 	if user, handled, err := s.userForAccessToken(ctx, token); handled {
 		return user, err
 	}
+
 	if user, handled, err := s.userForAPIKey(ctx, token); handled {
 		return user, err
 	}
+
 	sessionID, userID, err := s.tokens.verify(token)
 	if err != nil {
 		return nil, err
 	}
+
 	var session models.Session
+
 	err = s.db.WithContext(ctx).
 		Joins("User").
 		Where("sessions.token_hash = ? AND sessions.user_id = ? AND sessions.expires_at > ?", hashToken(sessionID), userID, time.Now()).
@@ -276,9 +315,11 @@ func (s *Service) UserForToken(ctx context.Context, token string) (*models.User,
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, ErrInvalidSession
 	}
+
 	if err != nil {
 		return nil, err
 	}
+
 	return &session.User, nil
 }
 
@@ -286,6 +327,7 @@ func (s *Service) UserForToken(ctx context.Context, token string) (*models.User,
 func (s *Service) CleanupExpiredSessions(ctx context.Context, interval time.Duration) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
+
 	for {
 		select {
 		case <-ctx.Done():
@@ -303,6 +345,7 @@ func newSessionID() (string, error) {
 	if _, err := rand.Read(b); err != nil {
 		return "", fmt.Errorf("generate session ID: %w", err)
 	}
+
 	return base64.RawURLEncoding.EncodeToString(b), nil
 }
 

@@ -4,6 +4,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strings"
 )
 
@@ -16,12 +17,14 @@ func realIP(trusted []netip.Prefix, next http.Handler) http.Handler {
 	if len(trusted) == 0 {
 		return next
 	}
+
 	isTrusted := func(addr netip.Addr) bool {
 		for _, p := range trusted {
 			if p.Contains(addr) {
 				return true
 			}
 		}
+
 		return false
 	}
 
@@ -32,6 +35,7 @@ func realIP(trusted []netip.Prefix, next http.Handler) http.Handler {
 				r.RemoteAddr = client.String()
 			}
 		}
+
 		next.ServeHTTP(w, r)
 	})
 }
@@ -45,21 +49,25 @@ func forwardedClient(h http.Header, isTrusted func(netip.Addr) bool) (netip.Addr
 	for _, v := range h.Values("X-Forwarded-For") {
 		hops = append(hops, strings.Split(v, ",")...)
 	}
+
 	if len(hops) == 0 {
 		return parseIP(h.Get("X-Real-IP"))
 	}
 
 	var client netip.Addr
-	for i := len(hops) - 1; i >= 0; i-- {
-		addr, ok := parseIP(hops[i])
+
+	for _, hop := range slices.Backward(hops) {
+		addr, ok := parseIP(hop)
 		if !ok {
 			break
 		}
+
 		client = addr
 		if !isTrusted(addr) {
 			break
 		}
 	}
+
 	return client, client.IsValid()
 }
 
@@ -70,9 +78,11 @@ func parseIP(s string) (netip.Addr, bool) {
 	if host, _, err := net.SplitHostPort(s); err == nil {
 		s = host
 	}
+
 	addr, err := netip.ParseAddr(strings.Trim(s, "[]"))
 	if err != nil {
 		return netip.Addr{}, false
 	}
+
 	return addr.Unmap().WithZone(""), true
 }

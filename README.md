@@ -77,19 +77,43 @@ B then lists A's units right away and every poll interval ("full sync"), and fol
 
 Run the Go server (`go run .`) and, in another terminal, `npm --prefix frontend run dev`. Vite serves the UI with hot reload on http://localhost:5173 and proxies `/api` to `:8080`.
 
-Format and lint the UI with `npm run format` and `npm run lint` in `frontend/`.
+```sh
+make help              # list the targets
+make ui                # build the embedded UI into frontend/dist
+make build             # bin/go-unit-mangement, with whatever is in frontend/dist
+make run               # go run .
+make test              # tests with -race -shuffle=on (database tests need TEST_DATABASE_URL, skipped otherwise)
+make cover             # coverage profile, report only
+make lint              # golangci-lint v2 (.golangci.yaml, the shared TMD config) and oxlint for the UI
+make fmt               # format Go and UI; make fmt-check fails on unformatted files
+make vuln              # govulncheck
+make check             # lint, vuln and test: what CI runs
+make docker            # build the container image
+make hooks             # enable the git pre-commit hook (once per clone)
+```
 
-`npm install` in `frontend/` sets up a [Husky](https://typicode.github.io/husky/) pre-commit hook (`frontend/.husky/pre-commit`) that runs `oxlint`, `golangci-lint run` and `govulncheck`. Install the Go tools first (`brew install golangci-lint govulncheck`, or `go install golang.org/x/vuln/cmd/govulncheck@latest`). Skip the hook with `git commit --no-verify`.
+`go build` embeds whatever is in `frontend/dist`, so run `make ui` before building the binary (the Dockerfile does this).
 
-`go build` embeds whatever is in `frontend/dist`, so run `npm run build` in `frontend/` before building the binary (the Dockerfile does this).
+### Pre-commit hook
+
+`make hooks` points git at the versioned hooks in [`.githooks/`](.githooks/pre-commit). On every commit the hook checks the staged files:
+
+| Check | What it does |
+|---|---|
+| Hygiene | trailing whitespace and conflict markers, missing final newline, files over 1 MiB, YAML syntax (`tools/yamlcheck`) |
+| Secrets | rejects `.env*` (except `.env.example`) and key files. Uses [gitleaks](https://github.com/gitleaks/gitleaks) if installed, otherwise built-in patterns |
+| Go (only when Go files changed) | `go mod tidy -diff`, `golangci-lint fmt --diff`, `golangci-lint run`, `go test -short ./...` |
+| UI (only when `frontend/` changed) | oxlint, and Prettier on the staged UI files |
+
+Run the checks without committing via `./.githooks/pre-commit`, and skip them once with `git commit --no-verify`.
 
 ## CI
 
-`.github/workflows/ci.yml` runs on pushes to `main` and on pull requests: `go vet`, `go test -race` and a `go mod tidy` check, `golangci-lint`, `govulncheck`, the UI's format check, lint and build, and a Docker image build (not pushed). Dependabot (`.github/dependabot.yml`) opens weekly updates for Go modules, npm packages, GitHub Actions and the Docker base images.
+`.github/workflows/ci.yaml` runs on pushes to `main` and on pull requests: `go mod verify`, a `go mod tidy` check, the build, `go test -race -shuffle=on` with the database tests against a PostgreSQL service, golangci-lint, govulncheck, the UI's format check, lint and build, and a check that the shared section of `CLAUDE.md` matches the TMD root's copy (read with the Actions secret `TMD_ROOT_TOKEN`; Dependabot runs skip it). CodeQL scans the Go and TypeScript code. The Docker workflow builds the image on pull requests too and scans it with Trivy; fixable HIGH and CRITICAL findings fail it. Dependabot (`.github/dependabot.yaml`) opens daily updates for Go modules, npm packages, GitHub Actions and the Docker base images.
 
 ## Releasing
 
-Releases are built with [GoReleaser](https://goreleaser.com) (`.goreleaser.yaml`). Pushing a `v*` tag runs `.github/workflows/release.yml`, which builds the UI, cross-compiles the server for Linux, macOS and Windows (amd64 and arm64), and publishes the archives to a GitHub release. The version is stamped into the binary and logged at startup.
+Releases are built with [GoReleaser](https://goreleaser.com) (`.goreleaser.yaml`). Pushing a `v*` tag runs `.github/workflows/release.yaml`, which builds the UI, cross-compiles the server for Linux, macOS and Windows (amd64 and arm64), and publishes the archives to a GitHub release. The Docker workflow pushes the scanned image to `ghcr.io/nils-witt/tmd-units` with the semver tags and `latest`; pushes to `main` publish the `main` tag. The version is stamped into the binary and logged at startup.
 
 Try a local build without publishing with `goreleaser release --snapshot --clean` (output in `dist/`).
 

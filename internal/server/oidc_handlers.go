@@ -1,14 +1,13 @@
 package server
 
 import (
+	"go-unit-mangement/internal/audit"
+	"go-unit-mangement/internal/auth"
 	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
-
-	"go-unit-mangement/internal/audit"
-	"go-unit-mangement/internal/auth"
 )
 
 const (
@@ -30,6 +29,7 @@ func (s *Server) handleOIDCLogin(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		slog.Error("start oidc login", "err", err)
 		redirectToLogin(w, r, "failed")
+
 		return
 	}
 
@@ -62,11 +62,14 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 	if e := q.Get("error"); e != "" {
 		slog.Warn("oidc provider returned an error", "error", e, "description", q.Get("error_description"))
 		redirectToLogin(w, r, "denied")
+
 		return
 	}
+
 	if flowValues == nil {
 		slog.Warn("oidc callback without a sign-in in progress")
 		redirectToLogin(w, r, "expired")
+
 		return
 	}
 
@@ -75,10 +78,12 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 		Nonce:    flowValues.Get("nonce"),
 		Verifier: flowValues.Get("verifier"),
 	}
+
 	identity, err := s.oidc.Exchange(r.Context(), flow, q.Get("state"), q.Get("code"))
 	if err != nil {
 		slog.Warn("oidc callback", "err", err)
 		redirectToLogin(w, r, "failed")
+
 		return
 	}
 
@@ -86,8 +91,10 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		slog.Error("oidc login", "err", err)
 		redirectToLogin(w, r, "failed")
+
 		return
 	}
+
 	slog.Info("oidc login", "user", user.Username)
 	s.record(r, audit.Entry{Action: audit.ActionLogin, Actor: user, Details: map[string]any{"method": "oidc"}})
 
@@ -99,6 +106,7 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) setOIDCFlowCookie(w http.ResponseWriter, value string, maxAge int) {
+	//nolint:gosec // G124: Secure follows COOKIE_SECURE, off only for local HTTP.
 	http.SetCookie(w, &http.Cookie{
 		Name:     oidcFlowCookie,
 		Value:    value,
@@ -123,5 +131,6 @@ func sanitizeRedirectPath(path string) string {
 		strings.ContainsAny(path, "\\\r\n\t") {
 		return "/"
 	}
+
 	return path
 }
