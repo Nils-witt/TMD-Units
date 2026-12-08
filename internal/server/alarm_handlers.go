@@ -1,16 +1,15 @@
 package server
 
 import (
+	"go-unit-mangement/internal/audit"
+	"go-unit-mangement/internal/auth"
+	"go-unit-mangement/internal/models"
+	"go-unit-mangement/internal/units"
 	"log/slog"
 	"net/http"
 	"time"
 
 	"github.com/google/uuid"
-
-	"go-unit-mangement/internal/audit"
-	"go-unit-mangement/internal/auth"
-	"go-unit-mangement/internal/models"
-	"go-unit-mangement/internal/units"
 )
 
 // alarmRequest is the body of POST /api/units/{id}/alarms. Lat, Lon and
@@ -59,14 +58,17 @@ func (s *Server) handleCreateUnitAlarm(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+
 	var req alarmRequest
 	if !decodeJSON(w, r, &req) {
 		return
 	}
+
 	if req.Lat == nil || req.Lon == nil || req.Title == nil {
 		writeError(w, http.StatusBadRequest, "lat, lon and title are required")
 		return
 	}
+
 	in := units.AlarmInput{
 		Latitude: *req.Lat, Longitude: *req.Lon, Title: *req.Title,
 		Address: req.Address, Details: req.Details, ReferenceID: req.ReferenceID,
@@ -74,21 +76,27 @@ func (s *Server) handleCreateUnitAlarm(w http.ResponseWriter, r *http.Request) {
 	if req.Timestamp != nil {
 		in.Timestamp = *req.Timestamp
 	}
+
 	current := auth.UserFromContext(r.Context())
+
 	alarm, created, err := s.units.RecordAlarm(r.Context(), id, in, current)
 	if err != nil {
 		writeUnitError(w, err)
 		return
 	}
+
 	action, status := audit.ActionUnitAlarmUpdate, http.StatusOK
 	if created {
 		action, status = audit.ActionUnitAlarmCreate, http.StatusCreated
 	}
+
 	slog.Info("unit alarmed", "by", current.Username, "unit", alarm.Unit.Name, "alarm", alarm.ID, "created", created)
+
 	details := map[string]any{"alarmId": alarm.ID.String(), "title": alarm.Title}
 	if alarm.ReferenceID != nil {
 		details["referenceId"] = *alarm.ReferenceID
 	}
+
 	s.record(r, audit.Entry{
 		Action: action, TargetType: audit.TargetUnit, TargetID: id.String(), TargetName: alarm.Unit.Name,
 		Details: details,
@@ -99,23 +107,5 @@ func (s *Server) handleCreateUnitAlarm(w http.ResponseWriter, r *http.Request) {
 // handleListUnitAlarms lists the unit's alarms, newest first, with the
 // limit, since and to parameters of the position history.
 func (s *Server) handleListUnitAlarms(w http.ResponseWriter, r *http.Request) {
-	id, ok := unitIDFromPath(w, r)
-	if !ok {
-		return
-	}
-	limit, since, to, err := parseHistoryQuery(r.URL.Query())
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	alarms, err := s.units.Alarms(r.Context(), id, limit, since, to)
-	if err != nil {
-		writeUnitError(w, err)
-		return
-	}
-	resp := make([]alarmResponse, len(alarms))
-	for i := range alarms {
-		resp[i] = toAlarmResponse(&alarms[i])
-	}
-	writeJSON(w, http.StatusOK, resp)
+	serveUnitHistory(w, r, s.units.Alarms, toAlarmResponse)
 }

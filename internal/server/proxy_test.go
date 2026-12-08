@@ -1,6 +1,7 @@
 package server
 
 import (
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -18,30 +19,32 @@ func TestRealIP(t *testing.T) {
 		headers map[string][]string
 		want    string
 	}{
-		{"no headers", "10.0.0.1:1234", nil, "10.0.0.1:1234"},
-		{"untrusted peer ignores headers", "203.0.113.9:1234", map[string][]string{"X-Forwarded-For": {"198.51.100.1"}}, "203.0.113.9:1234"},
-		{"single hop", "10.0.0.1:1234", map[string][]string{"X-Forwarded-For": {"198.51.100.1"}}, "198.51.100.1"},
-		{"spoofed entry left of client", "10.0.0.1:1234", map[string][]string{"X-Forwarded-For": {"1.2.3.4, 198.51.100.1"}}, "198.51.100.1"},
-		{"skips trusted hops", "10.0.0.1:1234", map[string][]string{"X-Forwarded-For": {"198.51.100.1, 10.0.0.2", "10.0.0.3"}}, "198.51.100.1"},
-		{"all hops trusted", "10.0.0.1:1234", map[string][]string{"X-Forwarded-For": {"10.0.0.3, 10.0.0.2"}}, "10.0.0.3"},
-		{"stops at malformed entry", "10.0.0.1:1234", map[string][]string{"X-Forwarded-For": {"198.51.100.1, garbage, 10.0.0.2"}}, "10.0.0.2"},
-		{"malformed only", "10.0.0.1:1234", map[string][]string{"X-Forwarded-For": {"garbage"}}, "10.0.0.1:1234"},
-		{"entry with port", "10.0.0.1:1234", map[string][]string{"X-Forwarded-For": {"[2001:db8::1]:443"}}, "2001:db8::1"},
-		{"x-real-ip", "[::1]:1234", map[string][]string{"X-Real-Ip": {"198.51.100.1"}}, "198.51.100.1"},
-		{"ipv4-mapped peer", "[::ffff:10.0.0.1]:1234", map[string][]string{"X-Forwarded-For": {"198.51.100.1"}}, "198.51.100.1"},
+		{"no headers", peerAddr, nil, peerAddr},
+		{"untrusted peer ignores headers", "203.0.113.9:1234", map[string][]string{headerForwardedFor: {clientIP}}, "203.0.113.9:1234"},
+		{"single hop", peerAddr, map[string][]string{headerForwardedFor: {clientIP}}, clientIP},
+		{"spoofed entry left of client", peerAddr, map[string][]string{headerForwardedFor: {"1.2.3.4, 198.51.100.1"}}, clientIP},
+		{"skips trusted hops", peerAddr, map[string][]string{headerForwardedFor: {"198.51.100.1, 10.0.0.2", "10.0.0.3"}}, clientIP},
+		{"all hops trusted", peerAddr, map[string][]string{headerForwardedFor: {"10.0.0.3, 10.0.0.2"}}, "10.0.0.3"},
+		{"stops at malformed entry", peerAddr, map[string][]string{headerForwardedFor: {"198.51.100.1, garbage, 10.0.0.2"}}, "10.0.0.2"},
+		{"malformed only", peerAddr, map[string][]string{headerForwardedFor: {"garbage"}}, peerAddr},
+		{"entry with port", peerAddr, map[string][]string{headerForwardedFor: {"[2001:db8::1]:443"}}, "2001:db8::1"},
+		{"x-real-ip", "[::1]:1234", map[string][]string{"X-Real-Ip": {clientIP}}, clientIP},
+		{"ipv4-mapped peer", "[::ffff:10.0.0.1]:1234", map[string][]string{headerForwardedFor: {clientIP}}, clientIP},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
 			var got string
-			h := realIP(trusted, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { got = r.RemoteAddr }))
-			req := httptest.NewRequest(http.MethodGet, "/", nil)
+
+			h := realIP(trusted, http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { got = r.RemoteAddr }))
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
+
 			req.RemoteAddr = tt.remote
-			for k, v := range tt.headers {
-				req.Header[k] = v
-			}
+			maps.Copy(req.Header, tt.headers)
+
 			h.ServeHTTP(httptest.NewRecorder(), req)
+
 			if got != tt.want {
 				t.Errorf("RemoteAddr = %q, want %q", got, tt.want)
 			}

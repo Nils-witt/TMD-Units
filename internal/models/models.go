@@ -1,3 +1,4 @@
+// Package models holds the GORM models of the database tables.
 package models
 
 import (
@@ -7,6 +8,7 @@ import (
 	"github.com/google/uuid"
 )
 
+// User is an account.
 type User struct {
 	ID       uint   `gorm:"primaryKey"`
 	Username string `gorm:"uniqueIndex;not null"`

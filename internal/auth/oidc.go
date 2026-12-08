@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"go-unit-mangement/internal/models"
 	"log/slog"
 	"slices"
 	"time"
@@ -18,8 +19,6 @@ import (
 	"golang.org/x/oauth2"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
-
-	"go-unit-mangement/internal/models"
 )
 
 // OIDCCallbackPath is where the provider sends the browser back after
@@ -73,6 +72,7 @@ func NewOIDCProvider(ctx context.Context, cfg OIDCConfig) (*OIDCProvider, error)
 	if err != nil {
 		return nil, fmt.Errorf("discover oidc provider %q: %w", cfg.IssuerURL, err)
 	}
+
 	return &OIDCProvider{
 		issuer:      cfg.IssuerURL,
 		provider:    provider,
@@ -103,15 +103,19 @@ type OIDCFlow struct {
 	Verifier string
 }
 
+// NewOIDCFlow returns a sign-in flow with fresh random state, nonce and PKCE
+// verifier.
 func NewOIDCFlow() (OIDCFlow, error) {
 	state, err := randomValue()
 	if err != nil {
 		return OIDCFlow{}, err
 	}
+
 	nonce, err := randomValue()
 	if err != nil {
 		return OIDCFlow{}, err
 	}
+
 	return OIDCFlow{State: state, Nonce: nonce, Verifier: oauth2.GenerateVerifier()}, nil
 }
 
@@ -140,21 +144,26 @@ func (p *OIDCProvider) Exchange(ctx context.Context, flow OIDCFlow, state, code 
 	if flow.State == "" || subtle.ConstantTimeCompare([]byte(state), []byte(flow.State)) != 1 {
 		return OIDCIdentity{}, errors.New("state mismatch")
 	}
+
 	token, err := p.oauth2.Exchange(ctx, code, oauth2.VerifierOption(flow.Verifier))
 	if err != nil {
 		return OIDCIdentity{}, fmt.Errorf("exchange authorization code: %w", err)
 	}
+
 	rawIDToken, ok := token.Extra("id_token").(string)
 	if !ok || rawIDToken == "" {
 		return OIDCIdentity{}, errors.New("token response has no id_token")
 	}
+
 	idToken, err := p.verifier.Verify(ctx, rawIDToken)
 	if err != nil {
 		return OIDCIdentity{}, fmt.Errorf("verify id token: %w", err)
 	}
+
 	if subtle.ConstantTimeCompare([]byte(idToken.Nonce), []byte(flow.Nonce)) != 1 {
 		return OIDCIdentity{}, errors.New("nonce mismatch")
 	}
+
 	var claims struct {
 		PreferredUsername string `json:"preferred_username"`
 		Email             string `json:"email"`
@@ -162,21 +171,25 @@ func (p *OIDCProvider) Exchange(ctx context.Context, flow OIDCFlow, state, code 
 	if err := idToken.Claims(&claims); err != nil {
 		return OIDCIdentity{}, fmt.Errorf("decode id token claims: %w", err)
 	}
+
 	identity := OIDCIdentity{
 		Issuer:            idToken.Issuer,
 		Subject:           idToken.Subject,
 		PreferredUsername: claims.PreferredUsername,
 		Email:             claims.Email,
 	}
+
 	groups, err := p.groups(ctx, idToken, token)
 	if err != nil {
 		return OIDCIdentity{}, err
 	}
+
 	identity.Groups = groups
 	if p.ManagesAdminRole() {
 		isAdmin := slices.Contains(groups, p.adminGroup)
 		identity.IsAdmin = &isAdmin
 	}
+
 	return identity, nil
 }
 
@@ -188,28 +201,41 @@ func (p *OIDCProvider) groups(ctx context.Context, idToken *oidc.IDToken, token 
 	if err := idToken.Claims(&claims); err != nil {
 		return nil, fmt.Errorf("decode id token claims: %w", err)
 	}
+
+	if raw, ok := claims[p.groupsClaim]; ok {
+		return parseGroups(raw)
+	}
+
+	return p.userInfoGroups(ctx, idToken.Subject, token)
+}
+
+// userInfoGroups reads the groups claim from the userinfo endpoint.
+func (p *OIDCProvider) userInfoGroups(ctx context.Context, subject string, token *oauth2.Token) ([]string, error) {
+	if p.provider.UserInfoEndpoint() == "" {
+		return []string{}, nil
+	}
+
+	info, err := p.provider.UserInfo(ctx, oauth2.StaticTokenSource(token))
+	if err != nil {
+		return nil, fmt.Errorf("fetch userinfo: %w", err)
+	}
+
+	var claims map[string]json.RawMessage
+	if err := info.Claims(&claims); err != nil {
+		return nil, fmt.Errorf("decode userinfo claims: %w", err)
+	}
+
 	raw, ok := claims[p.groupsClaim]
 	if !ok {
-		if p.provider.UserInfoEndpoint() == "" {
-			return []string{}, nil
+		// Only a problem when roles depend on groups; otherwise the
+		// provider may simply not be set up to send them.
+		if p.ManagesAdminRole() {
+			slog.Warn("oidc groups claim missing from id token and userinfo", "claim", p.groupsClaim, "subject", subject)
 		}
-		info, err := p.provider.UserInfo(ctx, oauth2.StaticTokenSource(token))
-		if err != nil {
-			return nil, fmt.Errorf("fetch userinfo: %w", err)
-		}
-		claims = nil
-		if err := info.Claims(&claims); err != nil {
-			return nil, fmt.Errorf("decode userinfo claims: %w", err)
-		}
-		if raw, ok = claims[p.groupsClaim]; !ok {
-			// Only a problem when roles depend on groups; otherwise the
-			// provider may simply not be set up to send them.
-			if p.ManagesAdminRole() {
-				slog.Warn("oidc groups claim missing from id token and userinfo", "claim", p.groupsClaim, "subject", idToken.Subject)
-			}
-			return []string{}, nil
-		}
+
+		return []string{}, nil
 	}
+
 	return parseGroups(raw)
 }
 
@@ -222,11 +248,13 @@ func parseGroups(raw json.RawMessage) ([]string, error) {
 		if err := json.Unmarshal(raw, &group); err != nil {
 			return nil, fmt.Errorf("groups claim is neither a string nor a list of strings: %s", raw)
 		}
+
 		groups = []string{group}
 	}
 	// A JSON null decodes to a nil slice.
 	groups = slices.DeleteFunc(groups, func(g string) bool { return g == "" })
 	slices.Sort(groups)
+
 	return append([]string{}, slices.Compact(groups)...), nil
 }
 
@@ -241,13 +269,16 @@ func (s *Service) LoginOIDC(ctx context.Context, id OIDCIdentity) (string, *mode
 	if err != nil {
 		return "", nil, time.Time{}, err
 	}
+
 	if err := s.syncOIDCGroups(ctx, user, id); err != nil {
 		return "", nil, time.Time{}, err
 	}
+
 	session, err := s.createSession(ctx, models.Session{UserID: user.ID}, s.sessionTTL)
 	if err != nil {
 		return "", nil, time.Time{}, err
 	}
+
 	return session.token, user, session.ExpiresAt, nil
 }
 
@@ -256,43 +287,54 @@ func (s *Service) LoginOIDC(ctx context.Context, id OIDCIdentity) (string, *mode
 // administrator role applies the role they grant.
 func (s *Service) syncOIDCGroups(ctx context.Context, user *models.User, id OIDCIdentity) error {
 	adminChanged := id.IsAdmin != nil && user.IsAdmin != *id.IsAdmin
+
 	var groups []models.Group
+
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var err error
 		if groups, err = ensureGroups(tx, id.Groups); err != nil {
 			return err
 		}
+
 		ids := make([]uint, len(groups))
+
 		memberships := make([]models.UserGroup, len(groups))
 		for i, g := range groups {
 			ids[i] = g.ID
 			memberships[i] = models.UserGroup{UserID: user.ID, GroupID: g.ID}
 		}
+
 		leave := tx.Where("user_id = ?", user.ID)
 		if len(ids) > 0 {
 			leave = leave.Where("group_id NOT IN ?", ids)
 		}
+
 		if err := leave.Delete(&models.UserGroup{}).Error; err != nil {
 			return err
 		}
+
 		if len(memberships) > 0 {
 			if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&memberships).Error; err != nil {
 				return err
 			}
 		}
+
 		if adminChanged {
 			return tx.Model(user).Update("is_admin", *id.IsAdmin).Error
 		}
+
 		return nil
 	})
 	if err != nil {
 		return fmt.Errorf("sync oidc groups of %q: %w", user.Username, err)
 	}
+
 	user.Groups = groups
 	if adminChanged {
 		user.IsAdmin = *id.IsAdmin
 		slog.Info("administrator role synced from oidc groups", "user", user.Username, "isAdmin", user.IsAdmin)
 	}
+
 	return nil
 }
 
@@ -302,14 +344,18 @@ func ensureGroups(tx *gorm.DB, names []string) ([]models.Group, error) {
 	if len(names) == 0 {
 		return []models.Group{}, nil
 	}
+
 	var groups []models.Group
 	if err := tx.Where("name IN ?", names).Order("name").Find(&groups).Error; err != nil {
 		return nil, err
 	}
+
 	if len(groups) == len(names) {
 		return groups, nil
 	}
+
 	var missing []models.Group
+
 	for _, name := range names {
 		if !slices.ContainsFunc(groups, func(g models.Group) bool { return g.Name == name }) {
 			missing = append(missing, models.Group{Name: name})
@@ -319,8 +365,10 @@ func ensureGroups(tx *gorm.DB, names []string) ([]models.Group, error) {
 	if err := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "name"}}, DoNothing: true}).Create(&missing).Error; err != nil {
 		return nil, err
 	}
+
 	groups = nil
 	err := tx.Where("name IN ?", names).Order("name").Find(&groups).Error
+
 	return groups, err
 }
 
@@ -336,6 +384,7 @@ func ensureGroups(tx *gorm.DB, names []string) ([]models.Group, error) {
 func (s *Service) userForOIDCIdentity(ctx context.Context, id OIDCIdentity) (*models.User, error) {
 	find := func() (*models.User, error) {
 		var user models.User
+
 		err := s.db.WithContext(ctx).
 			Where("oidc_subject = ?", id.Subject).
 			Order("created_at, id").
@@ -343,6 +392,7 @@ func (s *Service) userForOIDCIdentity(ctx context.Context, id OIDCIdentity) (*mo
 		if err != nil {
 			return nil, err
 		}
+
 		return &user, nil
 	}
 
@@ -354,6 +404,7 @@ func (s *Service) userForOIDCIdentity(ctx context.Context, id OIDCIdentity) (*mo
 	username := provisionedUsername(id)
 	for attempt := 0; ; attempt++ {
 		user = &models.User{Username: username, OIDCIssuer: &id.Issuer, OIDCSubject: &id.Subject}
+
 		err = s.db.WithContext(ctx).Create(user).Error
 		if !errors.Is(err, gorm.ErrDuplicatedKey) || attempt == 2 {
 			break
@@ -363,15 +414,19 @@ func (s *Service) userForOIDCIdentity(ctx context.Context, id OIDCIdentity) (*mo
 		if existing, findErr := find(); findErr == nil {
 			return existing, nil
 		}
+
 		suffix, sErr := randomSuffix()
 		if sErr != nil {
 			return nil, sErr
 		}
+
 		username = truncateRunes(provisionedUsername(id), MaxUsernameLength-len(suffix)-1) + "-" + suffix
 	}
+
 	if err != nil {
 		return nil, fmt.Errorf("provision sso user: %w", err)
 	}
+
 	return user, nil
 }
 
@@ -382,6 +437,7 @@ func provisionedUsername(id OIDCIdentity) string {
 			return v
 		}
 	}
+
 	return truncateRunes(id.Subject, MaxUsernameLength)
 }
 
@@ -389,6 +445,7 @@ func truncateRunes(s string, n int) string {
 	if utf8.RuneCountInString(s) <= n {
 		return s
 	}
+
 	return string([]rune(s)[:n])
 }
 
@@ -397,6 +454,7 @@ func randomValue() (string, error) {
 	if _, err := rand.Read(b); err != nil {
 		return "", fmt.Errorf("generate random value: %w", err)
 	}
+
 	return base64.RawURLEncoding.EncodeToString(b), nil
 }
 
@@ -405,5 +463,6 @@ func randomSuffix() (string, error) {
 	if _, err := rand.Read(b); err != nil {
 		return "", fmt.Errorf("generate username suffix: %w", err)
 	}
+
 	return hex.EncodeToString(b), nil
 }

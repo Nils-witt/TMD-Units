@@ -45,18 +45,23 @@ func spaHandler(dist fs.FS) http.Handler {
 			fallback()
 			return
 		}
+
 		if f.gzip != nil {
 			w.Header().Add("Vary", "Accept-Encoding")
+
 			if acceptsGzip(r) {
 				if ctype := mime.TypeByExtension(path.Ext(name)); ctype != "" {
 					w.Header().Set("Content-Type", ctype)
 				}
+
 				w.Header().Set("Content-Encoding", "gzip")
 				w.Header().Set("ETag", f.gzEtag)
 				http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(f.gzip))
+
 				return
 			}
 		}
+
 		w.Header().Set("ETag", f.etag)
 		fallback()
 	}
@@ -73,8 +78,10 @@ func spaHandler(dist fs.FS) http.Handler {
 				http.NotFound(w, r)
 				return
 			}
+
 			w.Header().Set("Cache-Control", "no-cache")
 			serve(w, r, "index.html", func() { http.ServeFileFS(w, r, dist, "index.html") })
+
 			return
 		}
 
@@ -84,6 +91,7 @@ func spaHandler(dist fs.FS) http.Handler {
 		} else {
 			w.Header().Set("Cache-Control", "no-cache")
 		}
+
 		serve(w, r, name, func() { fileServer.ServeHTTP(w, r) })
 	})
 }
@@ -94,45 +102,55 @@ func precompute(dist fs.FS) map[string]staticFile {
 	files := make(map[string]staticFile)
 	_ = fs.WalkDir(dist, ".", func(name string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
-			return nil
+			return nil //nolint:nilerr // an unreadable file is served uncompressed
 		}
+
 		raw, err := fs.ReadFile(dist, name)
 		if err != nil {
-			return nil
+			return nil //nolint:nilerr // an unreadable file is served uncompressed
 		}
+
 		sum := sha256.Sum256(raw)
 		hash := hex.EncodeToString(sum[:8])
 		f := staticFile{etag: strconv.Quote(hash)}
 
 		if compressibleExts[path.Ext(name)] {
 			var buf bytes.Buffer
+
 			zw, _ := gzip.NewWriterLevel(&buf, gzip.BestCompression)
+
 			_, werr := zw.Write(raw)
 			if cerr := zw.Close(); werr == nil && cerr == nil && buf.Len() < len(raw) {
 				f.gzip = buf.Bytes()
 				f.gzEtag = strconv.Quote(hash + "-gzip")
 			}
 		}
+
 		files[name] = f
+
 		return nil
 	})
+
 	return files
 }
 
 // acceptsGzip reports whether the request's Accept-Encoding allows gzip.
 func acceptsGzip(r *http.Request) bool {
-	for _, part := range strings.Split(r.Header.Get("Accept-Encoding"), ",") {
+	for part := range strings.SplitSeq(r.Header.Get("Accept-Encoding"), ",") {
 		coding, params, _ := strings.Cut(strings.TrimSpace(part), ";")
 		if coding != "gzip" && coding != "*" {
 			continue
 		}
+
 		q := strings.TrimSpace(params)
 		if strings.HasPrefix(q, "q=") {
 			if v, err := strconv.ParseFloat(q[2:], 64); err == nil && v == 0 {
 				return false
 			}
 		}
+
 		return true
 	}
+
 	return false
 }

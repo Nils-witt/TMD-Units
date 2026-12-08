@@ -1,15 +1,16 @@
 package units
 
 import (
+	"go-unit-mangement/internal/models"
 	"sync"
 
 	"github.com/google/uuid"
-
-	"go-unit-mangement/internal/models"
 )
 
+// EventType is the kind of change an Event reports.
 type EventType string
 
+// Event types.
 const (
 	EventCreated EventType = "created"
 	EventUpdated EventType = "updated"
@@ -38,6 +39,7 @@ type Broker struct {
 	subs map[chan Event]struct{}
 }
 
+// NewBroker returns a Broker without subscribers.
 func NewBroker() *Broker {
 	return &Broker{subs: make(map[chan Event]struct{})}
 }
@@ -48,12 +50,15 @@ func NewBroker() *Broker {
 // whose channel closes on its own has missed events and should resync.
 func (b *Broker) Subscribe() (<-chan Event, func()) {
 	ch := make(chan Event, subscriberBuffer)
+
 	b.mu.Lock()
 	b.subs[ch] = struct{}{}
 	b.mu.Unlock()
+
 	return ch, func() {
 		b.mu.Lock()
 		defer b.mu.Unlock()
+
 		b.remove(ch)
 	}
 }
@@ -62,6 +67,7 @@ func (b *Broker) Subscribe() (<-chan Event, func()) {
 func (b *Broker) Publish(ev Event) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+
 	for ch := range b.subs {
 		select {
 		case ch <- ev:

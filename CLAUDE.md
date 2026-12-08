@@ -5,7 +5,7 @@ The units server of Universam: units with FMS status, status requests, positions
 <!-- BEGIN TMD SHARED: identical in every TMD repository's CLAUDE.md; change it in all of them at once. -->
 ## TMD: shared instructions
 
-This section is the same in the CLAUDE.md of every TMD repository: the TMD root (the deployment), `api/`, `frontend/`, `Tiles/`, `address-serv/`, `address-collectors/` and `unitsServe/`. The project's own notes follow it.
+This section is the same in the CLAUDE.md of every TMD repository: the TMD root (the deployment), `kit/`, `api/`, `frontend/`, `Tiles/`, `address-serv/`, `address-collectors/` and `unitsServe/`. The project's own notes follow it.
 
 ### Required skills
 
@@ -17,15 +17,16 @@ This section is the same in the CLAUDE.md of every TMD repository: the TMD root 
 
 ### The stack
 
-| Directory | Repository | What |
-| --- | --- | --- |
-| `./` (TMD) | TMD | Deployment: `compose.yaml`, `.env.example`, `docs/REVERSE-PROXY.md`, `Backup.md` |
-| `api/` | TMD-API | Universam's API (Go, clean architecture, PostgreSQL) |
-| `frontend/` | TMD-SPA | Universam's SPA (Vite, React 19, TypeScript) |
-| `Tiles/` | TMD-Tiles | tileserve-go: map tiles, geo objects, layers (Go + embedded React UI) |
-| `address-serv/` | TMD-Address | Addresses, geo objects, suggestions, collectors (Go + embedded React UI) |
-| `address-collectors/` | address-collectors | Collector executables for address-serv (Go standard library only) |
-| `unitsServe/` | TMD-Units | go-unit-mangement: units, FMS status, positions (Go + embedded React UI) |
+| Directory             | Repository         | What                                                                             |
+| --------------------- | ------------------ | -------------------------------------------------------------------------------- |
+| `./` (TMD)            | TMD                | Deployment: `compose.yaml`, `.env.example`, `docs/REVERSE-PROXY.md`, `Backup.md` |
+| `kit/`                | TMD-Kit            | tmd-kit: the Go packages every service shares (`nilswitt.dev/tmd-kit`)           |
+| `api/`                | TMD-API            | Universam's API (Go, clean architecture, PostgreSQL)                             |
+| `frontend/`           | TMD-SPA            | Universam's SPA (Vite, React 19, TypeScript)                                     |
+| `Tiles/`              | TMD-Tiles          | tileserve-go: map tiles, geo objects, layers (Go + embedded React UI)            |
+| `address-serv/`       | TMD-Address        | Addresses, geo objects, suggestions, collectors (Go + embedded React UI)         |
+| `address-collectors/` | address-collectors | Collector executables for address-serv (Go standard library only)                |
+| `unitsServe/`         | TMD-Units          | go-unit-mangement: units, FMS status, positions (Go + embedded React UI)         |
 
 Each directory is its own Git repository with its own `main`. The TMD root does not track the others (they show as untracked there), so commit in the repository you changed. How the services depend on each other is in the TMD root's `README.md`.
 
@@ -34,11 +35,13 @@ Each directory is its own Git repository with its own `main`. The TMD root does 
 - Commit messages carry no `Co-Authored-By` or other Claude/AI attribution trailers.
 - Keep the docs true in the same change: this repository's `CLAUDE.md` (and any nested `CLAUDE.md`), `README.md`, `docs/` and the API spec it serves. A new or renamed environment variable, port or service URL also goes into the TMD root's `compose.yaml`, `.env.example` and `README.md`. A changed public path or header also goes into this repository's and the TMD root's `docs/REVERSE-PROXY.md`.
 - Contracts between repositories: when you change one side, check the other.
-  - Service discovery (`servicebus`, RabbitMQ topic exchange `tmd.services`) has its own copy in the API, the tile server, address-serv and the units server. OIDC back-channel logouts (`logoutbus`, fanout exchange `oidc.logout`) have one in the API, the tile server and address-serv. The copies differ in their connection code, but their wire formats must stay compatible.
+  - Service discovery (`servicebus`, RabbitMQ topic exchange `tmd.services`), OIDC back-channel logouts (`logoutbus`, fanout exchange `oidc.logout`) and user events (`userbus`, fanout exchange `tmd.users`) live in tmd-kit, whose contract tests pin their wire formats. Services that have not adopted tmd-kit yet keep their own copies of servicebus and logoutbus: those must stay compatible with tmd-kit's.
+  - Static API and MCP tokens (`tmd_<service>_<kind>_…`), their tables and routes come from tmd-kit `tokens`.
   - The SPA calls the API, address-serv (`/api/suggest/*`) and the tile server directly.
   - Collectors implement address-serv's `docs/collectors/contract.md`.
 - Comments explain why. Don't restate names.
 - Before reporting work as done, run the repository's lint and tests (commands below). Tests that need PostgreSQL, Redis or RabbitMQ are skipped without their environment variable (in the API, without Docker, which they start containers in). Say so when they did not run.
+
 <!-- END TMD SHARED -->
 
 ## This repository
@@ -58,11 +61,15 @@ npm --prefix frontend ci && npm --prefix frontend run build
 ADMIN_PASSWORD=change-me go run .             # :8080
 npm --prefix frontend run dev                 # UI with hot reload on :5173, proxies /api to :8080
 
-go vet ./... && go test -race ./...
-golangci-lint run ./... && govulncheck ./...
+make help                                     # list the targets
+make test                                     # go test -race -shuffle=on ./...
+make lint                                     # golangci-lint (.golangci.yaml, the shared TMD config) + oxlint
+make vuln                                     # govulncheck
+make check                                    # lint, vuln and test: what CI runs
+make fmt                                      # golangci-lint fmt + prettier
 go mod tidy -diff                             # CI fails if go.mod isn't tidy
-npm --prefix frontend run lint && npm --prefix frontend run format:check
 ```
 
-- Database tests skip unless `TEST_DATABASE_URL` points at a throwaway PostgreSQL. The broker test needs `TEST_AMQP_URL`.
-- `npm install` in `frontend/` sets up the Husky pre-commit hook (oxlint, golangci-lint, govulncheck).
+- Database tests skip unless `TEST_DATABASE_URL` points at a throwaway PostgreSQL; CI runs them against a PostgreSQL service. They run in parallel and keep apart by random names, so a test that touches every row (such as the history pruning or the startup migration) must stay sequential. The broker test needs `TEST_AMQP_URL`.
+- The lint config is strict (`wsl_v5`, `godot`, `funlen`, `gocyclo` 13, `paralleltest`, `gosec`, `goconst`, ...). Split a function that grows too complex rather than suppressing the finding; any `//nolint` names the linter and gives a reason. Literals several tests share go into the package's `consts_test.go`.
+- `make hooks` enables the pre-commit hook in `.githooks/` (hygiene, secrets, `go mod tidy -diff`, format, lint, short tests; oxlint and Prettier when `frontend/` changed).

@@ -3,6 +3,8 @@ package server
 import (
 	"context"
 	"errors"
+	"go-unit-mangement/internal/auth"
+	"go-unit-mangement/internal/units"
 	"log/slog"
 	"net/http"
 	"time"
@@ -10,9 +12,6 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 	"github.com/google/uuid"
-
-	"go-unit-mangement/internal/auth"
-	"go-unit-mangement/internal/units"
 )
 
 const (
@@ -62,13 +61,17 @@ func (s *Server) handleUnitEvents(w http.ResponseWriter, r *http.Request) {
 	defer func() { _ = conn.CloseNow() }()
 
 	start := time.Now()
+
 	log.Info("unit event stream opened")
+
 	end := s.streamUnitEvents(conn, r, events)
+
 	attrs := []any{"reason", end.reason, "duration", time.Since(start), "events", end.sent}
 	if end.err != nil && !clientGone(end.err) {
 		log.Warn("unit event stream closed", append(attrs, "err", end.err)...)
 		return
 	}
+
 	log.Info("unit event stream closed", attrs...)
 }
 
@@ -85,12 +88,15 @@ func (s *Server) streamUnitEvents(conn *websocket.Conn, r *http.Request, events 
 	ctx := conn.CloseRead(r.Context())
 
 	token := auth.TokenFromRequest(r)
+
 	ping := time.NewTicker(eventsPingInterval)
 	defer ping.Stop()
+
 	sessionCheck := time.NewTicker(eventsSessionCheck)
 	defer sessionCheck.Stop()
 
 	sent := 0
+
 	for {
 		select {
 		case <-ctx.Done():
@@ -104,14 +110,18 @@ func (s *Server) streamUnitEvents(conn *websocket.Conn, r *http.Request, events 
 				_ = conn.Close(websocket.StatusTryAgainLater, "too slow")
 				return streamEnd{reason: "client too slow", sent: sent}
 			}
+
 			if err := s.writeUnitEvent(ctx, conn, ev); err != nil {
 				return streamEnd{reason: "write failed", sent: sent, err: err}
 			}
+
 			sent++
 		case <-ping.C:
 			pingCtx, cancelPing := context.WithTimeout(ctx, eventsWriteTimeout)
 			err := conn.Ping(pingCtx)
+
 			cancelPing()
+
 			if err != nil {
 				return streamEnd{reason: "ping failed", sent: sent, err: err}
 			}
@@ -130,12 +140,15 @@ func (s *Server) writeUnitEvent(ctx context.Context, conn *websocket.Conn, ev un
 		resp := toUnitResponse(ev.Unit)
 		msg.Unit = &resp
 	}
+
 	if ev.Alarm != nil {
 		resp := toAlarmResponse(ev.Alarm)
 		msg.Alarm = &resp
 	}
+
 	ctx, cancel := context.WithTimeout(ctx, eventsWriteTimeout)
 	defer cancel()
+
 	return wsjson.Write(ctx, conn, msg)
 }
 

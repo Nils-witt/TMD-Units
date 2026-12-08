@@ -3,15 +3,16 @@ package units
 import (
 	"crypto/rand"
 	"errors"
+	"go-unit-mangement/internal/models"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
-
-	"go-unit-mangement/internal/models"
 )
 
 func TestUpsertSynced(t *testing.T) {
+	t.Parallel()
+
 	s, user := newDBService(t)
 	ctx := t.Context()
 
@@ -19,15 +20,18 @@ func TestUpsertSynced(t *testing.T) {
 	if err := s.db.Create(&remote).Error; err != nil {
 		t.Fatal(err)
 	}
+
 	events, unsubscribe := s.Subscribe()
 	defer unsubscribe()
 
 	id := uuid.New()
 	ts := time.Now().UTC().Truncate(time.Second)
+
 	in := Input{Name: rand.Text()[:8] + "-synced", Position: &Position{Latitude: 51, Longitude: 10, Timestamp: ts}}
 	if changed, err := s.UpsertSynced(ctx, remote.ID, id, in); err != nil || !changed {
 		t.Fatalf("create: changed = %v, err = %v", changed, err)
 	}
+
 	if ev := <-events; ev.Type != EventCreated || ev.Unit.SyncRemote == nil || ev.Unit.SyncRemote.Name != "remote" {
 		t.Errorf("create event = %+v", ev)
 	}
@@ -40,6 +44,7 @@ func TestUpsertSynced(t *testing.T) {
 	if changed, err := s.UpsertSynced(ctx, remote.ID, id, in); err != nil || !changed {
 		t.Fatalf("move: changed = %v, err = %v", changed, err)
 	}
+
 	history, err := s.History(ctx, id, 0, time.Time{}, time.Time{})
 	if err != nil || len(history) != 2 || history[0].RecordedByID != nil {
 		t.Fatalf("history = %+v, %v; want 2 entries without a user", history, err)
@@ -47,20 +52,25 @@ func TestUpsertSynced(t *testing.T) {
 
 	// Requests are mirrored as the remote has them, acknowledgements included.
 	ackAt, ackBy := ts.Add(2*time.Minute), "remote-user"
+
 	in.StatusRequests = []StatusRequest{{Code: 5, Timestamp: ts, AcknowledgedAt: &ackAt, AcknowledgedBy: &ackBy}, {Code: 0, Timestamp: ts}}
 	if changed, err := s.UpsertSynced(ctx, remote.ID, id, in); err != nil || !changed {
 		t.Fatalf("requests: changed = %v, err = %v", changed, err)
 	}
+
 	mirrored, err := s.Get(ctx, id)
 	if err != nil || len(mirrored.StatusRequests) != 2 || mirrored.StatusRequests[1].AcknowledgedBy == nil || *mirrored.StatusRequests[1].AcknowledgedBy != ackBy {
 		t.Fatalf("mirrored requests = %+v, %v", mirrored.StatusRequests, err)
 	}
+
 	if changed, err := s.UpsertSynced(ctx, remote.ID, id, in); err != nil || changed {
 		t.Fatalf("requests unchanged: changed = %v, err = %v", changed, err)
 	}
+
 	if _, err := s.AcknowledgeRequest(ctx, id, 0, user); !errors.Is(err, ErrUnitSynced) {
 		t.Errorf("local acknowledgement: err = %v, want ErrUnitSynced", err)
 	}
+
 	in.StatusRequests = nil
 	if changed, err := s.UpsertSynced(ctx, remote.ID, id, in); err != nil || !changed {
 		t.Fatalf("requests removed: changed = %v, err = %v", changed, err)
@@ -70,9 +80,11 @@ func TestUpsertSynced(t *testing.T) {
 	if _, _, err := s.Update(ctx, id, in, user); !errors.Is(err, ErrUnitSynced) {
 		t.Errorf("local update: err = %v, want ErrUnitSynced", err)
 	}
+
 	if _, err := s.SetPosition(ctx, id, nil, user); !errors.Is(err, ErrUnitSynced) {
 		t.Errorf("local position change: err = %v, want ErrUnitSynced", err)
 	}
+
 	if _, err := s.Delete(ctx, id); !errors.Is(err, ErrUnitSynced) {
 		t.Errorf("local delete: err = %v, want ErrUnitSynced", err)
 	}
@@ -82,9 +94,11 @@ func TestUpsertSynced(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if _, err := s.UpsertSynced(ctx, remote.ID, local.ID, Input{Name: local.Name + "-x"}); !errors.Is(err, ErrNotMirrored) {
 		t.Errorf("local unit: err = %v, want ErrNotMirrored", err)
 	}
+
 	if _, err := s.UpsertSynced(ctx, uuid.New(), id, in); !errors.Is(err, ErrNotMirrored) {
 		t.Errorf("other remote: err = %v, want ErrNotMirrored", err)
 	}
@@ -93,18 +107,23 @@ func TestUpsertSynced(t *testing.T) {
 	if err != nil || len(ids) != 1 || ids[0] != id {
 		t.Fatalf("synced IDs = %v, %v", ids, err)
 	}
+
 	if deleted, err := s.DeleteSynced(ctx, remote.ID, local.ID); err != nil || deleted {
 		t.Errorf("delete local via sync: deleted = %v, err = %v", deleted, err)
 	}
+
 	if deleted, err := s.DeleteSynced(ctx, remote.ID, id); err != nil || !deleted {
 		t.Errorf("delete synced: deleted = %v, err = %v", deleted, err)
 	}
+
 	if _, err := s.Delete(ctx, local.ID); err != nil {
 		t.Errorf("local delete of local unit: %v", err)
 	}
 }
 
 func TestDeletingRemoteKeepsUnitsAsLocal(t *testing.T) {
+	t.Parallel()
+
 	s, _ := newDBService(t)
 	ctx := t.Context()
 
@@ -112,17 +131,21 @@ func TestDeletingRemoteKeepsUnitsAsLocal(t *testing.T) {
 	if err := s.db.Create(&remote).Error; err != nil {
 		t.Fatal(err)
 	}
+
 	id := uuid.New()
 	if _, err := s.UpsertSynced(ctx, remote.ID, id, Input{Name: rand.Text()[:8] + "-orphan"}); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := s.db.Delete(&remote).Error; err != nil {
 		t.Fatal(err)
 	}
+
 	unit, err := s.Get(ctx, id)
 	if err != nil || unit.SyncRemoteID != nil {
 		t.Fatalf("unit = %+v, %v; want a local unit", unit, err)
 	}
+
 	if _, err := s.Delete(ctx, id); err != nil {
 		t.Errorf("delete: %v", err)
 	}

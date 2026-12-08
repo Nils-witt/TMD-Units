@@ -7,14 +7,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"go-unit-mangement/internal/models"
 	"io"
 	"slices"
 	"strings"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
-
-	"go-unit-mangement/internal/models"
 )
 
 // MaxImportRows caps how many units one CSV import may contain.
@@ -61,10 +60,12 @@ func csvColumns(withGroups bool) []string {
 	cols := []string{ColumnID, ColumnName}
 	cols = append(cols, tacticalNameColumns...)
 	cols = append(cols, symbolColumns...)
+
 	cols = append(cols, ColumnAttributes)
 	if withGroups {
 		cols = append(cols, ColumnGroups)
 	}
+
 	return cols
 }
 
@@ -75,48 +76,63 @@ func WriteCSV(w io.Writer, list []models.Unit, withGroups bool) error {
 	if _, err := io.WriteString(w, utf8BOM); err != nil {
 		return err
 	}
+
 	cw := csv.NewWriter(w)
 	if err := cw.Write(csvColumns(withGroups)); err != nil {
 		return err
 	}
+
 	for i := range list {
 		u := &list[i]
 		record := []string{u.ID.String(), u.Name}
+
 		tn := u.TacticalName
 		if tn == nil {
 			tn = &models.TacticalName{}
 		}
+
 		for _, f := range tn.Fields() {
 			record = append(record, *f)
 		}
+
 		sym := u.Symbol
 		if sym == nil {
 			sym = &models.UnitSymbol{}
 		}
+
 		for _, f := range sym.Fields() {
 			record = append(record, *f)
 		}
+
 		attrs := ""
+
 		if len(u.Attributes) > 0 {
 			b, err := json.Marshal(u.Attributes)
 			if err != nil {
 				return fmt.Errorf("encode attributes of unit %s: %w", u.ID, err)
 			}
+
 			attrs = string(b)
 		}
+
 		record = append(record, attrs)
+
 		if withGroups {
 			names := make([]string, len(u.Groups))
 			for j, g := range u.Groups {
 				names[j] = g.Name
 			}
+
 			record = append(record, strings.Join(names, GroupSeparator))
 		}
+
 		if err := cw.Write(record); err != nil {
 			return err
 		}
 	}
+
 	cw.Flush()
+
 	return cw.Error()
 }
 
@@ -147,109 +163,200 @@ func ParseCSV(r io.Reader) ([]ImportRow, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read CSV: %w", err)
 	}
+
 	data = bytes.TrimPrefix(data, []byte(utf8BOM))
 	firstLine, _, _ := bytes.Cut(data, []byte{'\n'})
+
 	cr := csv.NewReader(bytes.NewReader(data))
 	if bytes.Count(firstLine, []byte{';'}) > bytes.Count(firstLine, []byte{','}) {
 		cr.Comma = ';'
 	}
+
 	cr.FieldsPerRecord = -1
 
-	header, err := cr.Read()
-	if errors.Is(err, io.EOF) {
-		return nil, fmt.Errorf("%w: the file is empty", ErrInvalidCSV)
-	}
+	cols, err := readCSVHeader(cr)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrInvalidCSV, err)
+		return nil, err
 	}
-	index := map[string]int{}
-	known := csvColumns(true)
-	for i, col := range header {
-		col = strings.ToLower(strings.TrimSpace(col))
-		if !slices.Contains(known, col) {
-			return nil, fmt.Errorf("%w: unknown column %q", ErrInvalidCSV, col)
-		}
-		if _, dup := index[col]; dup {
-			return nil, fmt.Errorf("%w: duplicate column %q", ErrInvalidCSV, col)
-		}
-		index[col] = i
-	}
-	if _, ok := index[ColumnName]; !ok {
-		return nil, fmt.Errorf("%w: the %q column is required", ErrInvalidCSV, ColumnName)
-	}
-	hasAny := func(cols []string) bool {
-		return slices.ContainsFunc(cols, func(c string) bool { _, ok := index[c]; return ok })
-	}
-	hasTacticalName, hasSymbol := hasAny(tacticalNameColumns), hasAny(symbolColumns)
-	_, hasGroups := index[ColumnGroups]
-	_, hasAttributes := index[ColumnAttributes]
 
 	var rows []ImportRow
+
 	for {
 		record, err := cr.Read()
 		if errors.Is(err, io.EOF) {
 			break
 		}
+
 		if err != nil {
-			return nil, fmt.Errorf("%w: %v", ErrInvalidCSV, err)
+			return nil, fmt.Errorf("%w: %w", ErrInvalidCSV, err)
 		}
+
 		line, _ := cr.FieldPos(0)
+
 		if !slices.ContainsFunc(record, func(v string) bool { return strings.TrimSpace(v) != "" }) {
 			continue
 		}
-		if len(record) > len(header) {
+
+		if len(record) > cols.count {
 			return nil, fmt.Errorf("%w: line %d has more fields than the header", ErrInvalidCSV, line)
 		}
+
 		if len(rows) == MaxImportRows {
 			return nil, fmt.Errorf("%w: at most %d units can be imported at once", ErrInvalidCSV, MaxImportRows)
 		}
-		get := func(col string) string {
-			i, ok := index[col]
-			if !ok || i >= len(record) {
-				return ""
-			}
-			return strings.TrimSpace(record[i])
+
+		row, err := cols.row(record, line)
+		if err != nil {
+			return nil, err
 		}
-		row := ImportRow{Line: line, Name: get(ColumnName)}
-		if v := get(ColumnID); v != "" {
-			if row.ID, err = uuid.Parse(v); err != nil {
-				return nil, fmt.Errorf("%w: line %d: invalid id %q", ErrInvalidCSV, line, v)
-			}
-		}
-		if hasTacticalName {
-			tn := &models.TacticalName{}
-			for i, f := range tn.Fields() {
-				*f = get(tacticalNameColumns[i])
-			}
-			row.TacticalName = &tn
-		}
-		if hasSymbol {
-			sym := &models.UnitSymbol{}
-			for i, f := range sym.Fields() {
-				*f = get(symbolColumns[i])
-			}
-			row.Symbol = &sym
-		}
-		if hasAttributes {
-			attrs := []models.UnitAttribute{}
-			if v := get(ColumnAttributes); v != "" {
-				if err := json.Unmarshal([]byte(v), &attrs); err != nil {
-					return nil, fmt.Errorf("%w: line %d: attributes must be a JSON array of {key, type, value} objects", ErrInvalidCSV, line)
-				}
-			}
-			row.Attributes = &attrs
-		}
-		if hasGroups {
-			row.Groups = []string{}
-			for name := range strings.SplitSeq(get(ColumnGroups), GroupSeparator) {
-				if name = strings.TrimSpace(name); name != "" && !slices.Contains(row.Groups, name) {
-					row.Groups = append(row.Groups, name)
-				}
-			}
-		}
+
 		rows = append(rows, row)
 	}
+
 	return rows, nil
+}
+
+// csvHeader is where each column of an import file is.
+type csvHeader struct {
+	index map[string]int
+	count int
+
+	hasTacticalName, hasSymbol, hasGroups, hasAttributes bool
+}
+
+// readCSVHeader reads the header row. Columns may come in any order; unknown
+// and duplicate columns are an error, and the name column is required.
+func readCSVHeader(cr *csv.Reader) (csvHeader, error) {
+	header, err := cr.Read()
+	if errors.Is(err, io.EOF) {
+		return csvHeader{}, fmt.Errorf("%w: the file is empty", ErrInvalidCSV)
+	}
+
+	if err != nil {
+		return csvHeader{}, fmt.Errorf("%w: %w", ErrInvalidCSV, err)
+	}
+
+	index := map[string]int{}
+	known := csvColumns(true)
+
+	for i, col := range header {
+		col = strings.ToLower(strings.TrimSpace(col))
+		if !slices.Contains(known, col) {
+			return csvHeader{}, fmt.Errorf("%w: unknown column %q", ErrInvalidCSV, col)
+		}
+
+		if _, dup := index[col]; dup {
+			return csvHeader{}, fmt.Errorf("%w: duplicate column %q", ErrInvalidCSV, col)
+		}
+
+		index[col] = i
+	}
+
+	if _, ok := index[ColumnName]; !ok {
+		return csvHeader{}, fmt.Errorf("%w: the %q column is required", ErrInvalidCSV, ColumnName)
+	}
+
+	hasAny := func(cols []string) bool {
+		return slices.ContainsFunc(cols, func(c string) bool { _, ok := index[c]; return ok })
+	}
+	_, hasGroups := index[ColumnGroups]
+	_, hasAttributes := index[ColumnAttributes]
+
+	return csvHeader{
+		index:           index,
+		count:           len(header),
+		hasTacticalName: hasAny(tacticalNameColumns),
+		hasSymbol:       hasAny(symbolColumns),
+		hasGroups:       hasGroups,
+		hasAttributes:   hasAttributes,
+	}, nil
+}
+
+// get returns the trimmed value of col in record, empty if the file has no
+// such column or the record is short.
+func (h csvHeader) get(record []string, col string) string {
+	i, ok := h.index[col]
+	if !ok || i >= len(record) {
+		return ""
+	}
+
+	return strings.TrimSpace(record[i])
+}
+
+// row parses the record on line. Fields of columns the file lacks stay nil,
+// so the import leaves them unchanged.
+func (h csvHeader) row(record []string, line int) (ImportRow, error) {
+	get := func(col string) string { return h.get(record, col) }
+
+	row := ImportRow{Line: line, Name: get(ColumnName)}
+	if v := get(ColumnID); v != "" {
+		id, err := uuid.Parse(v)
+		if err != nil {
+			return ImportRow{}, fmt.Errorf("%w: line %d: invalid id %q", ErrInvalidCSV, line, v)
+		}
+
+		row.ID = id
+	}
+
+	if h.hasTacticalName {
+		tn := &models.TacticalName{}
+		for i, f := range tn.Fields() {
+			*f = get(tacticalNameColumns[i])
+		}
+
+		row.TacticalName = &tn
+	}
+
+	if h.hasSymbol {
+		sym := &models.UnitSymbol{}
+		for i, f := range sym.Fields() {
+			*f = get(symbolColumns[i])
+		}
+
+		row.Symbol = &sym
+	}
+
+	if h.hasAttributes {
+		attrs, err := parseCSVAttributes(get(ColumnAttributes))
+		if err != nil {
+			return ImportRow{}, fmt.Errorf("%w: line %d: %w", ErrInvalidCSV, line, err)
+		}
+
+		row.Attributes = &attrs
+	}
+
+	if h.hasGroups {
+		row.Groups = parseCSVGroups(get(ColumnGroups))
+	}
+
+	return row, nil
+}
+
+// parseCSVAttributes parses the attributes column, a JSON array; empty means
+// none.
+func parseCSVAttributes(v string) ([]models.UnitAttribute, error) {
+	attrs := []models.UnitAttribute{}
+	if v == "" {
+		return attrs, nil
+	}
+
+	if err := json.Unmarshal([]byte(v), &attrs); err != nil {
+		return nil, errors.New("attributes must be a JSON array of {key, type, value} objects")
+	}
+
+	return attrs, nil
+}
+
+// parseCSVGroups splits the groups column into distinct group names.
+func parseCSVGroups(v string) []string {
+	groups := []string{}
+	for name := range strings.SplitSeq(v, GroupSeparator) {
+		if name = strings.TrimSpace(name); name != "" && !slices.Contains(groups, name) {
+			groups = append(groups, name)
+		}
+	}
+
+	return groups
 }
 
 // ImportedUnit is a unit an import created or updated.
@@ -268,44 +375,56 @@ type ImportedUnit struct {
 // (ErrUnitSynced). Group names must exist (ErrGroupNotFound).
 func (s *Service) Import(ctx context.Context, rows []ImportRow, by *models.User) ([]ImportedUnit, error) {
 	var result []ImportedUnit
+
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		groupIDs, err := groupIDsByName(tx, rows)
 		if err != nil {
 			return err
 		}
+
 		seen := map[uuid.UUID]int{}
+
 		for _, row := range rows {
 			item, err := importRow(tx, row, groupIDs, by)
 			if err != nil {
 				return fmt.Errorf("line %d: %w", row.Line, err)
 			}
+
 			if prev, dup := seen[item.Unit.ID]; dup {
 				return fmt.Errorf("line %d: %w: the unit was already imported in line %d", row.Line, ErrInvalidCSV, prev)
 			}
+
 			seen[item.Unit.ID] = row.Line
 			result = append(result, item)
 		}
+
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
+
 	for i := range result {
 		item := &result[i]
 		if !item.Created && len(item.Changed) == 0 {
 			continue
 		}
+
 		unit, err := s.Get(ctx, item.Unit.ID)
 		if err != nil {
 			return nil, err
 		}
+
 		item.Unit = unit
+
 		typ := EventUpdated
 		if item.Created {
 			typ = EventCreated
 		}
+
 		s.events.Publish(Event{Type: typ, ID: unit.ID, Unit: unit})
 	}
+
 	return result, nil
 }
 
@@ -318,17 +437,21 @@ func importRow(tx *gorm.DB, row ImportRow, groupIDs map[string]uint, by *models.
 			ids = append(ids, groupIDs[name])
 		}
 	}
+
 	patch := func(in *Input) {
 		in.Name = row.Name
 		if row.TacticalName != nil {
 			in.TacticalName = *row.TacticalName
 		}
+
 		if row.Symbol != nil {
 			in.Symbol = *row.Symbol
 		}
+
 		if row.Attributes != nil {
 			in.Attributes = *row.Attributes
 		}
+
 		if ids != nil {
 			in.GroupIDs = ids
 		}
@@ -338,19 +461,24 @@ func importRow(tx *gorm.DB, row ImportRow, groupIDs map[string]uint, by *models.
 	if err != nil {
 		return ImportedUnit{}, err
 	}
+
 	if existing == nil {
 		var in Input
 		patch(&in)
+
 		unit, err := createTx(tx, in, by)
 		if err != nil {
 			return ImportedUnit{}, err
 		}
+
 		return ImportedUnit{Unit: unit, Created: true}, nil
 	}
+
 	changed, err := patchTx(tx, existing.ID, patch, by)
 	if err != nil {
 		return ImportedUnit{}, err
 	}
+
 	return ImportedUnit{Unit: existing, Changed: changed}, nil
 }
 
@@ -363,17 +491,21 @@ func findImportTarget(tx *gorm.DB, row ImportRow) (*models.Unit, error) {
 		if err == nil {
 			return &unit, nil
 		}
+
 		if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, fmt.Errorf("get unit %s: %w", row.ID, err)
 		}
 	}
+
 	err := tx.First(&unit, "name = ?", strings.TrimSpace(row.Name)).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil
 	}
+
 	if err != nil {
 		return nil, fmt.Errorf("get unit %q: %w", row.Name, err)
 	}
+
 	return &unit, nil
 }
 
@@ -381,6 +513,7 @@ func findImportTarget(tx *gorm.DB, row ImportRow) (*models.Unit, error) {
 // ErrGroupNotFound with the line of the first unknown one.
 func groupIDsByName(tx *gorm.DB, rows []ImportRow) (map[string]uint, error) {
 	var names []string
+
 	for _, row := range rows {
 		for _, name := range row.Groups {
 			if !slices.Contains(names, name) {
@@ -388,17 +521,21 @@ func groupIDsByName(tx *gorm.DB, rows []ImportRow) (map[string]uint, error) {
 			}
 		}
 	}
+
 	ids := map[string]uint{}
 	if len(names) == 0 {
 		return ids, nil
 	}
+
 	var groups []models.Group
 	if err := tx.Where("name IN ?", names).Find(&groups).Error; err != nil {
 		return nil, fmt.Errorf("find groups: %w", err)
 	}
+
 	for _, g := range groups {
 		ids[g.Name] = g.ID
 	}
+
 	for _, row := range rows {
 		for _, name := range row.Groups {
 			if _, ok := ids[name]; !ok {
@@ -406,5 +543,6 @@ func groupIDsByName(tx *gorm.DB, rows []ImportRow) (map[string]uint, error) {
 			}
 		}
 	}
+
 	return ids, nil
 }

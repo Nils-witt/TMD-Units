@@ -1,18 +1,19 @@
+// Package database opens and migrates the PostgreSQL database.
 package database
 
 import (
 	"errors"
 	"fmt"
+	"go-unit-mangement/internal/models"
 	"log/slog"
 	"time"
 
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
-
-	"go-unit-mangement/internal/models"
 )
 
+// Connect opens the database at dsn and migrates its schema.
 func Connect(dsn string) (*gorm.DB, error) {
 	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{
 		Logger: logger.NewSlogLogger(slog.Default(), logger.Config{
@@ -57,6 +58,7 @@ func Connect(dsn string) (*gorm.DB, error) {
 	if err != nil {
 		return nil, fmt.Errorf("set up group join tables: %w", err)
 	}
+
 	if err := db.AutoMigrate(&models.User{}, &models.Session{}, &models.Group{}, &models.UserGroup{}, &models.SyncRemote{}, &models.Unit{}, &models.UnitGroup{}, &models.UnitPosition{}, &models.UnitStatusRequest{}, &models.UnitAlarm{}, &models.AuditLog{}, &models.Setting{}, &models.APIKey{}); err != nil {
 		return nil, fmt.Errorf("migrate database: %w", err)
 	}
@@ -96,6 +98,7 @@ func Connect(dsn string) (*gorm.DB, error) {
 				SET timestamp = EXCLUDED.timestamp, acknowledged_at = NULL, acknowledged_by = NULL`).Error; err != nil {
 			return err
 		}
+
 		return tx.Exec(`UPDATE units SET status = NULL, status_timestamp = NULL WHERE status IN (0, 5, 9)`).Error
 	})
 	if err != nil {

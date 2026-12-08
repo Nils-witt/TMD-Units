@@ -34,6 +34,7 @@ func EnsureServerUUID(dir string) (uuid.UUID, error) {
 		if err != nil {
 			return uuid.UUID{}, fmt.Errorf("parse %s: %w", path, err)
 		}
+
 		return id, nil
 	} else if !os.IsNotExist(err) {
 		return uuid.UUID{}, fmt.Errorf("read %s: %w", path, err)
@@ -43,5 +44,6 @@ func EnsureServerUUID(dir string) (uuid.UUID, error) {
 	if err := os.WriteFile(path, []byte(id.String()+"\n"), 0o644); err != nil { //nolint:gosec // an identifier, not a secret
 		return uuid.UUID{}, fmt.Errorf("write %s: %w", path, err)
 	}
+
 	return id, nil
 }

@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"go-unit-mangement/internal/models"
+	"go-unit-mangement/internal/units"
 	"math/rand/v2"
 	"sync"
 	"time"
@@ -11,9 +13,6 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 	"github.com/google/uuid"
-
-	"go-unit-mangement/internal/models"
-	"go-unit-mangement/internal/units"
 )
 
 // Bounds of the event stream's reconnect backoff, as in the web UI.
@@ -54,12 +53,15 @@ func (w *worker) run(ctx context.Context) {
 	w.logs.infof(w.remote.ID, "worker for %s started, full sync every %s", w.remote.Name, interval)
 
 	var wg sync.WaitGroup
+
 	wg.Go(func() { w.listen(ctx) })
 	defer wg.Wait()
 
 	w.fullSync(ctx)
+
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
+
 	for {
 		select {
 		case <-ctx.Done():
@@ -86,15 +88,18 @@ func (w *worker) requestSync() bool {
 // fullSync mirrors the remote's complete unit list and records the outcome.
 func (w *worker) fullSync(ctx context.Context) {
 	start := time.Now()
+
 	err := w.syncOnce(ctx)
 	if ctx.Err() != nil {
 		return
 	}
+
 	if err != nil {
 		w.logs.errorf(w.remote.ID, "sync failed after %s: %v", time.Since(start).Round(time.Millisecond), err)
 	} else {
 		w.logs.infof(w.remote.ID, "sync complete in %s", time.Since(start).Round(time.Millisecond))
 	}
+
 	if w.status != nil {
 		w.status(ctx, err)
 	}
@@ -113,11 +118,14 @@ func (w *worker) syncOnce(ctx context.Context) error {
 	}
 
 	var errs []error
+
 	listed := make(map[uuid.UUID]bool, len(list))
 	changed := 0
+
 	for i := range list {
 		u := &list[i]
 		listed[u.ID] = true
+
 		ok, err := w.units.UpsertSynced(ctx, w.remote.ID, u.ID, u.Input())
 		switch {
 		case errors.Is(err, units.ErrNotMirrored):
@@ -135,21 +143,28 @@ func (w *worker) syncOnce(ctx context.Context) error {
 	if err != nil {
 		return errors.Join(append(errs, err)...)
 	}
+
 	deleted := 0
+
 	for _, id := range mirrored {
 		if listed[id] {
 			continue
 		}
+
 		if _, err := w.units.DeleteSynced(ctx, w.remote.ID, id); err != nil {
 			errs = append(errs, err)
 			w.logs.errorf(w.remote.ID, "delete unit %s: %v", id, err)
+
 			continue
 		}
+
 		deleted++
 	}
+
 	if changed > 0 || deleted > 0 {
 		w.logs.infof(w.remote.ID, "%d unit(s) listed, %d created or updated, %d deleted", len(list), changed, deleted)
 	}
+
 	return errors.Join(errs...)
 }
 
@@ -160,23 +175,31 @@ func (w *worker) syncOnce(ctx context.Context) error {
 // fallback when the stream is unavailable.
 func (w *worker) listen(ctx context.Context) {
 	backoff := listenerMinRetry
+
 	for ctx.Err() == nil {
 		conn, err := w.client.DialEvents(ctx)
 		if err != nil {
 			if ctx.Err() != nil {
 				return
 			}
+
 			w.logs.errorf(w.remote.ID, "event stream: %v", err)
+
 			if !sleep(ctx, jitter(backoff)) {
 				return
 			}
+
 			backoff = min(backoff*2, listenerMaxRetry)
+
 			continue
 		}
+
 		backoff = listenerMinRetry
+
 		w.requestSync()
 		err = w.readEvents(ctx, conn)
 		_ = conn.CloseNow()
+
 		if ctx.Err() != nil {
 			return
 		}
@@ -185,6 +208,7 @@ func (w *worker) listen(ctx context.Context) {
 		if websocket.CloseStatus(err) != websocket.StatusPolicyViolation {
 			w.logs.infof(w.remote.ID, "event stream closed (%v), reconnecting", err)
 		}
+
 		if !sleep(ctx, jitter(listenerMinRetry)) {
 			return
 		}
@@ -198,6 +222,7 @@ func (w *worker) readEvents(ctx context.Context, conn *websocket.Conn) error {
 		if err := wsjson.Read(ctx, conn, &ev); err != nil {
 			return err
 		}
+
 		w.apply(ctx, ev)
 	}
 }
@@ -208,20 +233,26 @@ func (w *worker) apply(ctx context.Context, ev remoteEvent) {
 	defer w.mu.Unlock()
 
 	var err error
+
 	switch ev.Type {
 	case units.EventCreated, units.EventUpdated:
 		if ev.Unit == nil {
 			return
 		}
+
 		_, err = w.units.UpsertSynced(ctx, w.remote.ID, ev.Unit.ID, ev.Unit.Input())
 		if errors.Is(err, units.ErrNotMirrored) {
 			err = nil
 		}
 	case units.EventDeleted:
 		_, err = w.units.DeleteSynced(ctx, w.remote.ID, ev.ID)
+	case units.EventAlarm:
+		// An alarm leaves the unit unchanged: there is nothing to mirror.
+		return
 	default:
 		return
 	}
+
 	if err != nil && ctx.Err() == nil {
 		w.logs.errorf(w.remote.ID, "apply %s event for unit %s: %v", ev.Type, ev.ID, err)
 	}
@@ -231,6 +262,7 @@ func (w *worker) apply(ctx context.Context, ev remoteEvent) {
 func sleep(ctx context.Context, d time.Duration) bool {
 	t := time.NewTimer(d)
 	defer t.Stop()
+
 	select {
 	case <-ctx.Done():
 		return false

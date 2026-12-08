@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"go-unit-mangement/internal/models"
 	"log/slog"
 	"slices"
 	"sync"
@@ -15,8 +16,6 @@ import (
 	"github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
 	"gorm.io/gorm"
-
-	"go-unit-mangement/internal/models"
 )
 
 // accessTokenCacheTTL bounds how long a verified access token's resolved
@@ -76,24 +75,30 @@ func NewOIDCAccessTokens(ctx context.Context, login *OIDCProvider, cfg OIDCConfi
 		if len(cfg.AccessTokenIssuers) > 0 {
 			return nil, errors.New("OIDC_ACCESS_TOKEN_ISSUERS requires OIDC_ACCESS_TOKEN_AUDIENCE to be set")
 		}
+
 		return nil, nil
 	}
 
 	verifierConfig := &oidc.Config{SkipClientIDCheck: true}
+
 	verifiers := make(map[string]*oidc.IDTokenVerifier, len(cfg.AccessTokenIssuers)+1)
 	if login != nil {
 		verifiers[login.issuer] = login.provider.Verifier(verifierConfig)
 	}
+
 	for _, issuer := range cfg.AccessTokenIssuers {
 		if _, ok := verifiers[issuer]; ok {
 			continue
 		}
+
 		provider, err := oidc.NewProvider(ctx, issuer)
 		if err != nil {
 			return nil, fmt.Errorf("discover oidc access token issuer %q: %w", issuer, err)
 		}
+
 		verifiers[issuer] = provider.Verifier(verifierConfig)
 	}
+
 	if len(verifiers) == 0 {
 		return nil, errors.New("OIDC_ACCESS_TOKEN_AUDIENCE requires an issuer to trust: configure SSO (OIDC_ISSUER_URL, ...) or set OIDC_ACCESS_TOKEN_ISSUERS")
 	}
@@ -122,6 +127,7 @@ func (s *Service) userForAccessToken(ctx context.Context, raw string) (user *mod
 	if a == nil {
 		return nil, false, nil
 	}
+
 	verifier := a.verifierFor(raw)
 	if verifier == nil {
 		return nil, false, nil
@@ -132,13 +138,16 @@ func (s *Service) userForAccessToken(ctx context.Context, raw string) (user *mod
 		// Loaded every time, so a deleted account or changed role applies
 		// right away rather than when the cache entry expires.
 		var cached models.User
+
 		err := s.db.WithContext(ctx).First(&cached, userID).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, true, ErrInvalidSession
 		}
+
 		if err != nil {
 			return nil, true, err
 		}
+
 		return &cached, true, nil
 	}
 
@@ -147,6 +156,7 @@ func (s *Service) userForAccessToken(ctx context.Context, raw string) (user *mod
 		slog.Debug("oidc access token rejected", "err", err)
 		return nil, true, ErrInvalidSession
 	}
+
 	user, err = s.userForOIDCIdentity(ctx, id)
 	if err != nil {
 		return nil, true, err
@@ -159,7 +169,9 @@ func (s *Service) userForAccessToken(ctx context.Context, raw string) (user *mod
 			return nil, true, err
 		}
 	}
+
 	a.store(key, user.ID, expiry)
+
 	return user, true, nil
 }
 
@@ -172,18 +184,21 @@ func (a *OIDCAccessTokens) verify(ctx context.Context, verifier *oidc.IDTokenVer
 	if err != nil {
 		return OIDCIdentity{}, time.Time{}, false, fmt.Errorf("verify oidc access token: %w", err)
 	}
+
 	if !slices.ContainsFunc(token.Audience, func(aud string) bool { return slices.Contains(a.audiences, aud) }) {
 		return OIDCIdentity{}, time.Time{}, false, errors.New("oidc access token audience not accepted")
 	}
 
-	var claims struct {
-		PreferredUsername string `json:"preferred_username"`
-		Email             string `json:"email"`
-		// Typ is Keycloak's token type claim ("Bearer" for access tokens,
-		// "ID" for ID tokens).
-		Typ string `json:"typ"`
-	}
-	var all map[string]json.RawMessage
+	var (
+		claims struct {
+			PreferredUsername string `json:"preferred_username"`
+			Email             string `json:"email"`
+			// Typ is Keycloak's token type claim ("Bearer" for access tokens,
+			// "ID" for ID tokens).
+			Typ string `json:"typ"`
+		}
+		all map[string]json.RawMessage
+	)
 	if err := errors.Join(token.Claims(&claims), token.Claims(&all)); err != nil {
 		return OIDCIdentity{}, time.Time{}, false, fmt.Errorf("decode oidc access token claims: %w", err)
 	}
@@ -201,16 +216,19 @@ func (a *OIDCAccessTokens) verify(ctx context.Context, verifier *oidc.IDTokenVer
 		Email:             claims.Email,
 		Groups:            []string{},
 	}
+
 	rawGroups, hasGroups := all[a.groupsClaim]
 	if hasGroups {
 		if id.Groups, err = parseGroups(rawGroups); err != nil {
 			return OIDCIdentity{}, time.Time{}, false, err
 		}
+
 		if a.adminGroup != "" {
 			isAdmin := slices.Contains(id.Groups, a.adminGroup)
 			id.IsAdmin = &isAdmin
 		}
 	}
+
 	return id, token.Expiry, hasGroups, nil
 }
 
@@ -223,20 +241,24 @@ func (a *OIDCAccessTokens) verifierFor(raw string) *oidc.IDTokenVerifier {
 	if err != nil {
 		return nil
 	}
+
 	var claims jwt.Claims
 	if err := parsed.UnsafeClaimsWithoutVerification(&claims); err != nil {
 		return nil
 	}
+
 	return a.verifiers[claims.Issuer]
 }
 
 func (a *OIDCAccessTokens) cached(key [sha256.Size]byte) (uint, bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+
 	e, ok := a.cache[key]
 	if !ok || time.Now().After(e.expires) {
 		return 0, false
 	}
+
 	return e.userID, true
 }
 
@@ -248,6 +270,7 @@ func (a *OIDCAccessTokens) store(key [sha256.Size]byte, userID uint, tokenExpiry
 
 	a.mu.Lock()
 	defer a.mu.Unlock()
+
 	if len(a.cache) >= accessTokenCachePruneSize {
 		now := time.Now()
 		for k, e := range a.cache {
@@ -256,5 +279,6 @@ func (a *OIDCAccessTokens) store(key [sha256.Size]byte, userID uint, tokenExpiry
 			}
 		}
 	}
+
 	a.cache[key] = cachedAccessToken{userID: userID, expires: expires}
 }

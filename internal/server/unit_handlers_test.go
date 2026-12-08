@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"go-unit-mangement/internal/models"
+	"go-unit-mangement/internal/units"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -13,17 +15,16 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-
-	"go-unit-mangement/internal/models"
-	"go-unit-mangement/internal/units"
 )
 
 func TestUnitPatchRequest(t *testing.T) {
+	t.Parallel()
+
 	height := 12.5
 	ts := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	current := func() units.Input {
 		return units.Input{
-			Name:         "Alpha",
+			Name:         unitAlpha,
 			Position:     &units.Position{Latitude: 1, Longitude: 2, Height: &height, Timestamp: ts},
 			Symbol:       &models.UnitSymbol{Grundzeichen: "fahrzeug"},
 			TacticalName: &models.TacticalName{Number: "1"},
@@ -38,47 +39,63 @@ func TestUnitPatchRequest(t *testing.T) {
 		check func(t *testing.T, in units.Input)
 	}{
 		{"empty body changes nothing", `{}`, func(t *testing.T, in units.Input) {
+			t.Helper()
+
 			want := current()
 			if in.Name != want.Name || in.Position == nil || in.Symbol == nil || in.TacticalName == nil {
 				t.Errorf("got %+v, want unchanged", in)
 			}
 		}},
 		{"name only", `{"name":"Bravo"}`, func(t *testing.T, in units.Input) {
+			t.Helper()
+
 			if in.Name != "Bravo" || in.Position == nil || in.Symbol == nil || in.TacticalName == nil {
 				t.Errorf("got %+v, want only name changed", in)
 			}
 		}},
 		{"null clears", `{"symbol":null,"tacticalName":null,"groupIds":null}`, func(t *testing.T, in units.Input) {
-			if in.Name != "Alpha" || in.Position == nil || in.Symbol != nil || in.TacticalName != nil || len(in.GroupIDs) != 0 {
+			t.Helper()
+
+			if in.Name != unitAlpha || in.Position == nil || in.Symbol != nil || in.TacticalName != nil || len(in.GroupIDs) != 0 {
 				t.Errorf("got %+v, want name and position kept and rest cleared", in)
 			}
 		}},
 		{"groups replaced", `{"groupIds":[3]}`, func(t *testing.T, in units.Input) {
+			t.Helper()
+
 			if !slices.Equal(in.GroupIDs, []uint{3}) || in.Symbol == nil || len(in.Attributes) != 1 {
 				t.Errorf("got %+v, want only groups replaced", in)
 			}
 		}},
 		{"attributes replaced", `{"attributes":[{"key":"b","type":"number","value":2}]}`, func(t *testing.T, in units.Input) {
+			t.Helper()
+
 			if len(in.Attributes) != 1 || in.Attributes[0].Key != "b" || string(in.Attributes[0].Value) != "2" || in.Symbol == nil {
 				t.Errorf("got %+v, want only attributes replaced", in)
 			}
 		}},
 		{"null attributes clear", `{"attributes":null}`, func(t *testing.T, in units.Input) {
-			if in.Attributes != nil || in.Name != "Alpha" {
+			t.Helper()
+
+			if in.Attributes != nil || in.Name != unitAlpha {
 				t.Errorf("got %+v, want attributes cleared", in)
 			}
 		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
 			var req unitPatchRequest
 			if err := json.Unmarshal([]byte(tt.body), &req); err != nil {
 				t.Fatal(err)
 			}
+
 			patch, err := req.patch()
 			if err != nil {
 				t.Fatal(err)
 			}
+
 			in := current()
 			patch(&in)
 			tt.check(t, in)
@@ -87,16 +104,21 @@ func TestUnitPatchRequest(t *testing.T) {
 }
 
 func TestUnitPatchRequestErrors(t *testing.T) {
+	t.Parallel()
+
 	for _, body := range []string{`{"name":null}`, `{"name":5}`, `{"symbol":"x"}`, `{"groupIds":[-1]}`, `{"attributes":{}}`} {
 		var req unitPatchRequest
 		if err := json.Unmarshal([]byte(body), &req); err != nil {
 			t.Fatal(err)
 		}
+
 		if _, err := req.patch(); err == nil {
 			t.Errorf("%s: got no error", body)
 		}
 	}
+
 	var req unitPatchRequest
+
 	_ = json.Unmarshal([]byte(`{"name":null}`), &req)
 	if _, err := req.patch(); !errors.Is(err, units.ErrInvalidName) {
 		t.Errorf("null name: got %v, want ErrInvalidName", err)
@@ -104,6 +126,8 @@ func TestUnitPatchRequestErrors(t *testing.T) {
 }
 
 func TestRejectPosition(t *testing.T) {
+	t.Parallel()
+
 	for _, tt := range []struct {
 		body   string
 		reject bool
@@ -116,10 +140,12 @@ func TestRejectPosition(t *testing.T) {
 		if err := json.Unmarshal([]byte(tt.body), &req); err != nil {
 			t.Fatal(err)
 		}
+
 		w := httptest.NewRecorder()
 		if got := rejectPosition(w, req.Position); got != tt.reject {
 			t.Errorf("%s: rejected = %v, want %v", tt.body, got, tt.reject)
 		}
+
 		if tt.reject && w.Code != http.StatusBadRequest {
 			t.Errorf("%s: status = %d, want 400", tt.body, w.Code)
 		}
@@ -127,10 +153,13 @@ func TestRejectPosition(t *testing.T) {
 }
 
 func TestRejectStatus(t *testing.T) {
+	t.Parallel()
+
 	rec := httptest.NewRecorder()
 	if rejectStatus(rec, nil) {
 		t.Error("rejected a body without status")
 	}
+
 	rec = httptest.NewRecorder()
 	if !rejectStatus(rec, json.RawMessage(`{"code":3}`)) || rec.Code != http.StatusBadRequest {
 		t.Errorf("status in body: code = %d, want 400", rec.Code)
@@ -138,12 +167,16 @@ func TestRejectStatus(t *testing.T) {
 }
 
 func TestStatusJSON(t *testing.T) {
+	t.Parallel()
+
 	code := 4
 	before := time.Now()
+
 	st := (&statusJSON{Code: &code}).status()
 	if st.Code != 4 || st.Timestamp.Before(before) {
 		t.Errorf("without timestamp: %+v, want code 4 stamped now", st)
 	}
+
 	ts := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	if st := (&statusJSON{Code: &code, Timestamp: &ts}).status(); !st.Timestamp.Equal(ts) {
 		t.Errorf("with timestamp: %+v, want %v", st, ts)
@@ -151,6 +184,8 @@ func TestStatusJSON(t *testing.T) {
 }
 
 func TestRejectGroups(t *testing.T) {
+	t.Parallel()
+
 	for _, tt := range []struct {
 		body    string
 		isAdmin bool
@@ -166,10 +201,12 @@ func TestRejectGroups(t *testing.T) {
 		if err := json.Unmarshal([]byte(tt.body), &req); err != nil {
 			t.Fatal(err)
 		}
+
 		w := httptest.NewRecorder()
 		if got := rejectGroups(w, req.GroupIDs != nil, tt.isAdmin); got != tt.reject {
 			t.Errorf("%s (admin %v): rejected = %v, want %v", tt.body, tt.isAdmin, got, tt.reject)
 		}
+
 		if tt.reject && w.Code != http.StatusForbidden {
 			t.Errorf("%s: status = %d, want 403", tt.body, w.Code)
 		}
@@ -177,11 +214,15 @@ func TestRejectGroups(t *testing.T) {
 }
 
 func TestPositionJSON(t *testing.T) {
+	t.Parallel()
+
 	ts := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+
 	var req positionJSON
 	if err := json.Unmarshal([]byte(`{"lat":5,"lon":6,"accuracy":8.5,"speed":12.5,"course":270,"timestamp":"2026-01-02T03:04:05Z"}`), &req); err != nil {
 		t.Fatal(err)
 	}
+
 	p := req.position()
 	if p.Latitude != 5 || p.Longitude != 6 || p.Height != nil || p.Accuracy == nil || *p.Accuracy != 8.5 ||
 		p.Speed == nil || *p.Speed != 12.5 || p.Course == nil || *p.Course != 270 || !p.Timestamp.Equal(ts) {
@@ -189,6 +230,7 @@ func TestPositionJSON(t *testing.T) {
 	}
 
 	before := time.Now()
+
 	p = (&positionJSON{Lat: 1, Lon: 2}).position()
 	if p.Timestamp.Before(before) || p.Timestamp.After(time.Now()) {
 		t.Errorf("timestamp = %s, want now", p.Timestamp)
@@ -196,9 +238,13 @@ func TestPositionJSON(t *testing.T) {
 }
 
 func TestParseHistoryQuery(t *testing.T) {
+	t.Parallel()
+
 	since := time.Date(2026, 9, 24, 8, 0, 0, 0, time.UTC)
 	to := time.Date(2026, 9, 24, 12, 0, 0, 0, time.UTC)
+
 	var none time.Time
+
 	tests := []struct {
 		query     string
 		wantLimit int
@@ -222,17 +268,22 @@ func TestParseHistoryQuery(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.query, func(t *testing.T) {
+			t.Parallel()
+
 			q, err := url.ParseQuery(tt.query)
 			if err != nil {
 				t.Fatal(err)
 			}
+
 			limit, gotSince, gotTo, err := parseHistoryQuery(q)
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("err = %v, want error %v", err, tt.wantErr)
 			}
+
 			if tt.wantErr {
 				return
 			}
+
 			if limit != tt.wantLimit || !gotSince.Equal(tt.wantSince) || !gotTo.Equal(tt.wantTo) {
 				t.Errorf("got limit %d, since %v, to %v; want %d, %v, %v",
 					limit, gotSince, gotTo, tt.wantLimit, tt.wantSince, tt.wantTo)
@@ -242,13 +293,18 @@ func TestParseHistoryQuery(t *testing.T) {
 }
 
 func TestAcknowledgeStatusRequestRejectsOtherCodes(t *testing.T) {
+	t.Parallel()
+
 	s := &Server{}
+
 	for _, code := range []string{"3", "x", "10"} {
-		r := httptest.NewRequest(http.MethodPost, "/api/units/"+uuid.NewString()+"/status-requests/"+code+"/acknowledge", nil)
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/units/"+uuid.NewString()+"/status-requests/"+code+"/acknowledge", nil)
 		r.SetPathValue("id", uuid.NewString())
 		r.SetPathValue("code", code)
+
 		w := httptest.NewRecorder()
 		s.handleAcknowledgeStatusRequest(w, r)
+
 		if w.Code != http.StatusNotFound {
 			t.Errorf("code %s: status = %d, want 404", code, w.Code)
 		}
@@ -256,24 +312,32 @@ func TestAcknowledgeStatusRequestRejectsOtherCodes(t *testing.T) {
 }
 
 func TestUnitResponseRequests(t *testing.T) {
+	t.Parallel()
+
 	ts := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
-	resp := toUnitResponse(&models.Unit{Name: "Alpha", StatusRequests: []models.UnitStatusRequest{{Code: 5, Timestamp: ts}}})
+
+	resp := toUnitResponse(&models.Unit{Name: unitAlpha, StatusRequests: []models.UnitStatusRequest{{Code: 5, Timestamp: ts}}})
 	if len(resp.Requests) != 1 || resp.Requests[0].Code != 5 || resp.Requests[0].AcknowledgedAt != nil {
 		t.Errorf("requests = %+v", resp.Requests)
 	}
+
 	if resp := toUnitResponse(&models.Unit{Name: "Bravo"}); resp.Requests == nil {
 		t.Error("requests = null, want []")
 	}
 }
 
 func TestUnitResponseAttributes(t *testing.T) {
-	b, err := json.Marshal(toUnitResponse(&models.Unit{Name: "Alpha"}))
+	t.Parallel()
+
+	b, err := json.Marshal(toUnitResponse(&models.Unit{Name: unitAlpha}))
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if !strings.Contains(string(b), `"attributes":[]`) {
 		t.Errorf("unit without attributes = %s, want attributes []", b)
 	}
+
 	resp := toUnitResponse(&models.Unit{Name: "Bravo", Attributes: []models.UnitAttribute{{Key: "a", Type: "text", Value: json.RawMessage(`"x"`)}}})
 	if b, _ := json.Marshal(resp.Attributes); string(b) != `[{"key":"a","type":"text","value":"x"}]` {
 		t.Errorf("attributes = %s", b)
@@ -281,8 +345,11 @@ func TestUnitResponseAttributes(t *testing.T) {
 }
 
 func TestWriteUnitErrorAttributes(t *testing.T) {
+	t.Parallel()
+
 	w := httptest.NewRecorder()
 	writeUnitError(w, fmt.Errorf("%w: attribute 1: bad", units.ErrInvalidAttributes))
+
 	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "attribute 1: bad") {
 		t.Errorf("status = %d, body = %s; want 400 with the details", w.Code, w.Body.String())
 	}

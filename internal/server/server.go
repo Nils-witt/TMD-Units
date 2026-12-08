@@ -1,22 +1,23 @@
+// Package server is the HTTP API, its auth and the embedded SPA.
 package server
 
 import (
 	"context"
 	"encoding/json"
-	"io/fs"
-	"log/slog"
-	"net/http"
-	"sync"
-	"time"
-
 	"go-unit-mangement/internal/audit"
 	"go-unit-mangement/internal/auth"
 	"go-unit-mangement/internal/config"
 	"go-unit-mangement/internal/remotesync"
 	"go-unit-mangement/internal/settings"
 	"go-unit-mangement/internal/units"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"sync"
+	"time"
 )
 
+// Server serves the HTTP API and the SPA.
 type Server struct {
 	cfg  *config.Config
 	auth *auth.Service
@@ -39,6 +40,7 @@ type Server struct {
 	streams      sync.WaitGroup
 }
 
+// New returns a Server. oidc and syncManager may be nil.
 func New(cfg *config.Config, authService *auth.Service, oidc *auth.OIDCProvider, unitService *units.Service, auditService *audit.Service, settingsService *settings.Service, syncManager *remotesync.Manager) *Server {
 	return &Server{
 		cfg: cfg, auth: authService, oidc: oidc, units: unitService, audit: auditService, settings: settingsService, sync: syncManager,
@@ -53,11 +55,14 @@ func New(cfg *config.Config, authService *auth.Service, oidc *auth.OIDCProvider,
 // connections, so call this after it.
 func (s *Server) CloseStreams(ctx context.Context) error {
 	s.shutdownOnce.Do(func() { close(s.shutdown) })
+
 	done := make(chan struct{})
+
 	go func() {
 		s.streams.Wait()
 		close(done)
 	}()
+
 	select {
 	case <-done:
 		return nil
@@ -77,6 +82,7 @@ func (s *Server) Handler(frontend fs.FS) http.Handler {
 	mux.HandleFunc("POST /api/auth/login", s.handleLogin)
 	mux.HandleFunc("POST /api/auth/logout", s.handleLogout)
 	mux.Handle("GET /api/auth/me", authed(s.handleMe))
+
 	if s.oidc != nil {
 		mux.HandleFunc("GET "+oidcLoginPath, s.handleOIDCLogin)
 		mux.HandleFunc("GET "+oidcCallbackPath, s.handleOIDCCallback)
@@ -125,10 +131,10 @@ func (s *Server) Handler(frontend fs.FS) http.Handler {
 
 	mux.HandleFunc("GET /api/version", s.handleVersion)
 	mux.HandleFunc("GET /api/instance", s.handleInstance)
-	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
-	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not found")
 	})
 
@@ -153,6 +159,7 @@ func contentSecurityPolicy(mapOrigin string) string {
 	if mapOrigin != "" {
 		mapSources += " " + mapOrigin
 	}
+
 	return "default-src 'self'; " +
 		"script-src 'self'; " +
 		"style-src 'self' 'unsafe-inline'; " +
@@ -183,12 +190,14 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return false
 	}
+
 	return true
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
+
 	if err := json.NewEncoder(w).Encode(v); err != nil {
 		slog.Error("encode response", "err", err)
 	}
@@ -223,6 +232,7 @@ func logRequests(next http.Handler) http.Handler {
 		if r.URL.Path == "/api/health" {
 			level = slog.LevelDebug
 		}
+
 		slog.Log(r.Context(), level, "request", "method", r.Method, "path", r.URL.Path, "status", rec.status, "remote", r.RemoteAddr, "duration", time.Since(start))
 	})
 }

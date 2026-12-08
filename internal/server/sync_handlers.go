@@ -2,16 +2,15 @@ package server
 
 import (
 	"errors"
+	"go-unit-mangement/internal/audit"
+	"go-unit-mangement/internal/auth"
+	"go-unit-mangement/internal/models"
+	"go-unit-mangement/internal/remotesync"
 	"log/slog"
 	"net/http"
 	"time"
 
 	"github.com/google/uuid"
-
-	"go-unit-mangement/internal/audit"
-	"go-unit-mangement/internal/auth"
-	"go-unit-mangement/internal/models"
-	"go-unit-mangement/internal/remotesync"
 )
 
 // syncIdentityResponse is what an administrator of another instance needs to
@@ -22,13 +21,15 @@ type syncIdentityResponse struct {
 	PublicKeyPEM string    `json:"publicKeyPem"`
 }
 
-func (s *Server) handleSyncIdentity(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleSyncIdentity(w http.ResponseWriter, _ *http.Request) {
 	pem, err := s.sync.PublicKeyPEM()
 	if err != nil {
 		slog.Error("sync identity", "err", err)
 		writeError(w, http.StatusInternalServerError, "internal error")
+
 		return
 	}
+
 	writeJSON(w, http.StatusOK, syncIdentityResponse{ServerUUID: s.sync.ServerUUID(), PublicKeyPEM: pem})
 }
 
@@ -72,10 +73,12 @@ func (s *Server) handleListSyncRemotes(w http.ResponseWriter, r *http.Request) {
 		writeSyncError(w, err)
 		return
 	}
+
 	resp := make([]syncRemoteResponse, len(remotes))
 	for i := range remotes {
 		resp[i] = toSyncRemoteResponse(&remotes[i])
 	}
+
 	writeJSON(w, http.StatusOK, resp)
 }
 
@@ -84,11 +87,13 @@ func (s *Server) handleGetSyncRemote(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+
 	remote, err := s.sync.Get(r.Context(), id)
 	if err != nil {
 		writeSyncError(w, err)
 		return
 	}
+
 	writeJSON(w, http.StatusOK, toSyncRemoteResponse(remote))
 }
 
@@ -97,11 +102,13 @@ func (s *Server) handleCreateSyncRemote(w http.ResponseWriter, r *http.Request) 
 	if !decodeJSON(w, r, &req) {
 		return
 	}
+
 	remote, err := s.sync.Create(r.Context(), req.input())
 	if err != nil {
 		writeSyncError(w, err)
 		return
 	}
+
 	slog.Info("sync remote created", "by", auth.UserFromContext(r.Context()).Username, "remote", remote.Name, "id", remote.ID)
 	s.record(r, audit.Entry{
 		Action: audit.ActionSyncRemoteCreate, TargetType: audit.TargetSyncRemote, TargetID: remote.ID.String(), TargetName: remote.Name,
@@ -115,15 +122,18 @@ func (s *Server) handleUpdateSyncRemote(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
+
 	var req syncRemoteRequest
 	if !decodeJSON(w, r, &req) {
 		return
 	}
+
 	remote, err := s.sync.Update(r.Context(), id, req.input())
 	if err != nil {
 		writeSyncError(w, err)
 		return
 	}
+
 	slog.Info("sync remote updated", "by", auth.UserFromContext(r.Context()).Username, "remote", remote.Name, "id", remote.ID)
 	s.record(r, audit.Entry{
 		Action: audit.ActionSyncRemoteUpdate, TargetType: audit.TargetSyncRemote, TargetID: remote.ID.String(), TargetName: remote.Name,
@@ -137,11 +147,13 @@ func (s *Server) handleDeleteSyncRemote(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
+
 	remote, err := s.sync.Delete(r.Context(), id)
 	if err != nil {
 		writeSyncError(w, err)
 		return
 	}
+
 	slog.Info("sync remote deleted", "by", auth.UserFromContext(r.Context()).Username, "remote", remote.Name, "id", remote.ID)
 	s.record(r, audit.Entry{Action: audit.ActionSyncRemoteDelete, TargetType: audit.TargetSyncRemote, TargetID: remote.ID.String(), TargetName: remote.Name})
 	w.WriteHeader(http.StatusNoContent)
@@ -152,10 +164,12 @@ func (s *Server) handleTriggerSyncRemote(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
+
 	if err := s.sync.Trigger(r.Context(), id); err != nil {
 		writeSyncError(w, err)
 		return
 	}
+
 	s.record(r, audit.Entry{Action: audit.ActionSyncRemoteTrigger, TargetType: audit.TargetSyncRemote, TargetID: id.String()})
 	w.WriteHeader(http.StatusAccepted)
 }
@@ -165,10 +179,12 @@ func (s *Server) handleSyncRemoteLogs(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+
 	if _, err := s.sync.Get(r.Context(), id); err != nil {
 		writeSyncError(w, err)
 		return
 	}
+
 	writeJSON(w, http.StatusOK, s.sync.Logs(id))
 }
 
@@ -178,6 +194,7 @@ func syncRemoteIDFromPath(w http.ResponseWriter, r *http.Request) (uuid.UUID, bo
 		writeError(w, http.StatusNotFound, remotesync.ErrRemoteNotFound.Error())
 		return uuid.Nil, false
 	}
+
 	return id, true
 }
 

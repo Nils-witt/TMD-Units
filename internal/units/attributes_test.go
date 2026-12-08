@@ -4,11 +4,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"go-unit-mangement/internal/models"
 	"slices"
 	"strings"
 	"testing"
-
-	"go-unit-mangement/internal/models"
 )
 
 func attr(key, typ, value string) models.UnitAttribute {
@@ -25,7 +24,7 @@ func TestNormalizeAttributes(t *testing.T) {
 		wantErr bool
 	}{
 		{name: "nil", in: nil, want: nil},
-		{name: "empty", in: []models.UnitAttribute{}, want: nil},
+		{name: caseEmpty, in: []models.UnitAttribute{}, want: nil},
 		{
 			name: "every type, canonical and in order",
 			in: []models.UnitAttribute{
@@ -64,16 +63,20 @@ func TestNormalizeAttributes(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+
 			got, err := normalizeAttributes(tt.in)
 			if tt.wantErr {
 				if !errors.Is(err, ErrInvalidAttributes) {
 					t.Fatalf("err = %v, want ErrInvalidAttributes", err)
 				}
+
 				return
 			}
+
 			if err != nil {
 				t.Fatal(err)
 			}
+
 			if (got == nil) != (tt.want == nil) || !sameAttributes(got, tt.want) {
 				t.Errorf("got %s, want %s", attrsString(got), attrsString(tt.want))
 			}
@@ -83,13 +86,16 @@ func TestNormalizeAttributes(t *testing.T) {
 
 func TestNormalizeAttributesLimit(t *testing.T) {
 	t.Parallel()
+
 	in := make([]models.UnitAttribute, MaxAttributes+1)
 	for i := range in {
 		in[i] = attr(fmt.Sprintf("k%d", i), "boolean", "true")
 	}
+
 	if _, err := normalizeAttributes(in[:MaxAttributes]); err != nil {
 		t.Errorf("%d attributes: %v", MaxAttributes, err)
 	}
+
 	if _, err := normalizeAttributes(in); !errors.Is(err, ErrInvalidAttributes) {
 		t.Errorf("%d attributes: err = %v, want ErrInvalidAttributes", MaxAttributes+1, err)
 	}
@@ -97,10 +103,12 @@ func TestNormalizeAttributesLimit(t *testing.T) {
 
 func TestNormalizeAttributesCopies(t *testing.T) {
 	t.Parallel()
+
 	in := []models.UnitAttribute{attr(" a ", "number", "1.50")}
 	if _, err := normalizeAttributes(in); err != nil {
 		t.Fatal(err)
 	}
+
 	if in[0].Key != " a " || string(in[0].Value) != "1.50" {
 		t.Errorf("input changed to %+v", in[0])
 	}
@@ -108,26 +116,34 @@ func TestNormalizeAttributesCopies(t *testing.T) {
 
 func TestChangedAttributes(t *testing.T) {
 	t.Parallel()
+
 	a := models.Unit{Name: "A", Attributes: []models.UnitAttribute{attr("x", "number", "4")}}
+
 	b := a
 	if err := apply(&b, Input{Name: "A", Attributes: []models.UnitAttribute{attr("x", "number", "4.0")}}); err != nil {
 		t.Fatal(err)
 	}
+
 	if got := Changed(&a, &b); len(got) != 0 {
 		t.Errorf("same value: changed = %v, want none", got)
 	}
+
 	if err := apply(&b, Input{Name: "A", Attributes: []models.UnitAttribute{attr("x", "number", "5")}}); err != nil {
 		t.Fatal(err)
 	}
+
 	if got := Changed(&a, &b); !slices.Equal(got, []Field{FieldAttributes}) {
 		t.Errorf("new value: changed = %v, want [attributes]", got)
 	}
+
 	if err := apply(&b, Input{Name: "A"}); err != nil {
 		t.Fatal(err)
 	}
+
 	if b.Attributes != nil {
 		t.Errorf("cleared attributes = %v, want nil", b.Attributes)
 	}
+
 	if got := Changed(&a, &b); !slices.Equal(got, []Field{FieldAttributes}) {
 		t.Errorf("cleared: changed = %v, want [attributes]", got)
 	}

@@ -2,15 +2,14 @@ package server
 
 import (
 	"errors"
+	"go-unit-mangement/internal/audit"
+	"go-unit-mangement/internal/auth"
+	"go-unit-mangement/internal/models"
 	"log/slog"
 	"net/http"
 	"time"
 
 	"github.com/google/uuid"
-
-	"go-unit-mangement/internal/audit"
-	"go-unit-mangement/internal/auth"
-	"go-unit-mangement/internal/models"
 )
 
 type createAPIKeyRequest struct {
@@ -38,15 +37,18 @@ func (s *Server) handleListAPIKeys(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+
 	keys, err := s.auth.ListAPIKeys(r.Context(), id)
 	if err != nil {
 		writeAPIKeyError(w, err)
 		return
 	}
+
 	resp := make([]apiKeyResponse, len(keys))
 	for i := range keys {
 		resp[i] = toAPIKeyResponse(&keys[i])
 	}
+
 	writeJSON(w, http.StatusOK, resp)
 }
 
@@ -55,24 +57,29 @@ func (s *Server) handleCreateAPIKey(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+
 	var req createAPIKeyRequest
 	if !decodeJSON(w, r, &req) {
 		return
 	}
+
 	keyID, err := uuid.Parse(req.ID)
 	if err != nil {
 		writeAPIKeyError(w, auth.ErrInvalidAPIKeyID)
 		return
 	}
+
 	key, err := s.auth.CreateAPIKey(r.Context(), id, keyID, req.Name, req.PublicKeyPEM)
 	if err != nil {
 		writeAPIKeyError(w, err)
 		return
 	}
-	details := map[string]any{"userId": id}
+
+	details := map[string]any{detailUserID: id}
 	if user, err := s.auth.GetUser(r.Context(), id); err == nil {
 		details["username"] = user.Username
 	}
+
 	slog.Info("api key created", "by", auth.UserFromContext(r.Context()).Username, "user", id, "key", key.ID, "name", key.Name)
 	s.record(r, audit.Entry{
 		Action: audit.ActionAPIKeyCreate, TargetType: audit.TargetAPIKey, TargetID: key.ID.String(), TargetName: key.Name,
@@ -86,20 +93,24 @@ func (s *Server) handleDeleteAPIKey(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+
 	keyID, err := uuid.Parse(r.PathValue("keyId"))
 	if err != nil {
 		writeAPIKeyError(w, auth.ErrAPIKeyNotFound)
 		return
 	}
+
 	key, err := s.auth.DeleteAPIKey(r.Context(), id, keyID)
 	if err != nil {
 		writeAPIKeyError(w, err)
 		return
 	}
-	details := map[string]any{"userId": id}
+
+	details := map[string]any{detailUserID: id}
 	if user, err := s.auth.GetUser(r.Context(), id); err == nil {
 		details["username"] = user.Username
 	}
+
 	slog.Info("api key deleted", "by", auth.UserFromContext(r.Context()).Username, "user", id, "key", key.ID)
 	s.record(r, audit.Entry{
 		Action: audit.ActionAPIKeyDelete, TargetType: audit.TargetAPIKey, TargetID: key.ID.String(), TargetName: key.Name,

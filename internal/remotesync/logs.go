@@ -47,12 +47,17 @@ func (s *logStore) record(remote uuid.UUID, level slog.Level, msg string) {
 	if level >= slog.LevelError {
 		name = "error"
 	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	entries := append(s.entries[remote], LogEntry{Time: time.Now(), Level: name, Message: msg})
+
+	entries := s.entries[remote]
+
+	entries = append(entries, LogEntry{Time: time.Now(), Level: name, Message: msg})
 	if len(entries) > maxLogEntries {
 		entries = append([]LogEntry(nil), entries[len(entries)-maxLogEntries:]...)
 	}
+
 	s.entries[remote] = entries
 }
 
@@ -60,6 +65,7 @@ func (s *logStore) record(remote uuid.UUID, level slog.Level, msg string) {
 func (s *logStore) logs(remote uuid.UUID) []LogEntry {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	return append([]LogEntry{}, s.entries[remote]...)
 }
 
@@ -67,5 +73,6 @@ func (s *logStore) logs(remote uuid.UUID) []LogEntry {
 func (s *logStore) forget(remote uuid.UUID) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	delete(s.entries, remote)
 }

@@ -2,17 +2,17 @@ package auth
 
 import (
 	"context"
+	"go-unit-mangement/internal/models"
 	"net/http"
 	"net/http/httptest"
 	"testing"
-
-	"go-unit-mangement/internal/models"
 )
 
 func TestRequireAdmin(t *testing.T) {
 	t.Parallel()
 
-	ok := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) })
+	ok := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+
 	tests := []struct {
 		name string
 		user *models.User
@@ -25,12 +25,15 @@ func TestRequireAdmin(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			req := httptest.NewRequest(http.MethodGet, "/", nil)
+
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
 			if tc.user != nil {
 				req = req.WithContext(context.WithValue(req.Context(), ctxKey{}, tc.user))
 			}
+
 			rec := httptest.NewRecorder()
 			RequireAdmin(ok).ServeHTTP(rec, req)
+
 			if rec.Code != tc.want {
 				t.Errorf("status = %d, want %d", rec.Code, tc.want)
 			}

@@ -1,5 +1,21 @@
-bin
-frontend/node_modules
-frontend/dist
+# TMD base: build output, coverage, IDE and OS files, local config
+bin/
+dist/
+coverage.out
+*.iml
+.idea/
+.env
+node_modules/
+__pycache__/
+.DS_Store
+
+# Not needed to build the image
 .git
+.github
+.githooks
+.claude
+compose.yaml
 data
+docs
+*.md
+frontend/dist

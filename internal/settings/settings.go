@@ -7,14 +7,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"go-unit-mangement/internal/models"
 	"net/url"
 	"strings"
 	"sync"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
-
-	"go-unit-mangement/internal/models"
 )
 
 // Keys of the settings table.
@@ -38,9 +37,11 @@ func (s Settings) Validate() error {
 	if s.MapStyleURL == "" {
 		return nil
 	}
+
 	if len(s.MapStyleURL) > maxURLLength {
 		return fmt.Errorf("%w: mapStyleUrl must be at most %d characters", ErrInvalid, maxURLLength)
 	}
+
 	u, err := url.Parse(s.MapStyleURL)
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil {
 		return fmt.Errorf("%w: mapStyleUrl must be an absolute http(s) URL", ErrInvalid)
@@ -50,6 +51,7 @@ func (s Settings) Validate() error {
 	if strings.Trim(u.Host, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-:[]") != "" {
 		return fmt.Errorf("%w: mapStyleUrl has an invalid host", ErrInvalid)
 	}
+
 	return nil
 }
 
@@ -61,9 +63,11 @@ func (s Settings) MapOrigin() string {
 	if s.MapStyleURL == "" || err != nil {
 		return ""
 	}
+
 	return u.Scheme + "://" + u.Host
 }
 
+// Service keeps the settings in the database and caches the current ones.
 type Service struct {
 	db *gorm.DB
 
@@ -74,15 +78,18 @@ type Service struct {
 // NewService loads the stored settings.
 func NewService(ctx context.Context, db *gorm.DB) (*Service, error) {
 	s := &Service{db: db}
+
 	var rows []models.Setting
 	if err := db.WithContext(ctx).Find(&rows).Error; err != nil {
 		return nil, fmt.Errorf("load settings: %w", err)
 	}
+
 	for _, row := range rows {
 		if row.Key == keyMapStyleURL {
 			s.current.MapStyleURL = row.Value
 		}
 	}
+
 	return s, nil
 }
 
@@ -90,6 +97,7 @@ func NewService(ctx context.Context, db *gorm.DB) (*Service, error) {
 func (s *Service) Get() Settings {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+
 	return s.current
 }
 
@@ -99,12 +107,16 @@ func (s *Service) Update(ctx context.Context, in Settings) ([]string, error) {
 	if err := in.Validate(); err != nil {
 		return nil, err
 	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	if in == s.current {
 		return nil, nil
 	}
+
 	row := models.Setting{Key: keyMapStyleURL, Value: in.MapStyleURL}
+
 	err := s.db.WithContext(ctx).Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "key"}},
 		DoUpdates: clause.AssignmentColumns([]string{"value", "updated_at"}),
@@ -112,6 +124,8 @@ func (s *Service) Update(ctx context.Context, in Settings) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("store settings: %w", err)
 	}
+
 	s.current = in
+
 	return []string{"mapStyleUrl"}, nil
 }

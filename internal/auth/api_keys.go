@@ -7,6 +7,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"go-unit-mangement/internal/models"
 	"log/slog"
 	"strings"
 	"time"
@@ -17,8 +18,6 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
-
-	"go-unit-mangement/internal/models"
 )
 
 const (
@@ -38,6 +37,7 @@ const (
 	apiKeyLastUsedInterval = time.Minute
 )
 
+// API key errors.
 var (
 	ErrAPIKeyNotFound      = errors.New("api key not found")
 	ErrAPIKeyExists        = errors.New("an api key with this id already exists")
@@ -59,24 +59,30 @@ func (s *Service) CreateAPIKey(ctx context.Context, userID uint, id uuid.UUID, n
 	if name == "" || utf8.RuneCountInString(name) > MaxAPIKeyNameLength {
 		return nil, ErrInvalidAPIKeyName
 	}
+
 	if id == uuid.Nil {
 		return nil, ErrInvalidAPIKeyID
 	}
+
 	publicKeyPEM = strings.TrimSpace(publicKeyPEM) + "\n"
 	if _, err := parseAPIKeyPublicKey(publicKeyPEM); err != nil {
 		return nil, err
 	}
+
 	user, err := s.GetUser(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
+
 	key := &models.APIKey{ID: id, UserID: user.ID, Name: name, PublicKeyPEM: publicKeyPEM}
 	if err := s.db.WithContext(ctx).Create(key).Error; err != nil {
 		if errors.Is(err, gorm.ErrDuplicatedKey) {
 			return nil, ErrAPIKeyExists
 		}
+
 		return nil, fmt.Errorf("create api key: %w", err)
 	}
+
 	return key, nil
 }
 
@@ -85,7 +91,9 @@ func (s *Service) ListAPIKeys(ctx context.Context, userID uint) ([]models.APIKey
 	if _, err := s.GetUser(ctx, userID); err != nil {
 		return nil, err
 	}
+
 	var keys []models.APIKey
+
 	err := s.db.WithContext(ctx).
 		Where("user_id = ?", userID).
 		Order("created_at DESC").
@@ -93,6 +101,7 @@ func (s *Service) ListAPIKeys(ctx context.Context, userID uint) ([]models.APIKey
 	if err != nil {
 		return nil, fmt.Errorf("list api keys of user %d: %w", userID, err)
 	}
+
 	return keys, nil
 }
 
@@ -100,13 +109,16 @@ func (s *Service) ListAPIKeys(ctx context.Context, userID uint) ([]models.APIKey
 // was. JWTs signed with it stop working right away.
 func (s *Service) DeleteAPIKey(ctx context.Context, userID uint, keyID uuid.UUID) (*models.APIKey, error) {
 	var key models.APIKey
+
 	res := s.db.WithContext(ctx).Clauses(clause.Returning{}).Where("user_id = ? AND id = ?", userID, keyID).Delete(&key)
 	if res.Error != nil {
 		return nil, fmt.Errorf("delete api key %s: %w", keyID, res.Error)
 	}
+
 	if res.RowsAffected == 0 {
 		return nil, ErrAPIKeyNotFound
 	}
+
 	return &key, nil
 }
 
@@ -116,34 +128,41 @@ func (s *Service) DeleteAPIKey(ctx context.Context, userID uint, keyID uuid.UUID
 func (s *Service) userForAPIKey(ctx context.Context, raw string) (user *models.User, handled bool, err error) {
 	parsed, err := jwt.ParseSigned(raw, apiKeySigningAlgorithms)
 	if err != nil || len(parsed.Headers) != 1 {
-		return nil, false, nil
+		return nil, false, nil //nolint:nilerr // not an API-key JWT: the other authenticators try it
 	}
+
 	keyID, err := uuid.Parse(parsed.Headers[0].KeyID)
 	if err != nil {
-		return nil, false, nil
+		return nil, false, nil //nolint:nilerr // not an API-key JWT: the other authenticators try it
 	}
 
 	var key models.APIKey
+
 	err = s.db.WithContext(ctx).Joins("User").Where("api_keys.id = ?", keyID).First(&key).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, true, ErrInvalidSession
 	}
+
 	if err != nil {
 		return nil, true, err
 	}
+
 	pub, err := parseAPIKeyPublicKey(key.PublicKeyPEM)
 	if err != nil {
 		return nil, true, err
 	}
+
 	var claims jwt.Claims
 	if err := parsed.Claims(pub, &claims); err != nil {
 		slog.Debug("api key token rejected", "key", keyID, "err", err)
 		return nil, true, ErrInvalidSession
 	}
+
 	if claims.IssuedAt == nil || claims.Expiry == nil ||
 		claims.Expiry.Time().Sub(claims.IssuedAt.Time()) > MaxAPIKeyTokenLifetime {
 		return nil, true, ErrInvalidSession
 	}
+
 	if err := claims.ValidateWithLeeway(jwt.Expected{Time: time.Now()}, apiKeyClockSkew); err != nil {
 		return nil, true, ErrInvalidSession
 	}
@@ -154,6 +173,7 @@ func (s *Service) userForAPIKey(ctx context.Context, raw string) (user *models.U
 	if err != nil {
 		slog.Warn("record api key use", "key", keyID, "err", err)
 	}
+
 	return &key.User, true, nil
 }
 
@@ -164,14 +184,17 @@ func parseAPIKeyPublicKey(pemStr string) (*rsa.PublicKey, error) {
 	if block == nil {
 		return nil, ErrInvalidAPIKeyPublic
 	}
+
 	pub, err := x509.ParsePKIXPublicKey(block.Bytes)
 	if err != nil {
 		return nil, ErrInvalidAPIKeyPublic
 	}
+
 	rsaPub, ok := pub.(*rsa.PublicKey)
 	if !ok || rsaPub.N.BitLen() < MinAPIKeyBits {
 		return nil, ErrInvalidAPIKeyPublic
 	}
+
 	return rsaPub, nil
 }
 
@@ -186,7 +209,9 @@ func SignAPIKeyToken(key *rsa.PrivateKey, keyID uuid.UUID, ttl time.Duration) (s
 	if err != nil {
 		return "", fmt.Errorf("create api key signer: %w", err)
 	}
+
 	now := time.Now()
+
 	token, err := jwt.Signed(signer).Claims(jwt.Claims{
 		IssuedAt: jwt.NewNumericDate(now),
 		Expiry:   jwt.NewNumericDate(now.Add(ttl)),
@@ -194,5 +219,6 @@ func SignAPIKeyToken(key *rsa.PrivateKey, keyID uuid.UUID, ttl time.Duration) (s
 	if err != nil {
 		return "", fmt.Errorf("sign api key token: %w", err)
 	}
+
 	return token, nil
 }

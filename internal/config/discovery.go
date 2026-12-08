@@ -3,12 +3,11 @@ package config
 import (
 	"errors"
 	"fmt"
+	"go-unit-mangement/internal/servicebus"
 	"net/url"
 	"os"
 	"strings"
 	"time"
-
-	"go-unit-mangement/internal/servicebus"
 )
 
 // Discovery lets this server announce itself on the message broker
@@ -46,21 +45,42 @@ func loadDiscovery() (Discovery, error) {
 	if d.AMQPURL != "" && !strings.HasPrefix(d.AMQPURL, "amqp://") && !strings.HasPrefix(d.AMQPURL, "amqps://") {
 		return Discovery{}, errors.New("AMQP_URL must start with amqp:// or amqps://")
 	}
+
 	var err error
-	if d.TokenTTL, err = time.ParseDuration(getEnv("SERVICE_TOKEN_TTL", "168h")); err != nil || d.TokenTTL < time.Hour {
+	if d.TokenTTL, err = durationAtLeast("SERVICE_TOKEN_TTL", "168h", time.Hour); err != nil {
 		return Discovery{}, errors.New("SERVICE_TOKEN_TTL must be a duration of at least 1h, such as 168h")
 	}
-	if d.AnnounceInterval, err = time.ParseDuration(getEnv("SERVICE_ANNOUNCE_INTERVAL", servicebus.DefaultAnnounceInterval.String())); err != nil || d.AnnounceInterval < time.Second {
+
+	if d.AnnounceInterval, err = durationAtLeast("SERVICE_ANNOUNCE_INTERVAL", servicebus.DefaultAnnounceInterval.String(), time.Second); err != nil {
 		return Discovery{}, errors.New("SERVICE_ANNOUNCE_INTERVAL must be a duration of at least 1s, such as 1m")
 	}
+
 	if d.Secret == "" {
 		return d, nil
 	}
+
 	if len(d.Secret) < servicebus.MinSecretLen {
 		return Discovery{}, fmt.Errorf("SERVICE_DISCOVERY_SECRET must be at least %d bytes", servicebus.MinSecretLen)
 	}
+
 	if u, err := url.Parse(d.URL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return Discovery{}, errors.New("SERVICE_URL must be the http(s):// URL the other services reach this server at, e.g. http://units:8080")
 	}
+
+	return d, nil
+}
+
+// durationAtLeast reads the duration in the environment variable name (def
+// when unset) and fails when it is below minimum.
+func durationAtLeast(name, def string, minimum time.Duration) (time.Duration, error) {
+	d, err := time.ParseDuration(getEnv(name, def))
+	if err != nil {
+		return 0, err
+	}
+
+	if d < minimum {
+		return 0, fmt.Errorf("%s is below %s", name, minimum)
+	}
+
 	return d, nil
 }

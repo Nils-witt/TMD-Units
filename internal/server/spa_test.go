@@ -11,6 +11,8 @@ import (
 )
 
 func TestSPAHandler(t *testing.T) {
+	t.Parallel()
+
 	js := strings.Repeat("console.log('hello');\n", 200)
 	dist := fstest.MapFS{
 		"index.html":      {Data: []byte("<!doctype html><div id=root></div>" + strings.Repeat(" ", 200))},
@@ -19,31 +21,43 @@ func TestSPAHandler(t *testing.T) {
 	}
 	h := spaHandler(dist)
 
-	do := func(path string, header map[string]string) *http.Response {
-		req := httptest.NewRequest(http.MethodGet, path, nil)
+	// The recorder's body is already in memory: returning the recorder
+	// leaves no response body to close.
+	do := func(t *testing.T, path string, header map[string]string) *httptest.ResponseRecorder {
+		t.Helper()
+
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil)
 		for k, v := range header {
 			req.Header.Set(k, v)
 		}
+
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)
-		return rec.Result()
+
+		return rec
 	}
 
 	t.Run("gzips compressible asset when accepted", func(t *testing.T) {
-		res := do("/assets/app-1.js", map[string]string{"Accept-Encoding": "br, gzip"})
-		if res.Header.Get("Content-Encoding") != "gzip" {
-			t.Fatalf("Content-Encoding = %q, want gzip", res.Header.Get("Content-Encoding"))
+		t.Parallel()
+
+		res := do(t, "/assets/app-1.js", map[string]string{headerAcceptEncoding: "br, gzip"})
+		if res.Header().Get("Content-Encoding") != "gzip" {
+			t.Fatalf("Content-Encoding = %q, want gzip", res.Header().Get("Content-Encoding"))
 		}
-		if ct := res.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/javascript") {
+
+		if ct := res.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/javascript") {
 			t.Errorf("Content-Type = %q, want text/javascript", ct)
 		}
-		if !strings.Contains(res.Header.Get("Cache-Control"), "immutable") {
-			t.Errorf("Cache-Control = %q, want immutable", res.Header.Get("Cache-Control"))
+
+		if !strings.Contains(res.Header().Get("Cache-Control"), "immutable") {
+			t.Errorf("Cache-Control = %q, want immutable", res.Header().Get("Cache-Control"))
 		}
+
 		zr, err := gzip.NewReader(res.Body)
 		if err != nil {
 			t.Fatal(err)
 		}
+
 		body, _ := io.ReadAll(zr)
 		if string(body) != js {
 			t.Error("decompressed body does not match original")
@@ -51,42 +65,54 @@ func TestSPAHandler(t *testing.T) {
 	})
 
 	t.Run("serves identity when gzip not accepted", func(t *testing.T) {
+		t.Parallel()
+
 		for _, ae := range []string{"", "gzip;q=0", "br"} {
-			res := do("/assets/app-1.js", map[string]string{"Accept-Encoding": ae})
-			body, _ := io.ReadAll(res.Body)
-			if res.Header.Get("Content-Encoding") != "" || string(body) != js {
+			res := do(t, "/assets/app-1.js", map[string]string{headerAcceptEncoding: ae})
+
+			body := res.Body.String()
+			if res.Header().Get("Content-Encoding") != "" || body != js {
 				t.Errorf("Accept-Encoding %q: got encoded or wrong body", ae)
 			}
-			if res.Header.Get("Vary") != "Accept-Encoding" {
+
+			if res.Header().Get("Vary") != headerAcceptEncoding {
 				t.Errorf("Accept-Encoding %q: missing Vary header", ae)
 			}
 		}
 	})
 
 	t.Run("does not gzip binary files", func(t *testing.T) {
-		res := do("/assets/logo.png", map[string]string{"Accept-Encoding": "gzip"})
-		if res.Header.Get("Content-Encoding") != "" {
+		t.Parallel()
+
+		res := do(t, "/assets/logo.png", map[string]string{headerAcceptEncoding: "gzip"})
+		if res.Header().Get("Content-Encoding") != "" {
 			t.Error("png should not be gzipped")
 		}
 	})
 
 	t.Run("index.html revalidates with 304", func(t *testing.T) {
+		t.Parallel()
+
 		for _, ae := range []string{"gzip", ""} {
-			first := do("/some/route", map[string]string{"Accept-Encoding": ae})
-			etag := first.Header.Get("ETag")
+			first := do(t, "/some/route", map[string]string{headerAcceptEncoding: ae})
+
+			etag := first.Header().Get("ETag")
 			if etag == "" {
 				t.Fatalf("Accept-Encoding %q: missing ETag", ae)
 			}
-			second := do("/some/route", map[string]string{"Accept-Encoding": ae, "If-None-Match": etag})
-			if second.StatusCode != http.StatusNotModified {
-				t.Errorf("Accept-Encoding %q: status = %d, want 304", ae, second.StatusCode)
+
+			second := do(t, "/some/route", map[string]string{headerAcceptEncoding: ae, "If-None-Match": etag})
+			if second.Code != http.StatusNotModified {
+				t.Errorf("Accept-Encoding %q: status = %d, want 304", ae, second.Code)
 			}
 		}
 	})
 
 	t.Run("missing asset is 404", func(t *testing.T) {
-		if res := do("/assets/missing.js", nil); res.StatusCode != http.StatusNotFound {
-			t.Errorf("status = %d, want 404", res.StatusCode)
+		t.Parallel()
+
+		if res := do(t, "/assets/missing.js", nil); res.Code != http.StatusNotFound {
+			t.Errorf("status = %d, want 404", res.Code)
 		}
 	})
 }

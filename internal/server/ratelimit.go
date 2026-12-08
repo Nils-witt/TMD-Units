@@ -41,10 +41,12 @@ func newFailureLimiter(limit int, window time.Duration) *failureLimiter {
 func (l *failureLimiter) retryAfter(key string) time.Duration {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+
 	times := l.recent(key, l.now())
 	if len(times) < l.limit {
 		return 0
 	}
+
 	return times[0].Add(l.window).Sub(l.now())
 }
 
@@ -52,6 +54,7 @@ func (l *failureLimiter) retryAfter(key string) time.Duration {
 func (l *failureLimiter) fail(key string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+
 	now := l.now()
 	if len(l.failures) >= failureLimiterPruneSize {
 		for k := range l.failures {
@@ -60,10 +63,12 @@ func (l *failureLimiter) fail(key string) {
 			}
 		}
 	}
+
 	times := append(l.recent(key, now), now)
 	if len(times) > l.limit {
 		times = times[len(times)-l.limit:]
 	}
+
 	l.failures[key] = times
 }
 
@@ -71,6 +76,7 @@ func (l *failureLimiter) fail(key string) {
 func (l *failureLimiter) reset(key string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+
 	delete(l.failures, key)
 }
 
@@ -81,5 +87,6 @@ func (l *failureLimiter) recent(key string, now time.Time) []time.Time {
 	for len(times) > 0 && !times[0].Add(l.window).After(now) {
 		times = times[1:]
 	}
+
 	return times
 }

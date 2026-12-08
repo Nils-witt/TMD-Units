@@ -5,6 +5,9 @@ import (
 	"crypto/rsa"
 	"encoding/json"
 	"fmt"
+	"go-unit-mangement/internal/auth"
+	"go-unit-mangement/internal/models"
+	"go-unit-mangement/internal/units"
 	"io"
 	"net/http"
 	"strings"
@@ -12,10 +15,6 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/google/uuid"
-
-	"go-unit-mangement/internal/auth"
-	"go-unit-mangement/internal/models"
-	"go-unit-mangement/internal/units"
 )
 
 const (
@@ -55,6 +54,7 @@ func (c *Client) authHeader() (string, error) {
 	if err != nil {
 		return "", err
 	}
+
 	return "Bearer " + token, nil
 }
 
@@ -73,23 +73,28 @@ func (e *StatusError) Error() string {
 	if method == "" {
 		method = http.MethodGet
 	}
+
 	if e.Message != "" {
 		return fmt.Sprintf("%s %s: status %d: %s", method, e.Path, e.Status, e.Message)
 	}
+
 	return fmt.Sprintf("%s %s: status %d", method, e.Path, e.Status)
 }
 
 // ListUnits returns every unit on the remote.
 func (c *Client) ListUnits(ctx context.Context) ([]RemoteUnit, error) {
 	const path = "/api/units"
+
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+path, nil)
 	if err != nil {
 		return nil, fmt.Errorf("build request: %w", err)
 	}
+
 	header, err := c.authHeader()
 	if err != nil {
 		return nil, err
 	}
+
 	req.Header.Set("Authorization", header)
 	req.Header.Set("Accept", "application/json")
 
@@ -98,18 +103,23 @@ func (c *Client) ListUnits(ctx context.Context) ([]RemoteUnit, error) {
 		return nil, fmt.Errorf("GET %s: %w", path, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
+
 	body := io.LimitReader(resp.Body, maxResponseSize)
 	if resp.StatusCode != http.StatusOK {
 		var e struct {
 			Error string `json:"error"`
 		}
+
 		_ = json.NewDecoder(body).Decode(&e)
+
 		return nil, &StatusError{Path: path, Status: resp.StatusCode, Message: e.Error}
 	}
+
 	var list []RemoteUnit
 	if err := json.NewDecoder(body).Decode(&list); err != nil {
 		return nil, fmt.Errorf("decode GET %s: %w", path, err)
 	}
+
 	return list, nil
 }
 
@@ -118,29 +128,38 @@ func (c *Client) ListUnits(ctx context.Context) ([]RemoteUnit, error) {
 // mirrors the unit from.
 func (c *Client) AcknowledgeRequest(ctx context.Context, unitID uuid.UUID, code int) error {
 	path := fmt.Sprintf("/api/units/%s/status-requests/%d/acknowledge", unitID, code)
+
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+path, nil)
 	if err != nil {
 		return fmt.Errorf("build request: %w", err)
 	}
+
 	header, err := c.authHeader()
 	if err != nil {
 		return err
 	}
+
 	req.Header.Set("Authorization", header)
 	req.Header.Set("Accept", "application/json")
+
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return fmt.Errorf("POST %s: %w", path, err)
 	}
+
 	defer func() { _ = resp.Body.Close() }()
+
 	body := io.LimitReader(resp.Body, maxResponseSize)
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusAccepted {
 		var e struct {
 			Error string `json:"error"`
 		}
+
 		_ = json.NewDecoder(body).Decode(&e)
+
 		return &StatusError{Method: http.MethodPost, Path: path, Status: resp.StatusCode, Message: e.Error}
 	}
+
 	return nil
 }
 
@@ -159,11 +178,13 @@ func (c *Client) DialEvents(ctx context.Context) (*websocket.Conn, error) {
 	if resp != nil && resp.Body != nil {
 		_ = resp.Body.Close()
 	}
+
 	if err != nil {
 		return nil, fmt.Errorf("dial %s/api/units/events: %w", c.baseURL, err)
 	}
 	// A unit list message can be larger than the default 32 KiB limit.
 	conn.SetReadLimit(1 << 20)
+
 	return conn, nil
 }
 
@@ -193,6 +214,7 @@ type RemoteStatusRequest struct {
 	AcknowledgedBy *string    `json:"acknowledgedBy"`
 }
 
+// RemotePosition is a unit position as a remote instance sends it.
 type RemotePosition struct {
 	Lat       float64    `json:"lat"`
 	Lon       float64    `json:"lon"`
@@ -219,14 +241,17 @@ func (u *RemoteUnit) Input() units.Input {
 			Speed: p.Speed, Course: p.Course, Timestamp: *p.Timestamp,
 		}
 	}
+
 	if st := u.Status; st != nil && st.Code != nil && st.Timestamp != nil {
 		in.Status = &units.Status{Code: *st.Code, Timestamp: *st.Timestamp}
 	}
+
 	for _, r := range u.Requests {
 		in.StatusRequests = append(in.StatusRequests, units.StatusRequest{
 			Code: r.Code, Timestamp: r.Timestamp, AcknowledgedAt: r.AcknowledgedAt, AcknowledgedBy: r.AcknowledgedBy,
 		})
 	}
+
 	return in
 }
 

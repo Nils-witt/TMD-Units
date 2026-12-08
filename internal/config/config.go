@@ -1,18 +1,19 @@
+// Package config reads the server configuration from the environment.
 package config
 
 import (
 	"errors"
 	"fmt"
+	"go-unit-mangement/internal/auth"
 	"net/netip"
 	"net/url"
 	"os"
 	"strconv"
 	"strings"
 	"time"
-
-	"go-unit-mangement/internal/auth"
 )
 
+// Config is the server configuration.
 type Config struct {
 	Addr        string
 	DatabaseURL string
@@ -63,6 +64,7 @@ type Config struct {
 	Discovery Discovery
 }
 
+// Load reads the configuration from the environment and validates it.
 func Load() (*Config, error) {
 	ttl, err := time.ParseDuration(getEnv("SESSION_TTL", "24h"))
 	if err != nil {
@@ -83,6 +85,7 @@ func Load() (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	historyRetention, err := parseRetention("POSITION_HISTORY_RETENTION")
 	if err != nil {
 		return nil, err
@@ -140,34 +143,59 @@ func Load() (*Config, error) {
 		OIDCDisplayName: getEnv("OIDC_DISPLAY_NAME", "SSO"),
 	}
 
-	o := cfg.OIDC
+	if err := validateOIDC(cfg.OIDC); err != nil {
+		return nil, err
+	}
+
+	return cfg, nil
+}
+
+// validateOIDC checks that SSO is either fully configured or off, and that
+// access tokens have an issuer and an audience to check.
+func validateOIDC(o auth.OIDCConfig) error {
+	sso, err := validateSSO(o)
+	if err != nil {
+		return err
+	}
+
+	if len(o.AccessTokenAudiences) == 0 && len(o.AccessTokenIssuers) > 0 {
+		return errors.New("OIDC_ACCESS_TOKEN_ISSUERS requires OIDC_ACCESS_TOKEN_AUDIENCE to be set")
+	}
+
+	if len(o.AccessTokenAudiences) > 0 && !sso && len(o.AccessTokenIssuers) == 0 {
+		return errors.New("OIDC_ACCESS_TOKEN_AUDIENCE requires an issuer to trust: configure SSO (OIDC_ISSUER_URL, ...) or set OIDC_ACCESS_TOKEN_ISSUERS")
+	}
+
+	return nil
+}
+
+// validateSSO reports whether SSO sign-in is configured, which takes all
+// four of its settings or none.
+func validateSSO(o auth.OIDCConfig) (bool, error) {
 	set := 0
+
 	for _, v := range []string{o.IssuerURL, o.ClientID, o.ClientSecret, o.RedirectURL} {
 		if v != "" {
 			set++
 		}
 	}
-	if set != 0 && set != 4 {
-		return nil, errors.New("OIDC_ISSUER_URL, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET and OIDC_REDIRECT_URL must all be set to enable SSO")
-	}
-	if set == 4 {
-		// A redirect URL pointing anywhere else lands the provider's
-		// response on the single-page app, and sign-in silently never
-		// completes.
-		u, err := url.Parse(o.RedirectURL)
-		if err != nil || !u.IsAbs() || u.Path != auth.OIDCCallbackPath {
-			return nil, fmt.Errorf("OIDC_REDIRECT_URL must be <public URL>%s, got %q", auth.OIDCCallbackPath, o.RedirectURL)
-		}
+
+	if set == 0 {
+		return false, nil
 	}
 
-	if len(o.AccessTokenAudiences) == 0 && len(o.AccessTokenIssuers) > 0 {
-		return nil, errors.New("OIDC_ACCESS_TOKEN_ISSUERS requires OIDC_ACCESS_TOKEN_AUDIENCE to be set")
-	}
-	if len(o.AccessTokenAudiences) > 0 && set == 0 && len(o.AccessTokenIssuers) == 0 {
-		return nil, errors.New("OIDC_ACCESS_TOKEN_AUDIENCE requires an issuer to trust: configure SSO (OIDC_ISSUER_URL, ...) or set OIDC_ACCESS_TOKEN_ISSUERS")
+	if set != 4 {
+		return false, errors.New("OIDC_ISSUER_URL, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET and OIDC_REDIRECT_URL must all be set to enable SSO")
 	}
 
-	return cfg, nil
+	// A redirect URL pointing anywhere else lands the provider's response on
+	// the single-page app, and sign-in silently never completes.
+	u, err := url.Parse(o.RedirectURL)
+	if err != nil || !u.IsAbs() || u.Path != auth.OIDCCallbackPath {
+		return false, fmt.Errorf("OIDC_REDIRECT_URL must be <public URL>%s, got %q", auth.OIDCCallbackPath, o.RedirectURL)
+	}
+
+	return true, nil
 }
 
 // OIDCEnabled reports whether SSO login is configured.
@@ -181,11 +209,13 @@ func (c *Config) OIDCAccessTokensEnabled() bool { return len(c.OIDC.AccessTokenA
 // entry and skipping blank ones.
 func splitList(raw string) []string {
 	var values []string
+
 	for entry := range strings.SplitSeq(raw, ",") {
 		if entry = strings.TrimSpace(entry); entry != "" {
 			values = append(values, entry)
 		}
 	}
+
 	return values
 }
 
@@ -194,6 +224,7 @@ func splitList(raw string) []string {
 // slash. Wildcards are rejected: the API would then answer any site.
 func parseOrigins(list string) ([]string, error) {
 	var origins []string
+
 	for _, item := range splitList(list) {
 		u, err := url.Parse(item)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" ||
@@ -201,8 +232,10 @@ func parseOrigins(list string) ([]string, error) {
 			u.RawQuery != "" || u.Fragment != "" || u.User != nil {
 			return nil, fmt.Errorf("%q is not an origin like https://maps.example.com", item)
 		}
+
 		origins = append(origins, strings.ToLower(u.Scheme+"://"+u.Host))
 	}
+
 	return origins, nil
 }
 
@@ -210,26 +243,33 @@ func parseOrigins(list string) ([]string, error) {
 // ranges; a bare address becomes a single-host prefix.
 func parsePrefixes(list string) ([]netip.Prefix, error) {
 	var prefixes []netip.Prefix
-	for _, item := range strings.Split(list, ",") {
+
+	for item := range strings.SplitSeq(list, ",") {
 		item = strings.TrimSpace(item)
 		if item == "" {
 			continue
 		}
+
 		if !strings.Contains(item, "/") {
 			addr, err := netip.ParseAddr(item)
 			if err != nil {
 				return nil, err
 			}
+
 			addr = addr.Unmap()
 			prefixes = append(prefixes, netip.PrefixFrom(addr, addr.BitLen()))
+
 			continue
 		}
+
 		prefix, err := netip.ParsePrefix(item)
 		if err != nil {
 			return nil, err
 		}
+
 		prefixes = append(prefixes, prefix.Masked())
 	}
+
 	return prefixes, nil
 }
 
@@ -240,6 +280,7 @@ func parseRetention(key string) (time.Duration, error) {
 	if err != nil || d < 0 {
 		return 0, fmt.Errorf("invalid %s: must be a non-negative duration such as 2160h", key)
 	}
+
 	return d, nil
 }
 
@@ -247,5 +288,6 @@ func getEnv(key, fallback string) string {
 	if v, ok := os.LookupEnv(key); ok && v != "" {
 		return v
 	}
+
 	return fallback
 }
