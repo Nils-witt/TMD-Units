@@ -14,8 +14,9 @@ import (
 	"sync"
 	"time"
 
-	"nilswitt.dev/tmd-units/internal/auth"
 	"nilswitt.dev/tmd-units/internal/config"
+	"nilswitt.dev/tmd-units/internal/infrastructure/accounts"
+	"nilswitt.dev/tmd-units/internal/infrastructure/oidc"
 	"nilswitt.dev/tmd-units/internal/infrastructure/remotesync"
 	"nilswitt.dev/tmd-units/internal/usecase/audit"
 	"nilswitt.dev/tmd-units/internal/usecase/settings"
@@ -25,9 +26,9 @@ import (
 // Server serves the HTTP API and the SPA.
 type Server struct {
 	cfg  *config.Config
-	auth *auth.Service
+	auth *accounts.Service
 	// oidc is nil when SSO is not configured.
-	oidc  *auth.OIDCProvider
+	oidc  *oidc.Provider
 	units *units.Service
 	audit *audit.Service
 	// settings are changed by administrators at runtime; the CSP follows them.
@@ -46,7 +47,7 @@ type Server struct {
 }
 
 // New returns a Server. oidc and syncManager may be nil.
-func New(cfg *config.Config, authService *auth.Service, oidc *auth.OIDCProvider, unitService *units.Service, auditService *audit.Service, settingsService *settings.Service, syncManager *remotesync.Manager) *Server {
+func New(cfg *config.Config, authService *accounts.Service, oidc *oidc.Provider, unitService *units.Service, auditService *audit.Service, settingsService *settings.Service, syncManager *remotesync.Manager) *Server {
 	return &Server{
 		cfg: cfg, auth: authService, oidc: oidc, units: unitService, audit: auditService, settings: settingsService, sync: syncManager,
 		loginFailuresByIP:   newFailureLimiter(loginFailuresPerIP, loginFailureWindow),

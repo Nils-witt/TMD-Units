@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"nilswitt.dev/tmd-units/internal/auth"
 	"nilswitt.dev/tmd-units/internal/domain"
+	"nilswitt.dev/tmd-units/internal/infrastructure/accounts"
 
 	"github.com/coder/websocket"
 	"github.com/google/uuid"
@@ -50,7 +50,7 @@ func NewClient(baseURL string, keyID uuid.UUID, key *rsa.PrivateKey) *Client {
 }
 
 func (c *Client) authHeader() (string, error) {
-	token, err := auth.SignAPIKeyToken(c.key, c.keyID, tokenTTL)
+	token, err := accounts.SignAPIKeyToken(c.key, c.keyID, tokenTTL)
 	if err != nil {
 		return "", err
 	}

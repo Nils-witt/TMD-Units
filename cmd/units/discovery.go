@@ -25,7 +25,7 @@ const discoveryServiceName = "units"
 // SERVICE_TOKEN_CLIENTS.
 var errClientNotAllowed = errors.New("this service may not get a token here")
 
-// serviceTokenStore issues service tokens; *auth.Service implements it.
+// serviceTokenStore issues service tokens; *accounts.Service implements it.
 type serviceTokenStore interface {
 	ReplaceServiceToken(ctx context.Context, client, instance string, ttl time.Duration) (string, *domain.Session, error)
 }

@@ -1,4 +1,4 @@
-package auth
+package oidc_test
 
 // Fixture values that several tests of this package share.
 const (
@@ -7,8 +7,5 @@ const (
 	claimExp    = "exp"
 	groupAdmins = "admins"
 	groupStaff  = "staff"
-	testEmail   = "j@example.com"
-	testSubject = "sub-1"
-	claimSub    = "sub"
 	testAud     = "api"
 )

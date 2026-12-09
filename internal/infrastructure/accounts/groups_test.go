@@ -1,4 +1,4 @@
-package auth
+package accounts
 
 import (
 	"crypto/rand"
@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"nilswitt.dev/tmd-units/internal/domain"
+	"nilswitt.dev/tmd-units/internal/infrastructure/oidc"
 	"nilswitt.dev/tmd-units/internal/infrastructure/postgres"
 	"nilswitt.dev/tmd-units/internal/infrastructure/postgres/postgrestest"
 )
@@ -29,7 +30,7 @@ func TestSyncOIDCGroups(t *testing.T) {
 	// Unique names keep reruns against the same database independent.
 	p := rand.Text()[:8] + "-"
 	a, b, c := p+"a", p+"b", p+"c"
-	id := OIDCIdentity{Issuer: "https://issuer.example", Subject: p + claimSub, PreferredUsername: p + "jane"}
+	id := oidc.Identity{Issuer: "https://issuer.example", Subject: p + claimSub, PreferredUsername: p + "jane"}
 
 	memberOf := func(want ...string) *domain.User {
 		t.Helper()

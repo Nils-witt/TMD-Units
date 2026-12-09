@@ -7,7 +7,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"nilswitt.dev/tmd-kit/health"
-	"nilswitt.dev/tmd-units/internal/auth"
+	"nilswitt.dev/tmd-units/internal/delivery/http/auth"
 )
 
 // legacyHealthPath is the liveness probe from before tmd-kit's /health. It
@@ -23,8 +23,8 @@ func (s *Server) Handler(frontend fs.FS, ready *health.Readiness, status *health
 	engine := newEngine()
 
 	public := routeGroup{engine}
-	authed := routeGroup{engine.Group("", fromMiddleware(s.auth.RequireAuth))}
-	admin := routeGroup{engine.Group("", fromMiddleware(s.auth.RequireAuth), fromMiddleware(auth.RequireAdmin))}
+	authed := routeGroup{engine.Group("", fromMiddleware(auth.RequireAuth(s.auth)))}
+	admin := routeGroup{engine.Group("", fromMiddleware(auth.RequireAuth(s.auth)), fromMiddleware(auth.RequireAdmin))}
 
 	s.registerAuthRoutes(public, authed)
 	s.registerAdminRoutes(admin)

@@ -1,3 +1,6 @@
+// Package auth authenticates the API's requests: it reads the bearer token,
+// resolves it to the account it was issued for, and keeps that account in
+// the request context.
 package auth
 
 import (
@@ -47,9 +50,23 @@ func TokenFromRequest(r *http.Request) string {
 	return ""
 }
 
-// RequireAuth rejects requests without a valid access token and stores the
-// authenticated user in the request context.
-func (s *Service) RequireAuth(next http.Handler) http.Handler {
+// Users resolves access tokens to the accounts they authenticate as.
+type Users interface {
+	// UserForToken returns the account token authenticates as, or an error
+	// if it doesn't authenticate anyone.
+	UserForToken(ctx context.Context, token string) (*domain.User, error)
+}
+
+// RequireAuth returns a middleware that rejects requests without an access
+// token users accept, and stores the authenticated user in the request
+// context.
+func RequireAuth(users Users) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return requireAuth(users, next)
+	}
+}
+
+func requireAuth(users Users, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token := TokenFromRequest(r)
 		if token == "" {
@@ -59,7 +76,7 @@ func (s *Service) RequireAuth(next http.Handler) http.Handler {
 			return
 		}
 
-		user, err := s.UserForToken(r.Context(), token)
+		user, err := users.UserForToken(r.Context(), token)
 		if err != nil {
 			w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
 			writeAuthError(w, http.StatusUnauthorized, "unauthorized")

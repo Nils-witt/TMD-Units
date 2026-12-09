@@ -8,8 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"nilswitt.dev/tmd-units/internal/auth"
+	"nilswitt.dev/tmd-units/internal/delivery/http/auth"
 	"nilswitt.dev/tmd-units/internal/domain"
+	"nilswitt.dev/tmd-units/internal/infrastructure/accounts"
 	"nilswitt.dev/tmd-units/internal/usecase/audit"
 )
 
@@ -100,7 +101,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		ipKey = addr.String()
 	}
 
-	userKey := truncate(strings.TrimSpace(req.Username), auth.MaxUsernameLength)
+	userKey := truncate(strings.TrimSpace(req.Username), accounts.MaxUsernameLength)
 	if wait := max(s.loginFailuresByIP.retryAfter(ipKey), s.loginFailuresByUser.retryAfter(userKey)); wait > 0 {
 		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Round(time.Second).Seconds())))
 		writeError(w, http.StatusTooManyRequests, "too many failed sign-ins, try again later")
@@ -109,10 +110,10 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	token, user, expires, err := s.auth.Login(r.Context(), req.Username, req.Password)
-	if errors.Is(err, auth.ErrInvalidCredentials) {
+	if errors.Is(err, accounts.ErrInvalidCredentials) {
 		s.loginFailuresByIP.fail(ipKey)
 		s.loginFailuresByUser.fail(userKey)
-		s.record(r, audit.Entry{Action: audit.ActionLoginFailed, ActorName: truncate(req.Username, auth.MaxUsernameLength), Details: map[string]any{"method": "password"}})
+		s.record(r, audit.Entry{Action: audit.ActionLoginFailed, ActorName: truncate(req.Username, accounts.MaxUsernameLength), Details: map[string]any{"method": "password"}})
 		writeError(w, http.StatusUnauthorized, err.Error())
 
 		return

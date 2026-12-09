@@ -1,9 +1,7 @@
-package auth
+package accounts
 
 import (
 	"errors"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -85,37 +83,5 @@ func TestNewTokenSignerShortSecret(t *testing.T) {
 
 	if _, err := newTokenSigner([]byte("short")); err == nil {
 		t.Error("newTokenSigner accepted a short secret")
-	}
-}
-
-func TestTokenFromRequest(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name    string
-		headers map[string]string
-		want    string
-	}{
-		{"none", nil, ""},
-		{"bearer", map[string]string{"Authorization": "Bearer abc.def.ghi"}, "abc.def.ghi"},
-		{"lowercase scheme", map[string]string{"Authorization": "bearer abc"}, "abc"},
-		{"basic", map[string]string{"Authorization": "Basic dXNlcjpwYXNz"}, ""},
-		{"websocket", map[string]string{"Upgrade": "websocket", "Sec-WebSocket-Protocol": "bearer, abc.def.ghi"}, "abc.def.ghi"},
-		{"websocket other protocol", map[string]string{"Upgrade": "websocket", "Sec-WebSocket-Protocol": "chat, abc"}, ""},
-		{"protocol without upgrade", map[string]string{"Sec-WebSocket-Protocol": "bearer, abc"}, ""},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
-			for k, v := range tc.headers {
-				req.Header.Set(k, v)
-			}
-
-			if got := TokenFromRequest(req); got != tc.want {
-				t.Errorf("TokenFromRequest = %q, want %q", got, tc.want)
-			}
-		})
 	}
 }

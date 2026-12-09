@@ -6,8 +6,9 @@ import (
 	"net/http"
 	"time"
 
-	"nilswitt.dev/tmd-units/internal/auth"
+	"nilswitt.dev/tmd-units/internal/delivery/http/auth"
 	"nilswitt.dev/tmd-units/internal/domain"
+	"nilswitt.dev/tmd-units/internal/infrastructure/accounts"
 	"nilswitt.dev/tmd-units/internal/usecase/audit"
 
 	"github.com/google/uuid"
@@ -66,7 +67,7 @@ func (s *Server) handleCreateAPIKey(w http.ResponseWriter, r *http.Request) {
 
 	keyID, err := uuid.Parse(req.ID)
 	if err != nil {
-		writeAPIKeyError(w, auth.ErrInvalidAPIKeyID)
+		writeAPIKeyError(w, accounts.ErrInvalidAPIKeyID)
 		return
 	}
 
@@ -97,7 +98,7 @@ func (s *Server) handleDeleteAPIKey(w http.ResponseWriter, r *http.Request) {
 
 	keyID, err := uuid.Parse(r.PathValue("keyId"))
 	if err != nil {
-		writeAPIKeyError(w, auth.ErrAPIKeyNotFound)
+		writeAPIKeyError(w, accounts.ErrAPIKeyNotFound)
 		return
 	}
 
@@ -122,11 +123,11 @@ func (s *Server) handleDeleteAPIKey(w http.ResponseWriter, r *http.Request) {
 
 func writeAPIKeyError(w http.ResponseWriter, err error) {
 	switch {
-	case errors.Is(err, auth.ErrAPIKeyNotFound):
+	case errors.Is(err, accounts.ErrAPIKeyNotFound):
 		writeError(w, http.StatusNotFound, err.Error())
-	case errors.Is(err, auth.ErrAPIKeyExists):
+	case errors.Is(err, accounts.ErrAPIKeyExists):
 		writeError(w, http.StatusConflict, err.Error())
-	case errors.Is(err, auth.ErrInvalidAPIKeyID), errors.Is(err, auth.ErrInvalidAPIKeyName), errors.Is(err, auth.ErrInvalidAPIKeyPublic):
+	case errors.Is(err, accounts.ErrInvalidAPIKeyID), errors.Is(err, accounts.ErrInvalidAPIKeyName), errors.Is(err, accounts.ErrInvalidAPIKeyPublic):
 		writeError(w, http.StatusBadRequest, err.Error())
 	default:
 		writeUserError(w, err)

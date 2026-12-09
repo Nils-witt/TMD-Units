@@ -16,7 +16,8 @@ import (
 	"github.com/joho/godotenv"
 
 	"nilswitt.dev/tmd-kit/logging"
-	"nilswitt.dev/tmd-units/internal/auth"
+	"nilswitt.dev/tmd-units/internal/infrastructure/accounts"
+	"nilswitt.dev/tmd-units/internal/infrastructure/oidc"
 )
 
 // Config is the server configuration.
@@ -68,7 +69,7 @@ type Config struct {
 	PositionHistoryRetention time.Duration `env:"POSITION_HISTORY_RETENTION" envDefault:"0"`
 
 	// OIDC enables SSO login when set (see OIDCEnabled).
-	OIDC auth.OIDCConfig
+	OIDC oidc.Config
 	// OIDCDisplayName labels the SSO button on the login page.
 	OIDCDisplayName string `env:"OIDC_DISPLAY_NAME" envDefault:"SSO"`
 
@@ -138,14 +139,14 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("ADDR %q must be host:port, e.g. :8080: %w", c.Addr, err)
 	}
 
-	if len(c.JWTSecret) > 0 && len(c.JWTSecret) < auth.MinJWTSecretLength {
-		return fmt.Errorf("JWT_SECRET must be at least %d bytes long", auth.MinJWTSecretLength)
+	if len(c.JWTSecret) > 0 && len(c.JWTSecret) < accounts.MinJWTSecretLength {
+		return fmt.Errorf("JWT_SECRET must be at least %d bytes long", accounts.MinJWTSecretLength)
 	}
 
 	// bcrypt can't hash longer passwords. The bootstrap admin skips the
 	// password policy, so this is the only place to catch it.
-	if len(c.AdminPassword) > auth.MaxPasswordBytes {
-		return fmt.Errorf("ADMIN_PASSWORD must be at most %d bytes long", auth.MaxPasswordBytes)
+	if len(c.AdminPassword) > accounts.MaxPasswordBytes {
+		return fmt.Errorf("ADMIN_PASSWORD must be at most %d bytes long", accounts.MaxPasswordBytes)
 	}
 
 	if c.SessionTTL <= 0 {
@@ -174,7 +175,7 @@ func (c *Config) Validate() error {
 
 // validateOIDC checks that SSO is either fully configured or off, and that
 // access tokens have an issuer and an audience to check.
-func validateOIDC(o auth.OIDCConfig) error {
+func validateOIDC(o oidc.Config) error {
 	sso, err := validateSSO(o)
 	if err != nil {
 		return err
@@ -198,7 +199,7 @@ func validateOIDC(o auth.OIDCConfig) error {
 
 // validateSSO reports whether SSO sign-in is configured, which takes all
 // four of its settings or none.
-func validateSSO(o auth.OIDCConfig) (bool, error) {
+func validateSSO(o oidc.Config) (bool, error) {
 	set := 0
 
 	for _, v := range []string{o.IssuerURL, o.ClientID, o.ClientSecret, o.RedirectURL} {
@@ -218,8 +219,8 @@ func validateSSO(o auth.OIDCConfig) (bool, error) {
 	// A redirect URL pointing anywhere else lands the provider's response on
 	// the single-page app, and sign-in silently never completes.
 	u, err := url.Parse(o.RedirectURL)
-	if err != nil || !u.IsAbs() || u.Path != auth.OIDCCallbackPath {
-		return false, fmt.Errorf("OIDC_REDIRECT_URL must be <public URL>%s, got %q", auth.OIDCCallbackPath, o.RedirectURL)
+	if err != nil || !u.IsAbs() || u.Path != oidc.CallbackPath {
+		return false, fmt.Errorf("OIDC_REDIRECT_URL must be <public URL>%s, got %q", oidc.CallbackPath, o.RedirectURL)
 	}
 
 	return true, nil

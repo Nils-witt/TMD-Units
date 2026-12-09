@@ -1,6 +1,8 @@
-// Package auth handles accounts, sessions, API tokens and keys, and the
-// OIDC and access-token sign-ins.
-package auth
+// Package accounts handles accounts, sessions, API tokens and keys, and the
+// OIDC and access-token sign-ins, on PostgreSQL. It is not split into use
+// case and store: the local logins and sessions it is mostly about are to
+// be replaced by tmd-kit oidcauth and tokens.
+package accounts
 
 import (
 	"context"
@@ -21,6 +23,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"nilswitt.dev/tmd-units/internal/domain"
+	"nilswitt.dev/tmd-units/internal/infrastructure/oidc"
 	"nilswitt.dev/tmd-units/internal/infrastructure/postgres"
 )
 
@@ -59,7 +62,7 @@ type Service struct {
 	tokens     *tokenSigner
 	// accessTokens, if set, also accepts OIDC access tokens (see
 	// SetOIDCAccessTokens).
-	accessTokens *OIDCAccessTokens
+	accessTokens *oidc.AccessTokens
 }
 
 // NewService signs access tokens with jwtSecret, which must be at least

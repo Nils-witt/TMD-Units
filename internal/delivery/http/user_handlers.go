@@ -7,8 +7,9 @@ import (
 	"strconv"
 	"time"
 
-	"nilswitt.dev/tmd-units/internal/auth"
+	"nilswitt.dev/tmd-units/internal/delivery/http/auth"
 	"nilswitt.dev/tmd-units/internal/domain"
+	"nilswitt.dev/tmd-units/internal/infrastructure/accounts"
 	"nilswitt.dev/tmd-units/internal/usecase/audit"
 )
 
@@ -178,8 +179,8 @@ func (s *Server) handleCreateToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Checked here as well so a huge value can't overflow the Duration.
-	if req.TTLSeconds < int64(auth.MinTokenTTL/time.Second) || req.TTLSeconds > int64(auth.MaxTokenTTL/time.Second) {
-		writeUserError(w, auth.ErrInvalidTokenTTL)
+	if req.TTLSeconds < int64(accounts.MinTokenTTL/time.Second) || req.TTLSeconds > int64(accounts.MaxTokenTTL/time.Second) {
+		writeUserError(w, accounts.ErrInvalidTokenTTL)
 		return
 	}
 
@@ -229,7 +230,7 @@ func (s *Server) handleRevokeToken(w http.ResponseWriter, r *http.Request) {
 
 	tokenID, err := strconv.ParseUint(r.PathValue("tokenId"), 10, 0)
 	if err != nil || tokenID == 0 {
-		writeError(w, http.StatusNotFound, auth.ErrTokenNotFound.Error())
+		writeError(w, http.StatusNotFound, accounts.ErrTokenNotFound.Error())
 		return
 	}
 
@@ -270,12 +271,12 @@ func userIDFromPath(w http.ResponseWriter, r *http.Request) (uint, bool) {
 // unexpected is logged and reported as a generic 500.
 func writeUserError(w http.ResponseWriter, err error) {
 	switch {
-	case errors.Is(err, auth.ErrUserNotFound), errors.Is(err, auth.ErrTokenNotFound):
+	case errors.Is(err, accounts.ErrUserNotFound), errors.Is(err, accounts.ErrTokenNotFound):
 		writeError(w, http.StatusNotFound, err.Error())
-	case errors.Is(err, auth.ErrUsernameTaken):
+	case errors.Is(err, accounts.ErrUsernameTaken):
 		writeError(w, http.StatusConflict, err.Error())
-	case errors.Is(err, auth.ErrInvalidUsername), errors.Is(err, auth.ErrPasswordTooShort), errors.Is(err, auth.ErrPasswordTooLong),
-		errors.Is(err, auth.ErrInvalidTokenTTL), errors.Is(err, auth.ErrInvalidTokenName):
+	case errors.Is(err, accounts.ErrInvalidUsername), errors.Is(err, accounts.ErrPasswordTooShort), errors.Is(err, accounts.ErrPasswordTooLong),
+		errors.Is(err, accounts.ErrInvalidTokenTTL), errors.Is(err, accounts.ErrInvalidTokenName):
 		writeError(w, http.StatusBadRequest, err.Error())
 	default:
 		slog.Error("user management", "err", err)

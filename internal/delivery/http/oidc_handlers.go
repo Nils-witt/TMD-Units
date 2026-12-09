@@ -7,13 +7,13 @@ import (
 	"strings"
 	"time"
 
-	"nilswitt.dev/tmd-units/internal/auth"
+	"nilswitt.dev/tmd-units/internal/infrastructure/oidc"
 	"nilswitt.dev/tmd-units/internal/usecase/audit"
 )
 
 const (
 	oidcLoginPath    = "/api/auth/oidc/login"
-	oidcCallbackPath = auth.OIDCCallbackPath
+	oidcCallbackPath = oidc.CallbackPath
 
 	// oidcFlowCookie carries the sign-in attempt's state, nonce, PKCE
 	// verifier and post-login target from the login redirect to the callback.
@@ -26,7 +26,7 @@ const (
 
 // handleOIDCLogin starts SSO: GET /api/auth/oidc/login?redirect=/some/page.
 func (s *Server) handleOIDCLogin(w http.ResponseWriter, r *http.Request) {
-	flow, err := auth.NewOIDCFlow()
+	flow, err := oidc.NewFlow()
 	if err != nil {
 		slog.Error("start oidc login", "err", err)
 		redirectToLogin(w, r, "failed")
@@ -74,7 +74,7 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	flow := auth.OIDCFlow{
+	flow := oidc.Flow{
 		State:    flowValues.Get("state"),
 		Nonce:    flowValues.Get("nonce"),
 		Verifier: flowValues.Get("verifier"),

@@ -5,7 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 
-	"nilswitt.dev/tmd-units/internal/auth"
+	"nilswitt.dev/tmd-units/internal/delivery/http/auth"
 	"nilswitt.dev/tmd-units/internal/domain"
 	"nilswitt.dev/tmd-units/internal/usecase/audit"
 )
