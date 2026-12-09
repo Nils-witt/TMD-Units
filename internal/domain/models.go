@@ -276,7 +276,7 @@ type AuditLog struct {
 }
 
 // Setting is one instance-wide setting that administrators change in the web
-// UI, stored by key (see settings.Service).
+// UI, stored by key (see Settings).
 type Setting struct {
 	Key       string    `db:"key"`
 	Value     string    `db:"value"`

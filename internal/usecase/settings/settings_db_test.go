@@ -1,11 +1,14 @@
-package settings
+package settings_test
 
 import (
 	"context"
 	"slices"
 	"testing"
 
+	"nilswitt.dev/tmd-units/internal/domain"
+	"nilswitt.dev/tmd-units/internal/infrastructure/postgres"
 	"nilswitt.dev/tmd-units/internal/infrastructure/postgres/postgrestest"
+	"nilswitt.dev/tmd-units/internal/usecase/settings"
 )
 
 // Needs a scratch PostgreSQL database in TEST_DATABASE_URL, e.g.
@@ -17,7 +20,7 @@ func TestUpdatePersists(t *testing.T) {
 
 	ctx := t.Context()
 
-	s, err := NewService(ctx, db)
+	s, err := settings.NewService(ctx, postgres.NewSettingsStore(db))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -26,7 +29,7 @@ func TestUpdatePersists(t *testing.T) {
 	// t.Context is already canceled when cleanups run.
 	t.Cleanup(func() { _, _ = s.Update(context.Background(), original) })
 
-	want := Settings{MapStyleURL: "https://tiles.example.com/style-" + t.Name() + ".json"}
+	want := domain.Settings{MapStyleURL: "https://tiles.example.com/style-" + t.Name() + ".json"}
 
 	changed, err := s.Update(ctx, want)
 	if err != nil {
@@ -41,7 +44,7 @@ func TestUpdatePersists(t *testing.T) {
 		t.Errorf("unchanged update: changed = %v", changed)
 	}
 
-	reloaded, err := NewService(ctx, db)
+	reloaded, err := settings.NewService(ctx, postgres.NewSettingsStore(db))
 	if err != nil {
 		t.Fatal(err)
 	}

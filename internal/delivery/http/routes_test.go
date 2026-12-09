@@ -14,7 +14,7 @@ import (
 	"nilswitt.dev/tmd-kit/buildinfo"
 	"nilswitt.dev/tmd-kit/health"
 	"nilswitt.dev/tmd-units/internal/config"
-	"nilswitt.dev/tmd-units/internal/settings"
+	"nilswitt.dev/tmd-units/internal/usecase/settings"
 )
 
 // TestRoutes checks that the route table builds (Gin panics on a conflict)

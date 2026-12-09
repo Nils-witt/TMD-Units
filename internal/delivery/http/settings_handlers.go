@@ -7,7 +7,7 @@ import (
 
 	"nilswitt.dev/tmd-units/internal/audit"
 	"nilswitt.dev/tmd-units/internal/auth"
-	"nilswitt.dev/tmd-units/internal/settings"
+	"nilswitt.dev/tmd-units/internal/domain"
 )
 
 // settingsBody is both the response and the request body; empty fields mean
@@ -26,9 +26,9 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	changed, err := s.settings.Update(r.Context(), settings.Settings{MapStyleURL: req.MapStyleURL})
+	changed, err := s.settings.Update(r.Context(), domain.Settings{MapStyleURL: req.MapStyleURL})
 	switch {
-	case errors.Is(err, settings.ErrInvalid):
+	case errors.Is(err, domain.ErrInvalidSettings):
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	case err != nil:

@@ -1,4 +1,4 @@
-package settings
+package domain
 
 import (
 	"errors"
@@ -27,8 +27,8 @@ func TestValidate(t *testing.T) {
 		"https://",
 		"https://a.example;script-src/style.json",
 	} {
-		if err := (Settings{MapStyleURL: u}).Validate(); !errors.Is(err, ErrInvalid) {
-			t.Errorf("%q: err = %v, want ErrInvalid", u, err)
+		if err := (Settings{MapStyleURL: u}).Validate(); !errors.Is(err, ErrInvalidSettings) {
+			t.Errorf("%q: err = %v, want ErrInvalidSettings", u, err)
 		}
 	}
 }

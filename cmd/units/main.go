@@ -26,7 +26,7 @@ import (
 	httpdelivery "nilswitt.dev/tmd-units/internal/delivery/http"
 	"nilswitt.dev/tmd-units/internal/infrastructure/postgres"
 	"nilswitt.dev/tmd-units/internal/remotesync"
-	"nilswitt.dev/tmd-units/internal/settings"
+	"nilswitt.dev/tmd-units/internal/usecase/settings"
 	"nilswitt.dev/tmd-units/internal/usecase/units"
 
 	"github.com/google/uuid"
@@ -81,7 +81,7 @@ func run() error {
 	unitService := units.NewService(postgres.NewUnitStore(db))
 	startCleanups(ctx, cfg, authService, auditService, unitService)
 
-	settingsService, err := settings.NewService(ctx, db)
+	settingsService, err := settings.NewService(ctx, postgres.NewSettingsStore(db))
 	if err != nil {
 		return err
 	}
