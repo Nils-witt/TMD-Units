@@ -4,9 +4,10 @@ package database
 import (
 	"errors"
 	"fmt"
-	"go-unit-mangement/internal/models"
 	"log/slog"
 	"time"
+
+	"nilswitt.dev/tmd-units/internal/models"
 
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"

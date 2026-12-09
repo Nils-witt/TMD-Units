@@ -2,10 +2,11 @@ package settings
 
 import (
 	"context"
-	"go-unit-mangement/internal/database"
 	"os"
 	"slices"
 	"testing"
+
+	"nilswitt.dev/tmd-units/internal/database"
 )
 
 // Needs a scratch PostgreSQL database in TEST_DATABASE_URL, e.g.

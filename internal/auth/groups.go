@@ -3,7 +3,8 @@ package auth
 import (
 	"context"
 	"fmt"
-	"go-unit-mangement/internal/models"
+
+	"nilswitt.dev/tmd-units/internal/models"
 
 	"gorm.io/gorm"
 )

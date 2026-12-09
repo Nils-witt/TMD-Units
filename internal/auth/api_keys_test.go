@@ -6,12 +6,13 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
-	"go-unit-mangement/internal/database"
-	"go-unit-mangement/internal/models"
 	"os"
 	"strings"
 	"testing"
 	"time"
+
+	"nilswitt.dev/tmd-units/internal/database"
+	"nilswitt.dev/tmd-units/internal/models"
 
 	"github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"

@@ -15,14 +15,15 @@ import (
 	"crypto/rsa"
 	"errors"
 	"fmt"
-	"go-unit-mangement/internal/models"
-	"go-unit-mangement/internal/serverkey"
 	"log/slog"
 	"net/url"
 	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"nilswitt.dev/tmd-units/internal/models"
+	"nilswitt.dev/tmd-units/internal/serverkey"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"

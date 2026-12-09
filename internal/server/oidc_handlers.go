@@ -1,13 +1,14 @@
 package server
 
 import (
-	"go-unit-mangement/internal/audit"
-	"go-unit-mangement/internal/auth"
 	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
+
+	"nilswitt.dev/tmd-units/internal/audit"
+	"nilswitt.dev/tmd-units/internal/auth"
 )
 
 const (

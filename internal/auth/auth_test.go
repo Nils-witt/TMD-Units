@@ -3,13 +3,14 @@ package auth
 import (
 	"crypto/rand"
 	"errors"
-	"go-unit-mangement/internal/database"
-	"go-unit-mangement/internal/models"
 	"os"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"nilswitt.dev/tmd-units/internal/database"
+	"nilswitt.dev/tmd-units/internal/models"
 )
 
 // TestCreateToken needs a scratch PostgreSQL database in TEST_DATABASE_URL

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"go-unit-mangement/internal/models"
 	"math"
 	"net/url"
 	"slices"
@@ -13,6 +12,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"nilswitt.dev/tmd-units/internal/models"
 )
 
 const (

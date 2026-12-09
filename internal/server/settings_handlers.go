@@ -2,11 +2,12 @@ package server
 
 import (
 	"errors"
-	"go-unit-mangement/internal/audit"
-	"go-unit-mangement/internal/auth"
-	"go-unit-mangement/internal/settings"
 	"log/slog"
 	"net/http"
+
+	"nilswitt.dev/tmd-units/internal/audit"
+	"nilswitt.dev/tmd-units/internal/auth"
+	"nilswitt.dev/tmd-units/internal/settings"
 )
 
 // settingsBody is both the response and the request body; empty fields mean

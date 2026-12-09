@@ -7,10 +7,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"go-unit-mangement/internal/models"
 	"net/url"
 	"strings"
 	"sync"
+
+	"nilswitt.dev/tmd-units/internal/models"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"

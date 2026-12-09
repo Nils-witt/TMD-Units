@@ -10,12 +10,13 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"go-unit-mangement/internal/models"
 	"log/slog"
 	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"nilswitt.dev/tmd-units/internal/models"
 
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"

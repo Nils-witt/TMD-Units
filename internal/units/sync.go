@@ -4,7 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"go-unit-mangement/internal/models"
+
+	"nilswitt.dev/tmd-units/internal/models"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"

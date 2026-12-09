@@ -4,11 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"go-unit-mangement/internal/models"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"nilswitt.dev/tmd-units/internal/models"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"

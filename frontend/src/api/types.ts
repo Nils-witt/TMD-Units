@@ -133,8 +133,9 @@ export interface Settings {
   mapStyleUrl: string;
 }
 
+/** GET /api/version: tmd-kit's build information. */
 export interface VersionInfo {
-  /** The release tag; absent for untagged builds. */
+  /** The release tag, or "dev" for untagged builds. */
   version?: string;
   commit: string;
 }

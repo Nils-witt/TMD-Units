@@ -1,10 +1,11 @@
 package server
 
 import (
-	"go-unit-mangement/internal/audit"
 	"net/url"
 	"testing"
 	"time"
+
+	"nilswitt.dev/tmd-units/internal/audit"
 )
 
 func TestParseAuditFilter(t *testing.T) {

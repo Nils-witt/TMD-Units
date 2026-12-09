@@ -3,11 +3,12 @@ package config
 import (
 	"errors"
 	"fmt"
-	"go-unit-mangement/internal/servicebus"
 	"net/url"
 	"os"
 	"strings"
 	"time"
+
+	"nilswitt.dev/tmd-units/internal/servicebus"
 )
 
 // Discovery lets this server announce itself on the message broker

@@ -2,12 +2,13 @@ package units
 
 import (
 	"errors"
-	"go-unit-mangement/internal/models"
 	"math"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"nilswitt.dev/tmd-units/internal/models"
 
 	"github.com/google/uuid"
 )

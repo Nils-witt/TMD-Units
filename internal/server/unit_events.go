@@ -3,11 +3,12 @@ package server
 import (
 	"context"
 	"errors"
-	"go-unit-mangement/internal/auth"
-	"go-unit-mangement/internal/units"
 	"log/slog"
 	"net/http"
 	"time"
+
+	"nilswitt.dev/tmd-units/internal/auth"
+	"nilswitt.dev/tmd-units/internal/units"
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"

@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
-  title: go-unit-mangement API
+  title: TMD units server API
   description: |
-    JSON API of go-unit-mangement, served under `/api` next to the embedded web UI.
+    JSON API of the TMD units server (tmd-units), served under `/api` next to the embedded web UI.
 
     Authentication uses a JWT access token sent as `Authorization: Bearer <token>`.
     It is returned by `POST /api/auth/login` or handed to the web UI at the end
@@ -2523,14 +2523,27 @@ components:
 
     Version:
       type: object
-      required: [commit]
+      description: Build information, the same in every TMD service (tmd-kit buildinfo).
+      required: [version, commit, commit_time, build_time, modified, go_version]
       properties:
-        commit:
-          type: string
-          description: Git commit the binary was built from.
         version:
           type: string
-          description: Release tag; present only for tagged builds.
+          description: Release tag, or `dev` for untagged builds.
+        commit:
+          type: string
+          description: Git commit the binary was built from; empty when unknown.
+        commit_time:
+          type: string
+          description: Time of that commit, RFC 3339; empty when unknown.
+        build_time:
+          type: string
+          description: Time of the build, RFC 3339; empty when unknown.
+        modified:
+          type: boolean
+          description: Whether the working tree had uncommitted changes.
+        go_version:
+          type: string
+          description: Go toolchain that built the binary.
 
     Settings:
       type: object

@@ -2,10 +2,11 @@ package server
 
 import (
 	"encoding/json"
-	"go-unit-mangement/internal/config"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"nilswitt.dev/tmd-units/internal/config"
 )
 
 func TestHandleInstance(t *testing.T) {

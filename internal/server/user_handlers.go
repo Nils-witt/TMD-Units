@@ -2,13 +2,14 @@ package server
 
 import (
 	"errors"
-	"go-unit-mangement/internal/audit"
-	"go-unit-mangement/internal/auth"
-	"go-unit-mangement/internal/models"
 	"log/slog"
 	"net/http"
 	"strconv"
 	"time"
+
+	"nilswitt.dev/tmd-units/internal/audit"
+	"nilswitt.dev/tmd-units/internal/auth"
+	"nilswitt.dev/tmd-units/internal/models"
 )
 
 // detailUserID is the audit detail key that names the user an action is about.

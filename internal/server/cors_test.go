@@ -1,10 +1,11 @@
 package server
 
 import (
-	"go-unit-mangement/internal/config"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"nilswitt.dev/tmd-units/internal/config"
 )
 
 func TestCORS(t *testing.T) {

@@ -5,9 +5,10 @@ package audit
 import (
 	"context"
 	"fmt"
-	"go-unit-mangement/internal/models"
 	"log/slog"
 	"time"
+
+	"nilswitt.dev/tmd-units/internal/models"
 
 	"gorm.io/gorm"
 )

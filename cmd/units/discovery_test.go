@@ -3,11 +3,12 @@ package main
 import (
 	"context"
 	"errors"
-	"go-unit-mangement/internal/audit"
-	"go-unit-mangement/internal/models"
-	"go-unit-mangement/internal/servicebus"
 	"testing"
 	"time"
+
+	"nilswitt.dev/tmd-units/internal/audit"
+	"nilswitt.dev/tmd-units/internal/models"
+	"nilswitt.dev/tmd-units/internal/servicebus"
 )
 
 type fakeTokens struct {

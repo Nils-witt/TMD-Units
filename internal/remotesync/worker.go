@@ -4,11 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"go-unit-mangement/internal/models"
-	"go-unit-mangement/internal/units"
 	"math/rand/v2"
 	"sync"
 	"time"
+
+	"nilswitt.dev/tmd-units/internal/models"
+	"nilswitt.dev/tmd-units/internal/units"
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"

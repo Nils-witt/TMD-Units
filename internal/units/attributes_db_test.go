@@ -3,9 +3,10 @@ package units
 import (
 	"crypto/rand"
 	"errors"
-	"go-unit-mangement/internal/models"
 	"slices"
 	"testing"
+
+	"nilswitt.dev/tmd-units/internal/models"
 
 	"github.com/google/uuid"
 )

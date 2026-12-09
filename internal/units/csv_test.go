@@ -3,10 +3,11 @@ package units
 import (
 	"bytes"
 	"errors"
-	"go-unit-mangement/internal/models"
 	"slices"
 	"strings"
 	"testing"
+
+	"nilswitt.dev/tmd-units/internal/models"
 
 	"github.com/google/uuid"
 )

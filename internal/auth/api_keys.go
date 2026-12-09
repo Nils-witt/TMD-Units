@@ -7,11 +7,12 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
-	"go-unit-mangement/internal/models"
 	"log/slog"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"nilswitt.dev/tmd-units/internal/models"
 
 	"github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"

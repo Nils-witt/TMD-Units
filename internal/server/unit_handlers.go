@@ -5,16 +5,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"go-unit-mangement/internal/audit"
-	"go-unit-mangement/internal/auth"
-	"go-unit-mangement/internal/models"
-	"go-unit-mangement/internal/remotesync"
-	"go-unit-mangement/internal/units"
 	"log/slog"
 	"net/http"
 	"net/url"
 	"strconv"
 	"time"
+
+	"nilswitt.dev/tmd-units/internal/audit"
+	"nilswitt.dev/tmd-units/internal/auth"
+	"nilswitt.dev/tmd-units/internal/models"
+	"nilswitt.dev/tmd-units/internal/remotesync"
+	"nilswitt.dev/tmd-units/internal/units"
 
 	"github.com/google/uuid"
 )

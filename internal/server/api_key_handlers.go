@@ -2,12 +2,13 @@ package server
 
 import (
 	"errors"
-	"go-unit-mangement/internal/audit"
-	"go-unit-mangement/internal/auth"
-	"go-unit-mangement/internal/models"
 	"log/slog"
 	"net/http"
 	"time"
+
+	"nilswitt.dev/tmd-units/internal/audit"
+	"nilswitt.dev/tmd-units/internal/auth"
+	"nilswitt.dev/tmd-units/internal/models"
 
 	"github.com/google/uuid"
 )

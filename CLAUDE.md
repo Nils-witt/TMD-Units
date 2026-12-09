@@ -1,4 +1,4 @@
-# TMD-Units (go-unit-mangement)
+# TMD-Units (tmd-units)
 
 The units server of Universam: units with FMS status, status requests, positions with history, alarms, users and groups, SSO, and sync between instances. A React UI is embedded in the binary.
 
@@ -46,7 +46,8 @@ Each directory is its own Git repository with its own `main`. The TMD root does 
 
 ## This repository
 
-- `main.go` reads the configuration (`internal/config`, environment variables only), opens the database, runs the sync manager and starts `internal/server`. `discovery.go` wires service discovery (`internal/servicebus`).
+- `cmd/units` is the command (module `nilswitt.dev/tmd-units`, binary `units`): `main.go` reads the configuration (`internal/config`, environment variables only), opens the database, runs the sync manager and starts `internal/server`. `discovery.go` wires service discovery (`internal/servicebus`).
+- Build metadata comes from tmd-kit `buildinfo` (`-X nilswitt.dev/tmd-kit/buildinfo.{Version,Commit,BuildTime}`, set by the Makefile, the Dockerfile and GoReleaser); `GET /api/version` serves it.
 - `internal/server`: HTTP handlers on the standard library `ServeMux` (method patterns such as `GET /api/units`), one file per resource, plus CORS, rate limiting, trusted proxies and the SPA fallback.
 - `internal/database` and `internal/models`: GORM on PostgreSQL. `internal/units` is the unit domain, `internal/auth` password, session, API key and OIDC auth, `internal/remotesync` the sync remotes, `internal/serverid` and `internal/serverkey` the instance's persistent identity in `KEYS_DIR`, `internal/audit` the audit log, `internal/settings` the instance settings.
 - `api/openapi.yaml`: the API description. Update it with every API change.
@@ -58,7 +59,7 @@ Each directory is its own Git repository with its own `main`. The TMD root does 
 ```sh
 docker compose up -d postgres                 # local database (the DATABASE_URL default)
 npm --prefix frontend ci && npm --prefix frontend run build
-ADMIN_PASSWORD=change-me go run .             # :8080
+ADMIN_PASSWORD=change-me go run ./cmd/units   # :8080
 npm --prefix frontend run dev                 # UI with hot reload on :5173, proxies /api to :8080
 
 make help                                     # list the targets

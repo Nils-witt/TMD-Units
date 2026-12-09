@@ -1,12 +1,13 @@
 package server
 
 import (
-	"go-unit-mangement/internal/models"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"nilswitt.dev/tmd-units/internal/models"
 
 	"github.com/google/uuid"
 )

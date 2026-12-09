@@ -1,4 +1,4 @@
-// Command go-unit-mangement serves the units, their FMS status and positions,
+// Command units serves the units, their FMS status and positions,
 // with an embedded web UI.
 package main
 
@@ -8,18 +8,6 @@ import (
 	"crypto/rsa"
 	"errors"
 	"fmt"
-	"go-unit-mangement/frontend"
-	"go-unit-mangement/internal/audit"
-	"go-unit-mangement/internal/auth"
-	"go-unit-mangement/internal/config"
-	"go-unit-mangement/internal/database"
-	"go-unit-mangement/internal/remotesync"
-	"go-unit-mangement/internal/server"
-	"go-unit-mangement/internal/serverid"
-	"go-unit-mangement/internal/serverkey"
-	"go-unit-mangement/internal/settings"
-	"go-unit-mangement/internal/units"
-	"go-unit-mangement/internal/version"
 	"log/slog"
 	"net"
 	"net/http"
@@ -28,13 +16,26 @@ import (
 	"syscall"
 	"time"
 
+	"nilswitt.dev/tmd-kit/buildinfo"
+	"nilswitt.dev/tmd-units/frontend"
+	"nilswitt.dev/tmd-units/internal/audit"
+	"nilswitt.dev/tmd-units/internal/auth"
+	"nilswitt.dev/tmd-units/internal/config"
+	"nilswitt.dev/tmd-units/internal/database"
+	"nilswitt.dev/tmd-units/internal/remotesync"
+	"nilswitt.dev/tmd-units/internal/server"
+	"nilswitt.dev/tmd-units/internal/serverid"
+	"nilswitt.dev/tmd-units/internal/serverkey"
+	"nilswitt.dev/tmd-units/internal/settings"
+	"nilswitt.dev/tmd-units/internal/units"
+
 	"github.com/google/uuid"
 
 	"gorm.io/gorm"
 )
 
 func main() {
-	// "server healthcheck" probes a running instance; the distroless image
+	// "units healthcheck" probes a running instance; the distroless image
 	// has no curl or wget for Docker's HEALTHCHECK to use.
 	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
 		if err := healthcheck(); err != nil {
@@ -154,7 +155,8 @@ func run() error {
 	errCh := make(chan error, 1)
 
 	go func() {
-		slog.Info("listening", "addr", cfg.Addr, "version", version.Version, "commit", version.Commit)
+		build := buildinfo.Get()
+		slog.Info("listening", "addr", cfg.Addr, "version", build.Version, "commit", build.Commit)
 
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err

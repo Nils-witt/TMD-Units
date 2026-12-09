@@ -9,11 +9,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"go-unit-mangement/internal/models"
 	"log/slog"
 	"slices"
 	"time"
 	"unicode/utf8"
+
+	"nilswitt.dev/tmd-units/internal/models"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/oauth2"

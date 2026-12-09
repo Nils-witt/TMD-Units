@@ -6,11 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"go-unit-mangement/internal/models"
 	"log/slog"
 	"slices"
 	"sync"
 	"time"
+
+	"nilswitt.dev/tmd-units/internal/models"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/go-jose/go-jose/v4"

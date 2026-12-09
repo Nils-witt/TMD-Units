@@ -2,10 +2,11 @@ package audit
 
 import (
 	"crypto/rand"
-	"go-unit-mangement/internal/database"
-	"go-unit-mangement/internal/models"
 	"os"
 	"testing"
+
+	"nilswitt.dev/tmd-units/internal/database"
+	"nilswitt.dev/tmd-units/internal/models"
 )
 
 // TestRecordAndList needs a scratch PostgreSQL database in

@@ -4,13 +4,14 @@ package config
 import (
 	"errors"
 	"fmt"
-	"go-unit-mangement/internal/auth"
 	"net/netip"
 	"net/url"
 	"os"
 	"strconv"
 	"strings"
 	"time"
+
+	"nilswitt.dev/tmd-units/internal/auth"
 )
 
 // Config is the server configuration.

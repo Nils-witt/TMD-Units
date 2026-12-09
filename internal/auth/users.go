@@ -4,9 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"go-unit-mangement/internal/models"
 	"strings"
 	"unicode/utf8"
+
+	"nilswitt.dev/tmd-units/internal/models"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"

@@ -3,9 +3,6 @@ package server
 import (
 	"errors"
 	"fmt"
-	"go-unit-mangement/internal/audit"
-	"go-unit-mangement/internal/auth"
-	"go-unit-mangement/internal/models"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -14,6 +11,10 @@ import (
 	"strconv"
 	"time"
 	"unicode/utf8"
+
+	"nilswitt.dev/tmd-units/internal/audit"
+	"nilswitt.dev/tmd-units/internal/auth"
+	"nilswitt.dev/tmd-units/internal/models"
 )
 
 type auditLogResponse struct {

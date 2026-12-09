@@ -3,11 +3,12 @@ package auth
 import (
 	"crypto/rand"
 	"errors"
-	"go-unit-mangement/internal/database"
 	"os"
 	"strings"
 	"testing"
 	"time"
+
+	"nilswitt.dev/tmd-units/internal/database"
 )
 
 // TestReplaceServiceToken needs a scratch PostgreSQL database in

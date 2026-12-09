@@ -1,8 +1,9 @@
 package units
 
 import (
-	"go-unit-mangement/internal/models"
 	"sync"
+
+	"nilswitt.dev/tmd-units/internal/models"
 
 	"github.com/google/uuid"
 )

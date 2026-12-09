@@ -2,13 +2,14 @@ package auth
 
 import (
 	"crypto/rand"
-	"go-unit-mangement/internal/database"
-	"go-unit-mangement/internal/models"
 	"os"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"nilswitt.dev/tmd-units/internal/database"
+	"nilswitt.dev/tmd-units/internal/models"
 )
 
 // TestSyncOIDCGroups needs a scratch PostgreSQL database in

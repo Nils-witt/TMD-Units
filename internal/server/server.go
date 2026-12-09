@@ -4,17 +4,18 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"go-unit-mangement/internal/audit"
-	"go-unit-mangement/internal/auth"
-	"go-unit-mangement/internal/config"
-	"go-unit-mangement/internal/remotesync"
-	"go-unit-mangement/internal/settings"
-	"go-unit-mangement/internal/units"
 	"io/fs"
 	"log/slog"
 	"net/http"
 	"sync"
 	"time"
+
+	"nilswitt.dev/tmd-units/internal/audit"
+	"nilswitt.dev/tmd-units/internal/auth"
+	"nilswitt.dev/tmd-units/internal/config"
+	"nilswitt.dev/tmd-units/internal/remotesync"
+	"nilswitt.dev/tmd-units/internal/settings"
+	"nilswitt.dev/tmd-units/internal/units"
 )
 
 // Server serves the HTTP API and the SPA.

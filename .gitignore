@@ -23,5 +23,5 @@ frontend/dist/*
 # Local agent settings
 /.claude
 
-# The binary of a plain `go build`
-/go-unit-mangement
+# The binary of a plain `go build ./cmd/units`
+/units

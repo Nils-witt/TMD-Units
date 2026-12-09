@@ -4,10 +4,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"go-unit-mangement/internal/models"
 	"slices"
 	"strings"
 	"testing"
+
+	"nilswitt.dev/tmd-units/internal/models"
 )
 
 func attr(key, typ, value string) models.UnitAttribute {

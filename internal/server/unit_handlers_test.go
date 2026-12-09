@@ -4,8 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"go-unit-mangement/internal/models"
-	"go-unit-mangement/internal/units"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -13,6 +11,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"nilswitt.dev/tmd-units/internal/models"
+	"nilswitt.dev/tmd-units/internal/units"
 
 	"github.com/google/uuid"
 )

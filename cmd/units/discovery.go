@@ -4,17 +4,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"go-unit-mangement/internal/audit"
-	"go-unit-mangement/internal/config"
-	"go-unit-mangement/internal/models"
-	"go-unit-mangement/internal/servicebus"
-	"go-unit-mangement/internal/version"
 	"log/slog"
 	"os"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"nilswitt.dev/tmd-kit/buildinfo"
+	"nilswitt.dev/tmd-units/internal/audit"
+	"nilswitt.dev/tmd-units/internal/config"
+	"nilswitt.dev/tmd-units/internal/models"
+	"nilswitt.dev/tmd-units/internal/servicebus"
 )
 
 // discoveryServiceName is what this server announces itself as.
@@ -60,7 +61,7 @@ func startDiscovery(ctx context.Context, cfg config.Discovery, tokens serviceTok
 		Name:   "units discovery " + host,
 		Self: servicebus.Announcement{
 			Service: discoveryServiceName, InstanceID: host, Name: name,
-			URL: cfg.URL, Version: version.Version,
+			URL: cfg.URL, Version: buildinfo.Get().Version,
 		},
 		AnnounceInterval: cfg.AnnounceInterval,
 	})

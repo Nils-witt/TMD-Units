@@ -5,8 +5,8 @@ import type { VersionInfo } from '../api/types';
 
 const NO_VERSION: VersionInfo = { commit: '' };
 
-/** GET /api/version, formatted for the footer: "v1.2.3 · abc1234", just the
- * commit for untagged builds, or '' until it has loaded. */
+/** GET /api/version, formatted for the footer: "v1.2.3 · abc1234" ("dev · abc1234"
+ * for untagged builds), or '' until it has loaded. */
 export function useBuildInfo(): string {
   const api = useApi();
   const { data } = useApiQuery(

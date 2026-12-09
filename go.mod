@@ -1,4 +1,4 @@
-module go-unit-mangement
+module nilswitt.dev/tmd-units
 
 go 1.27.4
 
@@ -13,6 +13,7 @@ require (
 	golang.org/x/oauth2 v0.38.0
 	gorm.io/driver/postgres v1.6.3
 	gorm.io/gorm v1.31.2
+	nilswitt.dev/tmd-kit v0.2.0
 )
 
 require (

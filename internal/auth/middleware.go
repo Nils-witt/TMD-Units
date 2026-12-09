@@ -2,9 +2,10 @@ package auth
 
 import (
 	"context"
-	"go-unit-mangement/internal/models"
 	"net/http"
 	"strings"
+
+	"nilswitt.dev/tmd-units/internal/models"
 )
 
 // WebSocketProtocol is the WebSocket subprotocol that marks the next one as

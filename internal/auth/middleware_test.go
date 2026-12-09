@@ -2,10 +2,11 @@ package auth
 
 import (
 	"context"
-	"go-unit-mangement/internal/models"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"nilswitt.dev/tmd-units/internal/models"
 )
 
 func TestRequireAdmin(t *testing.T) {

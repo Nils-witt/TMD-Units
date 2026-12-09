@@ -4,14 +4,15 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"errors"
-	"go-unit-mangement/internal/database"
-	"go-unit-mangement/internal/models"
 	"maps"
 	"os"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"nilswitt.dev/tmd-units/internal/database"
+	"nilswitt.dev/tmd-units/internal/models"
 )
 
 // newTestAccessTokens returns an authenticator trusting a fake provider for

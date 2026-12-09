@@ -5,13 +5,14 @@ import (
 	"crypto/rsa"
 	"encoding/json"
 	"fmt"
-	"go-unit-mangement/internal/auth"
-	"go-unit-mangement/internal/models"
-	"go-unit-mangement/internal/units"
 	"io"
 	"net/http"
 	"strings"
 	"time"
+
+	"nilswitt.dev/tmd-units/internal/auth"
+	"nilswitt.dev/tmd-units/internal/models"
+	"nilswitt.dev/tmd-units/internal/units"
 
 	"github.com/coder/websocket"
 	"github.com/google/uuid"
