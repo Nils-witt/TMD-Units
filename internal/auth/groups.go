@@ -6,14 +6,14 @@ import (
 
 	"github.com/google/uuid"
 
-	"nilswitt.dev/tmd-units/internal/database"
 	"nilswitt.dev/tmd-units/internal/domain"
+	"nilswitt.dev/tmd-units/internal/infrastructure/postgres"
 )
 
 // ListGroups returns all groups by name, each with its members by username
 // and its units by name.
 func (s *Service) ListGroups(ctx context.Context) ([]domain.Group, error) {
-	groups, err := database.All[domain.Group](ctx, s.db, `SELECT `+groupColumns+` FROM groups ORDER BY name`)
+	groups, err := postgres.All[domain.Group](ctx, s.db, `SELECT `+groupColumns+` FROM groups ORDER BY name`)
 	if err != nil {
 		return nil, fmt.Errorf("list groups: %w", err)
 	}
@@ -23,7 +23,7 @@ func (s *Service) ListGroups(ctx context.Context) ([]domain.Group, error) {
 		domain.User
 	}
 
-	members, err := database.All[member](ctx, s.db, `
+	members, err := postgres.All[member](ctx, s.db, `
 		SELECT ug.group_id, `+userColumnsOf+`
 		FROM user_groups ug JOIN users u ON u.id = ug.user_id
 		ORDER BY u.username`)
@@ -37,7 +37,7 @@ func (s *Service) ListGroups(ctx context.Context) ([]domain.Group, error) {
 		Name    string    `db:"name"`
 	}
 	// The group list only shows the units' names.
-	units, err := database.All[assigned](ctx, s.db, `
+	units, err := postgres.All[assigned](ctx, s.db, `
 		SELECT ug.group_id, u.id, u.name
 		FROM unit_groups ug JOIN units u ON u.id = ug.unit_id
 		ORDER BY u.name`)

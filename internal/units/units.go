@@ -20,8 +20,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"nilswitt.dev/tmd-units/internal/database"
 	"nilswitt.dev/tmd-units/internal/domain"
+	"nilswitt.dev/tmd-units/internal/infrastructure/postgres"
 )
 
 // Input limits.
@@ -135,7 +135,7 @@ func (s *Service) Subscribe() (<-chan Event, func()) {
 
 // List returns all units, ordered by name.
 func (s *Service) List(ctx context.Context) ([]domain.Unit, error) {
-	units, err := database.All[domain.Unit](ctx, s.db, `SELECT `+unitColumns+` FROM units ORDER BY name`)
+	units, err := postgres.All[domain.Unit](ctx, s.db, `SELECT `+unitColumns+` FROM units ORDER BY name`)
 	if err != nil {
 		return nil, fmt.Errorf("list units: %w", err)
 	}
@@ -443,9 +443,9 @@ func writeChangedAssociations(ctx context.Context, tx pgx.Tx, before, unit *doma
 // Delete removes the unit and returns it as it was. Units synced from another
 // instance can't be deleted (ErrUnitSynced).
 func (s *Service) Delete(ctx context.Context, id uuid.UUID) (*domain.Unit, error) {
-	unit, err := database.One[domain.Unit](ctx, s.db,
+	unit, err := postgres.One[domain.Unit](ctx, s.db,
 		`DELETE FROM units WHERE id = $1 AND sync_remote_id IS NULL RETURNING `+unitColumns, id)
-	if err != nil && !errors.Is(err, database.ErrNotFound) {
+	if err != nil && !errors.Is(err, postgres.ErrNotFound) {
 		return nil, fmt.Errorf("delete unit %s: %w", id, err)
 	}
 
@@ -531,7 +531,7 @@ func (s *Service) History(ctx context.Context, id uuid.UUID, limit int, since, t
 
 	where := timeRange(id, since, to)
 
-	history, err := database.All[domain.UnitPosition](ctx, s.db,
+	history, err := postgres.All[domain.UnitPosition](ctx, s.db,
 		`SELECT `+positionColumns+` FROM unit_positions`+where.SQL()+
 			` ORDER BY "timestamp" DESC, id DESC LIMIT `+strconv.Itoa(limit), where.Args()...)
 	if err != nil {
@@ -696,7 +696,7 @@ func findGroups(ctx context.Context, tx pgx.Tx, ids []uint) ([]domain.Group, err
 		return nil, nil
 	}
 
-	groups, err := database.All[domain.Group](ctx, tx, `SELECT `+groupColumns+` FROM groups WHERE id = ANY($1) ORDER BY name`, ids)
+	groups, err := postgres.All[domain.Group](ctx, tx, `SELECT `+groupColumns+` FROM groups WHERE id = ANY($1) ORDER BY name`, ids)
 	if err != nil {
 		return nil, fmt.Errorf("find groups: %w", err)
 	}
@@ -710,7 +710,7 @@ func findGroups(ctx context.Context, tx pgx.Tx, ids []uint) ([]domain.Group, err
 
 // loadGroups returns the groups the unit is assigned to, by name.
 func loadGroups(ctx context.Context, tx pgx.Tx, id uuid.UUID) ([]domain.Group, error) {
-	groups, err := database.All[domain.Group](ctx, tx, `
+	groups, err := postgres.All[domain.Group](ctx, tx, `
 		SELECT g.id, g.name, g.created_at, g.updated_at
 		FROM groups g JOIN unit_groups ug ON ug.group_id = g.id
 		WHERE ug.unit_id = $1 ORDER BY g.name`, id)
@@ -741,7 +741,7 @@ func replaceGroups(ctx context.Context, tx pgx.Tx, id uuid.UUID, groups []domain
 
 // loadRequests returns the unit's status requests, by code.
 func loadRequests(ctx context.Context, tx pgx.Tx, id uuid.UUID) ([]domain.UnitStatusRequest, error) {
-	requests, err := database.All[domain.UnitStatusRequest](ctx, tx,
+	requests, err := postgres.All[domain.UnitStatusRequest](ctx, tx,
 		`SELECT `+requestColumns+` FROM unit_status_requests WHERE unit_id = $1 ORDER BY code`, id)
 	if err != nil {
 		return nil, fmt.Errorf("get status requests of unit %s: %w", id, err)
@@ -770,8 +770,8 @@ func replaceRequests(ctx context.Context, tx pgx.Tx, id uuid.UUID, requests []do
 
 // timeRange selects the unit's rows whose timestamp lies between the
 // non-zero ones of since and to.
-func timeRange(id uuid.UUID, since, to time.Time) *database.Where {
-	where := &database.Where{}
+func timeRange(id uuid.UUID, since, to time.Time) *postgres.Where {
+	where := &postgres.Where{}
 	where.Add("unit_id = ?", id)
 
 	if !since.IsZero() {
@@ -1000,7 +1000,7 @@ func validNonNegative(v *float64) bool {
 }
 
 func mapWriteError(err error, op string) error {
-	if database.IsUniqueViolation(err) {
+	if postgres.IsUniqueViolation(err) {
 		return ErrNameTaken
 	}
 

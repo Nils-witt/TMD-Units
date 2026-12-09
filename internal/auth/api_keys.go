@@ -17,7 +17,7 @@ import (
 	"github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
 	"github.com/google/uuid"
-	"nilswitt.dev/tmd-units/internal/database"
+	"nilswitt.dev/tmd-units/internal/infrastructure/postgres"
 )
 
 const (
@@ -80,7 +80,7 @@ func (s *Service) CreateAPIKey(ctx context.Context, userID uint, id uuid.UUID, n
 		INSERT INTO api_keys (id, user_id, name, public_key_pem, created_at) VALUES ($1, $2, $3, $4, $5)`,
 		key.ID, key.UserID, key.Name, key.PublicKeyPEM, key.CreatedAt)
 	if err != nil {
-		if database.IsUniqueViolation(err) {
+		if postgres.IsUniqueViolation(err) {
 			return nil, ErrAPIKeyExists
 		}
 
@@ -96,7 +96,7 @@ func (s *Service) ListAPIKeys(ctx context.Context, userID uint) ([]domain.APIKey
 		return nil, err
 	}
 
-	keys, err := database.All[domain.APIKey](ctx, s.db,
+	keys, err := postgres.All[domain.APIKey](ctx, s.db,
 		`SELECT `+apiKeyColumns+` FROM api_keys WHERE user_id = $1 ORDER BY created_at DESC`, userID)
 	if err != nil {
 		return nil, fmt.Errorf("list api keys of user %d: %w", userID, err)
@@ -108,9 +108,9 @@ func (s *Service) ListAPIKeys(ctx context.Context, userID uint) ([]domain.APIKey
 // DeleteAPIKey removes the user's API key with keyID and returns it as it
 // was. JWTs signed with it stop working right away.
 func (s *Service) DeleteAPIKey(ctx context.Context, userID uint, keyID uuid.UUID) (*domain.APIKey, error) {
-	key, err := database.One[domain.APIKey](ctx, s.db,
+	key, err := postgres.One[domain.APIKey](ctx, s.db,
 		`DELETE FROM api_keys WHERE user_id = $1 AND id = $2 RETURNING `+apiKeyColumns, userID, keyID)
-	if errors.Is(err, database.ErrNotFound) {
+	if errors.Is(err, postgres.ErrNotFound) {
 		return nil, ErrAPIKeyNotFound
 	}
 
@@ -140,11 +140,11 @@ func (s *Service) userForAPIKey(ctx context.Context, raw string) (user *domain.U
 		domain.User
 	}
 
-	key, err := database.One[keyUser](ctx, s.db, `
+	key, err := postgres.One[keyUser](ctx, s.db, `
 		SELECT k.public_key_pem, `+userColumnsOf+`
 		FROM api_keys k JOIN users u ON u.id = k.user_id
 		WHERE k.id = $1`, keyID)
-	if errors.Is(err, database.ErrNotFound) {
+	if errors.Is(err, postgres.ErrNotFound) {
 		return nil, true, ErrInvalidSession
 	}
 

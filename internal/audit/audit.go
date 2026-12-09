@@ -11,8 +11,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"nilswitt.dev/tmd-units/internal/database"
 	"nilswitt.dev/tmd-units/internal/domain"
+	"nilswitt.dev/tmd-units/internal/infrastructure/postgres"
 )
 
 // Action names what an entry records.
@@ -118,7 +118,7 @@ func (s *Service) Record(ctx context.Context, e Entry) {
 	_, err := s.db.Exec(ctx, `
 		INSERT INTO audit_logs (created_at, actor_id, actor_name, action, target_type, target_id, target_name, details, remote_addr)
 		VALUES (now(), $1, $2, $3, $4, $5, $6, $7, $8)`,
-		actorID, actorName, string(e.Action), e.TargetType, e.TargetID, e.TargetName, database.JSONOrNull(e.Details), e.RemoteAddr)
+		actorID, actorName, string(e.Action), e.TargetType, e.TargetID, e.TargetName, postgres.JSONOrNull(e.Details), e.RemoteAddr)
 	if err != nil {
 		slog.Error("record audit log entry", "action", e.Action, "err", err)
 	}
@@ -133,7 +133,7 @@ func (s *Service) List(ctx context.Context, f Filter) ([]domain.AuditLog, error)
 	where := filterWhere(f)
 	// IDs grow with time, so ordering by them alone is newest first and
 	// makes BeforeID a stable cursor.
-	entries, err := database.All[domain.AuditLog](ctx, s.db,
+	entries, err := postgres.All[domain.AuditLog](ctx, s.db,
 		`SELECT `+columns+` FROM audit_logs`+where.SQL()+
 			` ORDER BY id DESC LIMIT `+strconv.Itoa(f.Limit), where.Args()...)
 	if err != nil {
@@ -145,8 +145,8 @@ func (s *Service) List(ctx context.Context, f Filter) ([]domain.AuditLog, error)
 
 const columns = `id, created_at, actor_id, actor_name, action, target_type, target_id, target_name, details, remote_addr`
 
-func filterWhere(f Filter) *database.Where {
-	where := &database.Where{}
+func filterWhere(f Filter) *postgres.Where {
+	where := &postgres.Where{}
 	if f.BeforeID != 0 {
 		where.Add("id < ?", f.BeforeID)
 	}

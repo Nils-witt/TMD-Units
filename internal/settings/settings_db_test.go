@@ -5,7 +5,7 @@ import (
 	"slices"
 	"testing"
 
-	"nilswitt.dev/tmd-units/internal/database/dbtest"
+	"nilswitt.dev/tmd-units/internal/infrastructure/postgres/postgrestest"
 )
 
 // Needs a scratch PostgreSQL database in TEST_DATABASE_URL, e.g.
@@ -13,7 +13,7 @@ import (
 func TestUpdatePersists(t *testing.T) {
 	t.Parallel()
 
-	db := dbtest.Open(t)
+	db := postgrestest.Open(t)
 
 	ctx := t.Context()
 

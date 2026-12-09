@@ -20,8 +20,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/crypto/bcrypt"
 
-	"nilswitt.dev/tmd-units/internal/database"
 	"nilswitt.dev/tmd-units/internal/domain"
+	"nilswitt.dev/tmd-units/internal/infrastructure/postgres"
 )
 
 // Errors returned by the Service.
@@ -98,7 +98,7 @@ func (s *Service) EnsureAdmin(ctx context.Context, username, password string) (b
 		return false, ErrAdminPasswordRequired
 	}
 	// Checked up front so the expected case doesn't log a failed INSERT.
-	taken, err := database.Exists(ctx, s.db, `SELECT EXISTS (SELECT 1 FROM users WHERE username = $1)`, strings.TrimSpace(username))
+	taken, err := postgres.Exists(ctx, s.db, `SELECT EXISTS (SELECT 1 FROM users WHERE username = $1)`, strings.TrimSpace(username))
 	if err != nil {
 		return false, err
 	}
@@ -116,20 +116,20 @@ func (s *Service) EnsureAdmin(ctx context.Context, username, password string) (b
 
 // HasAdmin reports whether any account has the administrator role.
 func (s *Service) HasAdmin(ctx context.Context) (bool, error) {
-	return database.Exists(ctx, s.db, `SELECT EXISTS (SELECT 1 FROM users WHERE is_admin)`)
+	return postgres.Exists(ctx, s.db, `SELECT EXISTS (SELECT 1 FROM users WHERE is_admin)`)
 }
 
 // Login verifies credentials and creates a new session. It returns the
 // session's access token (a JWT to be sent to the client) and its expiry.
 func (s *Service) Login(ctx context.Context, username, password string) (string, *domain.User, time.Time, error) {
-	user, err := database.One[domain.User](ctx, s.db, `SELECT `+userColumns+` FROM users WHERE username = $1`, strings.TrimSpace(username))
+	user, err := postgres.One[domain.User](ctx, s.db, `SELECT `+userColumns+` FROM users WHERE username = $1`, strings.TrimSpace(username))
 	if err == nil {
 		users := []domain.User{user}
 		err = loadUserGroups(ctx, s.db, users)
 		user = users[0]
 	}
 
-	if errors.Is(err, database.ErrNotFound) || (err == nil && !user.HasPassword()) {
+	if errors.Is(err, postgres.ErrNotFound) || (err == nil && !user.HasPassword()) {
 		// SSO-only accounts have no password; compare anyway so they are
 		// indistinguishable by timing from unknown usernames.
 		_ = bcrypt.CompareHashAndPassword(dummyHash(), []byte(password))
@@ -188,7 +188,7 @@ func (s *Service) ListTokens(ctx context.Context, userID uint) ([]domain.Session
 		return nil, err
 	}
 
-	tokens, err := database.All[domain.Session](ctx, s.db, `
+	tokens, err := postgres.All[domain.Session](ctx, s.db, `
 		SELECT `+sessionColumns+` FROM sessions
 		WHERE user_id = $1 AND api_token AND expires_at > now()
 		ORDER BY created_at DESC, id DESC`, userID)
@@ -202,9 +202,9 @@ func (s *Service) ListTokens(ctx context.Context, userID uint) ([]domain.Session
 // RevokeToken ends the user's API token with tokenID and returns it as it
 // was. Sign-in sessions can't be revoked this way.
 func (s *Service) RevokeToken(ctx context.Context, userID, tokenID uint) (*domain.Session, error) {
-	token, err := database.One[domain.Session](ctx, s.db,
+	token, err := postgres.One[domain.Session](ctx, s.db,
 		`DELETE FROM sessions WHERE id = $1 AND user_id = $2 AND api_token RETURNING `+sessionColumns, tokenID, userID)
-	if errors.Is(err, database.ErrNotFound) {
+	if errors.Is(err, postgres.ErrNotFound) {
 		return nil, ErrTokenNotFound
 	}
 
@@ -229,7 +229,7 @@ func (s *Service) createSession(ctx context.Context, session domain.Session, ttl
 }
 
 // createSessionIn is createSession within db, e.g. a transaction.
-func (s *Service) createSessionIn(ctx context.Context, db database.Querier, session domain.Session, ttl time.Duration) (*newSession, error) {
+func (s *Service) createSessionIn(ctx context.Context, db postgres.Querier, session domain.Session, ttl time.Duration) (*newSession, error) {
 	sessionID, err := newSessionID()
 	if err != nil {
 		return nil, err
@@ -307,11 +307,11 @@ func (s *Service) UserForToken(ctx context.Context, token string) (*domain.User,
 		return nil, err
 	}
 
-	user, err := database.One[domain.User](ctx, s.db, `
+	user, err := postgres.One[domain.User](ctx, s.db, `
 		SELECT `+userColumnsOf+` FROM sessions s JOIN users u ON u.id = s.user_id
 		WHERE s.token_hash = $1 AND s.user_id = $2 AND s.expires_at > now()`,
 		hashToken(sessionID), userID)
-	if errors.Is(err, database.ErrNotFound) {
+	if errors.Is(err, postgres.ErrNotFound) {
 		return nil, ErrInvalidSession
 	}
 

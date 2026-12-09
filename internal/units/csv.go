@@ -14,8 +14,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"nilswitt.dev/tmd-units/internal/database"
 	"nilswitt.dev/tmd-units/internal/domain"
+	"nilswitt.dev/tmd-units/internal/infrastructure/postgres"
 )
 
 // MaxImportRows caps how many units one CSV import may contain.
@@ -498,8 +498,8 @@ func findImportTarget(ctx context.Context, tx pgx.Tx, row ImportRow) (*domain.Un
 		}
 	}
 
-	unit, err := database.One[domain.Unit](ctx, tx, `SELECT `+unitColumns+` FROM units WHERE name = $1`, strings.TrimSpace(row.Name))
-	if errors.Is(err, database.ErrNotFound) {
+	unit, err := postgres.One[domain.Unit](ctx, tx, `SELECT `+unitColumns+` FROM units WHERE name = $1`, strings.TrimSpace(row.Name))
+	if errors.Is(err, postgres.ErrNotFound) {
 		return nil, nil
 	}
 
@@ -528,7 +528,7 @@ func groupIDsByName(ctx context.Context, tx pgx.Tx, rows []ImportRow) (map[strin
 		return ids, nil
 	}
 
-	groups, err := database.All[domain.Group](ctx, tx, `SELECT `+groupColumns+` FROM groups WHERE name = ANY($1)`, names)
+	groups, err := postgres.All[domain.Group](ctx, tx, `SELECT `+groupColumns+` FROM groups WHERE name = ANY($1)`, names)
 	if err != nil {
 		return nil, fmt.Errorf("find groups: %w", err)
 	}

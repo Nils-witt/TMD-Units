@@ -13,8 +13,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"nilswitt.dev/tmd-units/internal/database"
 	"nilswitt.dev/tmd-units/internal/domain"
+	"nilswitt.dev/tmd-units/internal/infrastructure/postgres"
 )
 
 // Keys of the settings table.
@@ -80,7 +80,7 @@ type Service struct {
 func NewService(ctx context.Context, db *pgxpool.Pool) (*Service, error) {
 	s := &Service{db: db}
 
-	rows, err := database.All[domain.Setting](ctx, db, `SELECT key, value, updated_at FROM settings`)
+	rows, err := postgres.All[domain.Setting](ctx, db, `SELECT key, value, updated_at FROM settings`)
 	if err != nil {
 		return nil, fmt.Errorf("load settings: %w", err)
 	}

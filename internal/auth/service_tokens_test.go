@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"nilswitt.dev/tmd-units/internal/database/dbtest"
+	"nilswitt.dev/tmd-units/internal/infrastructure/postgres/postgrestest"
 )
 
 // TestReplaceServiceToken needs a scratch PostgreSQL database in
@@ -15,7 +15,7 @@ import (
 func TestReplaceServiceToken(t *testing.T) {
 	t.Parallel()
 
-	db := dbtest.Open(t)
+	db := postgrestest.Open(t)
 
 	s, err := NewService(db, time.Hour, []byte(strings.Repeat("k", MinJWTSecretLength)))
 	if err != nil {

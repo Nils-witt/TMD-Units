@@ -8,8 +8,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"nilswitt.dev/tmd-units/internal/database"
 	"nilswitt.dev/tmd-units/internal/domain"
+	"nilswitt.dev/tmd-units/internal/infrastructure/postgres"
 )
 
 // UpsertSynced mirrors a unit of the sync remote remoteID (see internal/sync)
@@ -117,7 +117,7 @@ func (s *Service) DeleteSynced(ctx context.Context, remoteID, id uuid.UUID) (boo
 
 // SyncedIDs returns the IDs of the units mirrored from remoteID.
 func (s *Service) SyncedIDs(ctx context.Context, remoteID uuid.UUID) ([]uuid.UUID, error) {
-	ids, err := database.Column[uuid.UUID](ctx, s.db, `SELECT id FROM units WHERE sync_remote_id = $1`, remoteID)
+	ids, err := postgres.Column[uuid.UUID](ctx, s.db, `SELECT id FROM units WHERE sync_remote_id = $1`, remoteID)
 	if err != nil {
 		return nil, fmt.Errorf("list units synced from %s: %w", remoteID, err)
 	}

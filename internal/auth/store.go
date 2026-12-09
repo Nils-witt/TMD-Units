@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 
-	"nilswitt.dev/tmd-units/internal/database"
 	"nilswitt.dev/tmd-units/internal/domain"
+	"nilswitt.dev/tmd-units/internal/infrastructure/postgres"
 )
 
 // The columns of the rows the auth queries scan, in the domain types' field order;
@@ -21,9 +21,9 @@ const (
 
 // getUser returns the account with id and its groups, or ErrUserNotFound.
 // With FOR UPDATE in lock, the row stays locked until q's transaction ends.
-func getUser(ctx context.Context, q database.Querier, id uint, lock string) (*domain.User, error) {
-	user, err := database.One[domain.User](ctx, q, `SELECT `+userColumns+` FROM users WHERE id = $1`+lock, id)
-	if errors.Is(err, database.ErrNotFound) {
+func getUser(ctx context.Context, q postgres.Querier, id uint, lock string) (*domain.User, error) {
+	user, err := postgres.One[domain.User](ctx, q, `SELECT `+userColumns+` FROM users WHERE id = $1`+lock, id)
+	if errors.Is(err, postgres.ErrNotFound) {
 		return nil, ErrUserNotFound
 	}
 
@@ -40,7 +40,7 @@ func getUser(ctx context.Context, q database.Querier, id uint, lock string) (*do
 }
 
 // loadUserGroups sets the Groups of users, by name, in one query.
-func loadUserGroups(ctx context.Context, q database.Querier, users []domain.User) error {
+func loadUserGroups(ctx context.Context, q postgres.Querier, users []domain.User) error {
 	if len(users) == 0 {
 		return nil
 	}
@@ -55,7 +55,7 @@ func loadUserGroups(ctx context.Context, q database.Querier, users []domain.User
 		domain.Group
 	}
 
-	rows, err := database.All[membership](ctx, q, `
+	rows, err := postgres.All[membership](ctx, q, `
 		SELECT ug.user_id, g.id, g.name, g.created_at, g.updated_at
 		FROM user_groups ug JOIN groups g ON g.id = ug.group_id
 		WHERE ug.user_id = ANY($1)

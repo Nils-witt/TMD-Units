@@ -1,6 +1,6 @@
-// Package dbtest gives the database tests of other packages a migrated
+// Package postgrestest gives the database tests of other packages a migrated
 // PostgreSQL database and the rows they set up directly.
-package dbtest
+package postgrestest
 
 import (
 	"os"
@@ -9,8 +9,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"nilswitt.dev/tmd-units/internal/database"
 	"nilswitt.dev/tmd-units/internal/domain"
+	"nilswitt.dev/tmd-units/internal/infrastructure/postgres"
 )
 
 // Open connects to the scratch PostgreSQL database in TEST_DATABASE_URL,
@@ -22,7 +22,7 @@ func Open(t *testing.T) *pgxpool.Pool {
 
 	dsn := Skip(t)
 
-	db, err := database.Open(t.Context(), dsn)
+	db, err := postgres.Open(t.Context(), dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,7 +30,7 @@ func Open(t *testing.T) *pgxpool.Pool {
 	t.Cleanup(db.Close)
 
 	// goose's session lock serializes the parallel tests' migrations.
-	if err := database.Migrate(t.Context(), db); err != nil {
+	if err := postgres.Migrate(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
 

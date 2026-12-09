@@ -10,8 +10,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"nilswitt.dev/tmd-units/internal/database"
 	"nilswitt.dev/tmd-units/internal/domain"
+	"nilswitt.dev/tmd-units/internal/infrastructure/postgres"
 )
 
 // Account limits.
@@ -33,7 +33,7 @@ var (
 
 // ListUsers returns all accounts with their groups, ordered by username.
 func (s *Service) ListUsers(ctx context.Context) ([]domain.User, error) {
-	users, err := database.All[domain.User](ctx, s.db, `SELECT `+userColumns+` FROM users ORDER BY username`)
+	users, err := postgres.All[domain.User](ctx, s.db, `SELECT `+userColumns+` FROM users ORDER BY username`)
 	if err != nil {
 		return nil, fmt.Errorf("list users: %w", err)
 	}
@@ -80,7 +80,7 @@ func (s *Service) createUser(ctx context.Context, username, password string, isA
 		VALUES ($1, $2, $3, $4, $4) RETURNING id`,
 		user.Username, user.PasswordHash, user.IsAdmin, now).Scan(&user.ID)
 	if err != nil {
-		if database.IsUniqueViolation(err) {
+		if postgres.IsUniqueViolation(err) {
 			return nil, ErrUsernameTaken
 		}
 
@@ -145,8 +145,8 @@ func (s *Service) UpdateUser(ctx context.Context, id uint, isAdmin bool, passwor
 // DeleteUser removes the user and returns them as they were; their sessions
 // go with them (ON DELETE CASCADE).
 func (s *Service) DeleteUser(ctx context.Context, id uint) (*domain.User, error) {
-	user, err := database.One[domain.User](ctx, s.db, `DELETE FROM users WHERE id = $1 RETURNING `+userColumns, id)
-	if errors.Is(err, database.ErrNotFound) {
+	user, err := postgres.One[domain.User](ctx, s.db, `DELETE FROM users WHERE id = $1 RETURNING `+userColumns, id)
+	if errors.Is(err, postgres.ErrNotFound) {
 		return nil, ErrUserNotFound
 	}
 

@@ -4,7 +4,7 @@ import (
 	"crypto/rand"
 	"testing"
 
-	"nilswitt.dev/tmd-units/internal/database/dbtest"
+	"nilswitt.dev/tmd-units/internal/infrastructure/postgres/postgrestest"
 )
 
 // TestRecordAndList needs a scratch PostgreSQL database in
@@ -12,7 +12,7 @@ import (
 func TestRecordAndList(t *testing.T) {
 	t.Parallel()
 
-	db := dbtest.Open(t)
+	db := postgrestest.Open(t)
 
 	s := NewService(db)
 	ctx := t.Context()
@@ -20,7 +20,7 @@ func TestRecordAndList(t *testing.T) {
 	// A unique target keeps reruns against the same database independent.
 	target := rand.Text()
 
-	actor := dbtest.CreateUser(t, db, "audit-"+target)
+	actor := postgrestest.CreateUser(t, db, "audit-"+target)
 
 	s.Record(ctx, Entry{Action: ActionUnitCreate, Actor: actor, TargetType: TargetUnit, TargetID: target, TargetName: "Alpha"})
 	s.Record(ctx, Entry{Action: ActionUnitUpdate, Actor: actor, TargetType: TargetUnit, TargetID: target, TargetName: "Alpha", Details: map[string]any{"changed": []string{"name"}}})

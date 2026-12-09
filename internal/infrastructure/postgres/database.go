@@ -1,6 +1,6 @@
-// Package database opens the PostgreSQL pool, applies the schema's goose
+// Package postgres opens the PostgreSQL pool, applies the schema's goose
 // migrations and holds the query helpers the stores share.
-package database
+package postgres
 
 import (
 	"context"

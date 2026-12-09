@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"nilswitt.dev/tmd-units/internal/database/dbtest"
+	"nilswitt.dev/tmd-units/internal/infrastructure/postgres/postgrestest"
 
 	"github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
@@ -85,7 +85,7 @@ func TestSignAPIKeyToken(t *testing.T) {
 func TestAPIKeyAuthentication(t *testing.T) {
 	t.Parallel()
 
-	db := dbtest.Open(t)
+	db := postgrestest.Open(t)
 
 	s, err := NewService(db, time.Hour, []byte(strings.Repeat("k", MinJWTSecretLength)))
 	if err != nil {
@@ -94,7 +94,7 @@ func TestAPIKeyAuthentication(t *testing.T) {
 
 	ctx := t.Context()
 
-	user := dbtest.CreateUser(t, db, "apikey-"+rand.Text()[:8])
+	user := postgrestest.CreateUser(t, db, "apikey-"+rand.Text()[:8])
 
 	key, pub := testRSAKey(t, 2048)
 	other, _ := testRSAKey(t, 2048)

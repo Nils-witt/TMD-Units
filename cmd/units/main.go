@@ -23,8 +23,8 @@ import (
 	"nilswitt.dev/tmd-units/internal/audit"
 	"nilswitt.dev/tmd-units/internal/auth"
 	"nilswitt.dev/tmd-units/internal/config"
-	"nilswitt.dev/tmd-units/internal/database"
 	httpdelivery "nilswitt.dev/tmd-units/internal/delivery/http"
+	"nilswitt.dev/tmd-units/internal/infrastructure/postgres"
 	"nilswitt.dev/tmd-units/internal/remotesync"
 	"nilswitt.dev/tmd-units/internal/settings"
 	"nilswitt.dev/tmd-units/internal/units"
@@ -57,13 +57,13 @@ func run() error {
 
 	slog.SetDefault(logging.New(os.Stderr, cfg.Log))
 
-	db, err := database.Open(ctx, cfg.DatabaseURL)
+	db, err := postgres.Open(ctx, cfg.DatabaseURL)
 	if err != nil {
 		return err
 	}
 	defer db.Close()
 
-	if err := database.Migrate(ctx, db); err != nil {
+	if err := postgres.Migrate(ctx, db); err != nil {
 		return err
 	}
 

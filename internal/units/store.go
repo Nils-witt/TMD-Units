@@ -9,8 +9,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"nilswitt.dev/tmd-units/internal/database"
 	"nilswitt.dev/tmd-units/internal/domain"
+	"nilswitt.dev/tmd-units/internal/infrastructure/postgres"
 )
 
 // The columns of the rows the unit queries scan, in the domain types' field order.
@@ -29,9 +29,9 @@ const (
 // getUnit returns the row of the unit with id, without its relations, or
 // ErrUnitNotFound. With FOR UPDATE in lock, the row stays locked until q's
 // transaction ends.
-func getUnit(ctx context.Context, q database.Querier, id uuid.UUID, lock string) (domain.Unit, error) {
-	unit, err := database.One[domain.Unit](ctx, q, `SELECT `+unitColumns+` FROM units WHERE id = $1`+lock, id)
-	if errors.Is(err, database.ErrNotFound) {
+func getUnit(ctx context.Context, q postgres.Querier, id uuid.UUID, lock string) (domain.Unit, error) {
+	unit, err := postgres.One[domain.Unit](ctx, q, `SELECT `+unitColumns+` FROM units WHERE id = $1`+lock, id)
+	if errors.Is(err, postgres.ErrNotFound) {
 		return unit, ErrUnitNotFound
 	}
 
@@ -44,8 +44,8 @@ func getUnit(ctx context.Context, q database.Querier, id uuid.UUID, lock string)
 
 // unitExists checks that the unit exists, so an unknown ID isn't reported
 // as an empty history or alarm list.
-func unitExists(ctx context.Context, q database.Querier, id uuid.UUID) error {
-	ok, err := database.Exists(ctx, q, `SELECT EXISTS (SELECT 1 FROM units WHERE id = $1)`, id)
+func unitExists(ctx context.Context, q postgres.Querier, id uuid.UUID) error {
+	ok, err := postgres.Exists(ctx, q, `SELECT EXISTS (SELECT 1 FROM units WHERE id = $1)`, id)
 	if err != nil {
 		return fmt.Errorf("get unit %s: %w", id, err)
 	}
@@ -67,7 +67,7 @@ func insertUnit(ctx context.Context, tx pgx.Tx, unit *domain.Unit) error {
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $15, $16, $17, $18)`,
 		unit.ID, unit.Name, unit.Latitude, unit.Longitude, unit.Height, unit.Accuracy, unit.Speed, unit.Course, unit.PositionTimestamp,
 		unit.Status, unit.StatusTimestamp,
-		database.JSONOrNull(unit.Symbol), database.JSONOrNull(unit.TacticalName), database.JSONOrNull(unit.Attributes),
+		postgres.JSONOrNull(unit.Symbol), postgres.JSONOrNull(unit.TacticalName), postgres.JSONOrNull(unit.Attributes),
 		unit.CreatedAt, unit.CreatedByID, unit.UpdatedByID, unit.SyncRemoteID)
 
 	return err
@@ -86,7 +86,7 @@ func updateUnit(ctx context.Context, tx pgx.Tx, unit *domain.Unit) error {
 		WHERE id = $1`,
 		unit.ID, unit.Name, unit.Latitude, unit.Longitude, unit.Height, unit.Accuracy, unit.Speed, unit.Course,
 		unit.PositionTimestamp, unit.Status, unit.StatusTimestamp,
-		database.JSONOrNull(unit.Symbol), database.JSONOrNull(unit.TacticalName), database.JSONOrNull(unit.Attributes),
+		postgres.JSONOrNull(unit.Symbol), postgres.JSONOrNull(unit.TacticalName), postgres.JSONOrNull(unit.Attributes),
 		unit.UpdatedAt, unit.UpdatedByID)
 	if err != nil {
 		return err
@@ -102,7 +102,7 @@ func updateUnit(ctx context.Context, tx pgx.Tx, unit *domain.Unit) error {
 // loadRelations fills in the units' creator, last editor, sync remote,
 // status requests (by code) and groups (by name), each with one query for
 // all units.
-func loadRelations(ctx context.Context, q database.Querier, units []domain.Unit) error {
+func loadRelations(ctx context.Context, q postgres.Querier, units []domain.Unit) error {
 	if len(units) == 0 {
 		return nil
 	}
@@ -126,7 +126,7 @@ func loadRelations(ctx context.Context, q database.Querier, units []domain.Unit)
 		index[units[i].ID] = &units[i]
 	}
 
-	requests, err := database.All[domain.UnitStatusRequest](ctx, q,
+	requests, err := postgres.All[domain.UnitStatusRequest](ctx, q,
 		`SELECT `+requestColumns+` FROM unit_status_requests WHERE unit_id = ANY($1) ORDER BY code`, ids)
 	if err != nil {
 		return fmt.Errorf("load status requests: %w", err)
@@ -142,7 +142,7 @@ func loadRelations(ctx context.Context, q database.Querier, units []domain.Unit)
 		domain.Group
 	}
 
-	groups, err := database.All[assignment](ctx, q, `
+	groups, err := postgres.All[assignment](ctx, q, `
 		SELECT ug.unit_id, g.id, g.name, g.created_at, g.updated_at
 		FROM unit_groups ug JOIN groups g ON g.id = ug.group_id
 		WHERE ug.unit_id = ANY($1) ORDER BY g.name`, ids)
@@ -159,7 +159,7 @@ func loadRelations(ctx context.Context, q database.Querier, units []domain.Unit)
 }
 
 // loadEditors sets the units' CreatedBy and UpdatedBy.
-func loadEditors(ctx context.Context, q database.Querier, units []domain.Unit) error {
+func loadEditors(ctx context.Context, q postgres.Querier, units []domain.Unit) error {
 	var ids []uint
 	for _, u := range units {
 		ids = append(ids, setIDs(u.CreatedByID, u.UpdatedByID)...)
@@ -178,7 +178,7 @@ func loadEditors(ctx context.Context, q database.Querier, units []domain.Unit) e
 }
 
 // loadSyncRemotes sets the SyncRemote of mirrored units.
-func loadSyncRemotes(ctx context.Context, q database.Querier, units []domain.Unit) error {
+func loadSyncRemotes(ctx context.Context, q postgres.Querier, units []domain.Unit) error {
 	var ids []uuid.UUID
 
 	for _, u := range units {
@@ -191,7 +191,7 @@ func loadSyncRemotes(ctx context.Context, q database.Querier, units []domain.Uni
 		return nil
 	}
 
-	remotes, err := database.All[domain.SyncRemote](ctx, q, `SELECT `+syncRemoteColumns+` FROM sync_remotes WHERE id = ANY($1)`, ids)
+	remotes, err := postgres.All[domain.SyncRemote](ctx, q, `SELECT `+syncRemoteColumns+` FROM sync_remotes WHERE id = ANY($1)`, ids)
 	if err != nil {
 		return fmt.Errorf("load sync remotes: %w", err)
 	}
@@ -235,13 +235,13 @@ func setIDs(ids ...*uint) []uint {
 }
 
 // usersByID loads the users with ids, which may repeat.
-func usersByID(ctx context.Context, q database.Querier, ids []uint) (userIndex, error) {
+func usersByID(ctx context.Context, q postgres.Querier, ids []uint) (userIndex, error) {
 	index := userIndex{}
 	if len(ids) == 0 {
 		return index, nil
 	}
 
-	users, err := database.All[domain.User](ctx, q, `SELECT `+userColumns+` FROM users WHERE id = ANY($1)`, ids)
+	users, err := postgres.All[domain.User](ctx, q, `SELECT `+userColumns+` FROM users WHERE id = ANY($1)`, ids)
 	if err != nil {
 		return nil, fmt.Errorf("load users: %w", err)
 	}

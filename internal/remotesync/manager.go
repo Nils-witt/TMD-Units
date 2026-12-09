@@ -26,8 +26,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"nilswitt.dev/tmd-kit/serverkey"
-	"nilswitt.dev/tmd-units/internal/database"
 	"nilswitt.dev/tmd-units/internal/domain"
+	"nilswitt.dev/tmd-units/internal/infrastructure/postgres"
 )
 
 // reconcileInterval is how often the manager re-reads the configured
@@ -266,7 +266,7 @@ const remoteColumns = `id, name, base_url, poll_interval_sec, enabled, last_sync
 
 // List returns every sync remote, by name.
 func (m *Manager) List(ctx context.Context) ([]domain.SyncRemote, error) {
-	remotes, err := database.All[domain.SyncRemote](ctx, m.db, `SELECT `+remoteColumns+` FROM sync_remotes ORDER BY name`)
+	remotes, err := postgres.All[domain.SyncRemote](ctx, m.db, `SELECT `+remoteColumns+` FROM sync_remotes ORDER BY name`)
 	if err != nil {
 		return nil, fmt.Errorf("list sync remotes: %w", err)
 	}
@@ -276,8 +276,8 @@ func (m *Manager) List(ctx context.Context) ([]domain.SyncRemote, error) {
 
 // Get returns the remote with id, or ErrRemoteNotFound.
 func (m *Manager) Get(ctx context.Context, id uuid.UUID) (*domain.SyncRemote, error) {
-	r, err := database.One[domain.SyncRemote](ctx, m.db, `SELECT `+remoteColumns+` FROM sync_remotes WHERE id = $1`, id)
-	if errors.Is(err, database.ErrNotFound) {
+	r, err := postgres.One[domain.SyncRemote](ctx, m.db, `SELECT `+remoteColumns+` FROM sync_remotes WHERE id = $1`, id)
+	if errors.Is(err, postgres.ErrNotFound) {
 		return nil, ErrRemoteNotFound
 	}
 

@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"nilswitt.dev/tmd-units/internal/database/dbtest"
 	"nilswitt.dev/tmd-units/internal/domain"
+	"nilswitt.dev/tmd-units/internal/infrastructure/postgres/postgrestest"
 )
 
 // newDBService needs a scratch PostgreSQL database in TEST_DATABASE_URL,
@@ -17,9 +17,9 @@ import (
 func newDBService(t *testing.T) (*Service, *domain.User) {
 	t.Helper()
 
-	db := dbtest.Open(t)
+	db := postgrestest.Open(t)
 
-	return NewService(db), dbtest.CreateUser(t, db, rand.Text()[:8]+"-units")
+	return NewService(db), postgrestest.CreateUser(t, db, rand.Text()[:8]+"-units")
 }
 
 func TestPatchWithoutChangesWritesNothing(t *testing.T) {
@@ -229,8 +229,8 @@ func TestGroups(t *testing.T) {
 	ctx := t.Context()
 
 	prefix := rand.Text()[:8]
-	a := dbtest.CreateGroup(t, s.db, prefix+"-a")
-	b := dbtest.CreateGroup(t, s.db, prefix+"-b")
+	a := postgrestest.CreateGroup(t, s.db, prefix+"-a")
+	b := postgrestest.CreateGroup(t, s.db, prefix+"-b")
 
 	names := func(u *domain.Unit) []string {
 		var out []string
@@ -406,7 +406,7 @@ func TestImport(t *testing.T) {
 
 	prefix := rand.Text()[:8]
 
-	group := dbtest.CreateGroup(t, s.db, prefix+"-g")
+	group := postgrestest.CreateGroup(t, s.db, prefix+"-g")
 
 	existing, err := s.Create(ctx, Input{Name: prefix + "-a", Symbol: &domain.UnitSymbol{Grundzeichen: symbolVehicle}}, user)
 	if err != nil {

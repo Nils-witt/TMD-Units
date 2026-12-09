@@ -15,8 +15,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
-	"nilswitt.dev/tmd-units/internal/database"
 	"nilswitt.dev/tmd-units/internal/domain"
+	"nilswitt.dev/tmd-units/internal/infrastructure/postgres"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/oauth2"
@@ -339,7 +339,7 @@ func ensureGroups(ctx context.Context, tx pgx.Tx, names []string) ([]domain.Grou
 	}
 
 	find := func() ([]domain.Group, error) {
-		return database.All[domain.Group](ctx, tx, `SELECT `+groupColumns+` FROM groups WHERE name = ANY($1) ORDER BY name`, names)
+		return postgres.All[domain.Group](ctx, tx, `SELECT `+groupColumns+` FROM groups WHERE name = ANY($1) ORDER BY name`, names)
 	}
 
 	groups, err := find()
@@ -376,7 +376,7 @@ func ensureGroups(ctx context.Context, tx pgx.Tx, names []string) ([]domain.Grou
 // issuer is recorded as the one the account was first seen from.
 func (s *Service) userForOIDCIdentity(ctx context.Context, id OIDCIdentity) (*domain.User, error) {
 	find := func() (*domain.User, error) {
-		user, err := database.One[domain.User](ctx, s.db,
+		user, err := postgres.One[domain.User](ctx, s.db,
 			`SELECT `+userColumns+` FROM users WHERE oidc_subject = $1 ORDER BY created_at, id LIMIT 1`, id.Subject)
 		if err != nil {
 			return nil, err
@@ -386,7 +386,7 @@ func (s *Service) userForOIDCIdentity(ctx context.Context, id OIDCIdentity) (*do
 	}
 
 	user, err := find()
-	if !errors.Is(err, database.ErrNotFound) {
+	if !errors.Is(err, postgres.ErrNotFound) {
 		return user, err
 	}
 
@@ -400,7 +400,7 @@ func (s *Service) userForOIDCIdentity(ctx context.Context, id OIDCIdentity) (*do
 			INSERT INTO users (username, password_hash, is_admin, oidc_issuer, oidc_subject, created_at, updated_at)
 			VALUES ($1, '', false, $2, $3, $4, $4) RETURNING id`,
 			user.Username, user.OIDCIssuer, user.OIDCSubject, now).Scan(&user.ID)
-		if !database.IsUniqueViolation(err) || attempt == 2 {
+		if !postgres.IsUniqueViolation(err) || attempt == 2 {
 			break
 		}
 		// Either a concurrent first sign-in of the same identity won the

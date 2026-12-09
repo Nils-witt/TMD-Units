@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"nilswitt.dev/tmd-units/internal/database/dbtest"
 	"nilswitt.dev/tmd-units/internal/domain"
+	"nilswitt.dev/tmd-units/internal/infrastructure/postgres/postgrestest"
 )
 
 // TestCreateToken needs a scratch PostgreSQL database in TEST_DATABASE_URL
@@ -17,7 +17,7 @@ import (
 func TestCreateToken(t *testing.T) {
 	t.Parallel()
 
-	db := dbtest.Open(t)
+	db := postgrestest.Open(t)
 
 	s, err := NewService(db, time.Hour, []byte(strings.Repeat("k", MinJWTSecretLength)))
 	if err != nil {
@@ -165,7 +165,7 @@ func TestValidatePassword(t *testing.T) {
 func TestLogout(t *testing.T) {
 	t.Parallel()
 
-	db := dbtest.Open(t)
+	db := postgrestest.Open(t)
 
 	s, err := NewService(db, time.Hour, []byte(strings.Repeat("k", MinJWTSecretLength)))
 	if err != nil {

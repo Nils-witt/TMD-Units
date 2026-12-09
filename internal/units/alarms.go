@@ -13,8 +13,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"nilswitt.dev/tmd-units/internal/database"
 	"nilswitt.dev/tmd-units/internal/domain"
+	"nilswitt.dev/tmd-units/internal/infrastructure/postgres"
 )
 
 // Alarm limits.
@@ -65,9 +65,9 @@ func (s *Service) RecordAlarm(ctx context.Context, unitID uuid.UUID, in AlarmInp
 		}
 
 		if in.ReferenceID != nil {
-			alarm, err = database.One[domain.UnitAlarm](ctx, tx,
+			alarm, err = postgres.One[domain.UnitAlarm](ctx, tx,
 				`SELECT `+alarmColumns+` FROM unit_alarms WHERE unit_id = $1 AND reference_id = $2`, unitID, *in.ReferenceID)
-			if err != nil && !errors.Is(err, database.ErrNotFound) {
+			if err != nil && !errors.Is(err, postgres.ErrNotFound) {
 				return fmt.Errorf("get alarm of unit %s: %w", unitID, err)
 			}
 		}
@@ -126,7 +126,7 @@ func (s *Service) Alarms(ctx context.Context, unitID uuid.UUID, limit int, since
 
 	where := timeRange(unitID, since, to)
 
-	alarms, err := database.All[domain.UnitAlarm](ctx, s.db,
+	alarms, err := postgres.All[domain.UnitAlarm](ctx, s.db,
 		`SELECT `+alarmColumns+` FROM unit_alarms`+where.SQL()+
 			` ORDER BY "timestamp" DESC, id DESC LIMIT `+strconv.Itoa(limit), where.Args()...)
 	if err != nil {

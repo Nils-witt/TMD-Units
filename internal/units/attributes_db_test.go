@@ -6,8 +6,8 @@ import (
 	"slices"
 	"testing"
 
-	"nilswitt.dev/tmd-units/internal/database/dbtest"
 	"nilswitt.dev/tmd-units/internal/domain"
+	"nilswitt.dev/tmd-units/internal/infrastructure/postgres/postgrestest"
 
 	"github.com/google/uuid"
 )
@@ -73,7 +73,7 @@ func TestUpsertSyncedAttributes(t *testing.T) {
 	ctx := t.Context()
 
 	remote := domain.SyncRemote{ID: uuid.New(), Name: "remote", BaseURL: "https://remote.example", PollIntervalSec: 60, Enabled: true}
-	dbtest.CreateSyncRemote(t, s.db, &remote)
+	postgrestest.CreateSyncRemote(t, s.db, &remote)
 
 	id := uuid.New()
 

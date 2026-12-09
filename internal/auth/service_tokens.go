@@ -9,8 +9,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"nilswitt.dev/tmd-units/internal/database"
 	"nilswitt.dev/tmd-units/internal/domain"
+	"nilswitt.dev/tmd-units/internal/infrastructure/postgres"
 )
 
 // ServiceUserPrefix starts the username of the account a service gets its
@@ -86,7 +86,7 @@ func ensureServiceUser(ctx context.Context, tx pgx.Tx, username string) (*domain
 		return nil, fmt.Errorf("create service account: %w", err)
 	}
 
-	user, err := database.One[domain.User](ctx, tx, `SELECT `+userColumns+` FROM users WHERE username = $1`, username)
+	user, err := postgres.One[domain.User](ctx, tx, `SELECT `+userColumns+` FROM users WHERE username = $1`, username)
 	if err != nil {
 		return nil, fmt.Errorf("get service account: %w", err)
 	}

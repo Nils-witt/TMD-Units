@@ -16,7 +16,7 @@ import (
 
 	"github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
-	"nilswitt.dev/tmd-units/internal/database"
+	"nilswitt.dev/tmd-units/internal/infrastructure/postgres"
 )
 
 // accessTokenCacheTTL bounds how long a verified access token's resolved
@@ -138,8 +138,8 @@ func (s *Service) userForAccessToken(ctx context.Context, raw string) (user *dom
 	if userID, ok := a.cached(key); ok {
 		// Loaded every time, so a deleted account or changed role applies
 		// right away rather than when the cache entry expires.
-		cached, err := database.One[domain.User](ctx, s.db, `SELECT `+userColumns+` FROM users WHERE id = $1`, userID)
-		if errors.Is(err, database.ErrNotFound) {
+		cached, err := postgres.One[domain.User](ctx, s.db, `SELECT `+userColumns+` FROM users WHERE id = $1`, userID)
+		if errors.Is(err, postgres.ErrNotFound) {
 			return nil, true, ErrInvalidSession
 		}
 
