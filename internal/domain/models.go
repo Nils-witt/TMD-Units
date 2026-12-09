@@ -122,8 +122,9 @@ type Unit struct {
 	UpdatedByID *uint `db:"updated_by_id"`
 	UpdatedBy   *User `db:"-"`
 	// SyncRemoteID is set for units mirrored from another instance (see
-	// internal/sync); only sync changes those. It becomes nil, turning the
-	// unit into an ordinary local one, when the remote is deleted.
+	// internal/infrastructure/remotesync); only sync changes those. It
+	// becomes nil, turning the unit into an ordinary local one, when the
+	// remote is deleted.
 	SyncRemoteID *uuid.UUID  `db:"sync_remote_id"`
 	SyncRemote   *SyncRemote `db:"-"`
 	// Groups are the groups the unit is assigned to, by name.
@@ -284,9 +285,9 @@ type Setting struct {
 }
 
 // APIKey lets another program, typically another instance syncing from this
-// one (see internal/sync), act as a user by signing its own short-lived RS256
-// JWTs: the JWT's "kid" header is the key's ID, and its signature is checked
-// against PublicKeyPEM. Only the public key is stored.
+// one (see internal/infrastructure/remotesync), act as a user by signing
+// its own short-lived RS256 JWTs: the JWT's "kid" header is the key's ID,
+// and its signature is checked against PublicKeyPEM. Only the public key is stored.
 type APIKey struct {
 	ID     uuid.UUID `db:"id"`
 	UserID uint      `db:"user_id"`
@@ -299,8 +300,8 @@ type APIKey struct {
 }
 
 // SyncRemote is another instance whose units this one mirrors (see
-// internal/sync). It authenticates there with this server's own key pair and
-// UUID, registered as an API key on the remote.
+// internal/infrastructure/remotesync). It authenticates there with this
+// server's own key pair and UUID, registered as an API key on the remote.
 type SyncRemote struct {
 	ID   uuid.UUID `db:"id"`
 	Name string    `db:"name"`

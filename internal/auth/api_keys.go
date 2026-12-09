@@ -206,7 +206,8 @@ func parseAPIKeyPublicKey(pemStr string) (*rsa.PublicKey, error) {
 
 // SignAPIKeyToken returns a JWT signed with key that authenticates as the API
 // key registered under keyID, valid for ttl (at most MaxAPIKeyTokenLifetime).
-// internal/sync signs its requests to other instances with it.
+// internal/infrastructure/remotesync signs its requests to other instances
+// with it.
 func SignAPIKeyToken(key *rsa.PrivateKey, keyID uuid.UUID, ttl time.Duration) (string, error) {
 	signer, err := jose.NewSigner(
 		jose.SigningKey{Algorithm: jose.RS256, Key: key},

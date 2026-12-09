@@ -50,9 +50,10 @@ type Config struct {
 	CORSAllowedOrigins []string `env:"CORS_ALLOWED_ORIGINS" envSeparator:","`
 
 	// KeysDir holds this instance's server UUID and RSA key pair, which it
-	// authenticates to sync remotes with (see internal/remotesync). Both are
-	// generated on first startup and must persist, or every remote has to
-	// register the new identity.
+	// authenticates to sync remotes with (see
+	// internal/infrastructure/remotesync). Both are generated on first
+	// startup and must persist, or every remote has to register the new
+	// identity.
 	KeysDir string `env:"KEYS_DIR" envDefault:"./data/keys"`
 
 	// Initial admin account, created on startup if no administrator exists.
