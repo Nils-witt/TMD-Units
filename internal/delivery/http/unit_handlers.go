@@ -13,7 +13,7 @@ import (
 
 	"nilswitt.dev/tmd-units/internal/auth"
 	"nilswitt.dev/tmd-units/internal/domain"
-	"nilswitt.dev/tmd-units/internal/remotesync"
+	"nilswitt.dev/tmd-units/internal/infrastructure/remotesync"
 	"nilswitt.dev/tmd-units/internal/usecase/audit"
 
 	"github.com/google/uuid"

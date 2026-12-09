@@ -24,7 +24,7 @@ import (
 	"nilswitt.dev/tmd-units/internal/config"
 	httpdelivery "nilswitt.dev/tmd-units/internal/delivery/http"
 	"nilswitt.dev/tmd-units/internal/infrastructure/postgres"
-	"nilswitt.dev/tmd-units/internal/remotesync"
+	"nilswitt.dev/tmd-units/internal/infrastructure/remotesync"
 	"nilswitt.dev/tmd-units/internal/usecase/audit"
 	"nilswitt.dev/tmd-units/internal/usecase/settings"
 	"nilswitt.dev/tmd-units/internal/usecase/units"
