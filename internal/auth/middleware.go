@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"strings"
 
-	"nilswitt.dev/tmd-units/internal/models"
+	"nilswitt.dev/tmd-units/internal/domain"
 )
 
 // WebSocketProtocol is the WebSocket subprotocol that marks the next one as
@@ -17,8 +17,8 @@ const WebSocketProtocol = "bearer"
 type ctxKey struct{}
 
 // UserFromContext returns the authenticated user set by RequireAuth.
-func UserFromContext(ctx context.Context) *models.User {
-	user, _ := ctx.Value(ctxKey{}).(*models.User)
+func UserFromContext(ctx context.Context) *domain.User {
+	user, _ := ctx.Value(ctxKey{}).(*domain.User)
 	return user
 }
 

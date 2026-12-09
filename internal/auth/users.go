@@ -11,7 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"nilswitt.dev/tmd-units/internal/database"
-	"nilswitt.dev/tmd-units/internal/models"
+	"nilswitt.dev/tmd-units/internal/domain"
 )
 
 // Account limits.
@@ -32,8 +32,8 @@ var (
 )
 
 // ListUsers returns all accounts with their groups, ordered by username.
-func (s *Service) ListUsers(ctx context.Context) ([]models.User, error) {
-	users, err := database.All[models.User](ctx, s.db, `SELECT `+userColumns+` FROM users ORDER BY username`)
+func (s *Service) ListUsers(ctx context.Context) ([]domain.User, error) {
+	users, err := database.All[domain.User](ctx, s.db, `SELECT `+userColumns+` FROM users ORDER BY username`)
 	if err != nil {
 		return nil, fmt.Errorf("list users: %w", err)
 	}
@@ -46,12 +46,12 @@ func (s *Service) ListUsers(ctx context.Context) ([]models.User, error) {
 }
 
 // GetUser returns the account with id and its groups, or ErrUserNotFound.
-func (s *Service) GetUser(ctx context.Context, id uint) (*models.User, error) {
+func (s *Service) GetUser(ctx context.Context, id uint) (*domain.User, error) {
 	return getUser(ctx, s.db, id, "")
 }
 
 // CreateUser creates a local account that signs in with a password.
-func (s *Service) CreateUser(ctx context.Context, username, password string, isAdmin bool) (*models.User, error) {
+func (s *Service) CreateUser(ctx context.Context, username, password string, isAdmin bool) (*domain.User, error) {
 	if err := validatePassword(password); err != nil {
 		return nil, err
 	}
@@ -61,7 +61,7 @@ func (s *Service) CreateUser(ctx context.Context, username, password string, isA
 
 // createUser skips the password policy, so the bootstrap admin can use
 // whatever ADMIN_PASSWORD the operator set.
-func (s *Service) createUser(ctx context.Context, username, password string, isAdmin bool) (*models.User, error) {
+func (s *Service) createUser(ctx context.Context, username, password string, isAdmin bool) (*domain.User, error) {
 	username, err := normalizeUsername(username)
 	if err != nil {
 		return nil, err
@@ -73,7 +73,7 @@ func (s *Service) createUser(ctx context.Context, username, password string, isA
 	}
 
 	now := time.Now()
-	user := &models.User{Username: username, PasswordHash: hash, IsAdmin: isAdmin, CreatedAt: now, UpdatedAt: now, Groups: []models.Group{}}
+	user := &domain.User{Username: username, PasswordHash: hash, IsAdmin: isAdmin, CreatedAt: now, UpdatedAt: now, Groups: []domain.Group{}}
 
 	err = s.db.QueryRow(ctx, `
 		INSERT INTO users (username, password_hash, is_admin, created_at, updated_at)
@@ -93,7 +93,7 @@ func (s *Service) createUser(ctx context.Context, username, password string, isA
 // UpdateUser sets the user's administrator role and, if password is not
 // empty, replaces their password. A new password ends the user's existing
 // sessions, so a leaked password stops working everywhere at once.
-func (s *Service) UpdateUser(ctx context.Context, id uint, isAdmin bool, password string) (*models.User, error) {
+func (s *Service) UpdateUser(ctx context.Context, id uint, isAdmin bool, password string) (*domain.User, error) {
 	var hash string
 
 	if password != "" {
@@ -107,7 +107,7 @@ func (s *Service) UpdateUser(ctx context.Context, id uint, isAdmin bool, passwor
 		}
 	}
 
-	var user *models.User
+	var user *domain.User
 
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		var err error
@@ -144,8 +144,8 @@ func (s *Service) UpdateUser(ctx context.Context, id uint, isAdmin bool, passwor
 
 // DeleteUser removes the user and returns them as they were; their sessions
 // go with them (ON DELETE CASCADE).
-func (s *Service) DeleteUser(ctx context.Context, id uint) (*models.User, error) {
-	user, err := database.One[models.User](ctx, s.db, `DELETE FROM users WHERE id = $1 RETURNING `+userColumns, id)
+func (s *Service) DeleteUser(ctx context.Context, id uint) (*domain.User, error) {
+	user, err := database.One[domain.User](ctx, s.db, `DELETE FROM users WHERE id = $1 RETURNING `+userColumns, id)
 	if errors.Is(err, database.ErrNotFound) {
 		return nil, ErrUserNotFound
 	}

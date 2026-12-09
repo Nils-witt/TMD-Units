@@ -12,7 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"nilswitt.dev/tmd-units/internal/models"
+	"nilswitt.dev/tmd-units/internal/domain"
 
 	"github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
@@ -54,7 +54,7 @@ var apiKeySigningAlgorithms = []jose.SignatureAlgorithm{jose.RS256}
 // CreateAPIKey registers publicKeyPEM for the user under id. id is chosen by
 // the caller: for another instance syncing from this one it must be that
 // instance's server UUID, which it signs its JWTs' "kid" with.
-func (s *Service) CreateAPIKey(ctx context.Context, userID uint, id uuid.UUID, name, publicKeyPEM string) (*models.APIKey, error) {
+func (s *Service) CreateAPIKey(ctx context.Context, userID uint, id uuid.UUID, name, publicKeyPEM string) (*domain.APIKey, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || utf8.RuneCountInString(name) > MaxAPIKeyNameLength {
 		return nil, ErrInvalidAPIKeyName
@@ -74,7 +74,7 @@ func (s *Service) CreateAPIKey(ctx context.Context, userID uint, id uuid.UUID, n
 		return nil, err
 	}
 
-	key := &models.APIKey{ID: id, UserID: user.ID, Name: name, PublicKeyPEM: publicKeyPEM, CreatedAt: time.Now()}
+	key := &domain.APIKey{ID: id, UserID: user.ID, Name: name, PublicKeyPEM: publicKeyPEM, CreatedAt: time.Now()}
 
 	_, err = s.db.Exec(ctx, `
 		INSERT INTO api_keys (id, user_id, name, public_key_pem, created_at) VALUES ($1, $2, $3, $4, $5)`,
@@ -91,12 +91,12 @@ func (s *Service) CreateAPIKey(ctx context.Context, userID uint, id uuid.UUID, n
 }
 
 // ListAPIKeys returns the user's API keys, newest first.
-func (s *Service) ListAPIKeys(ctx context.Context, userID uint) ([]models.APIKey, error) {
+func (s *Service) ListAPIKeys(ctx context.Context, userID uint) ([]domain.APIKey, error) {
 	if _, err := s.GetUser(ctx, userID); err != nil {
 		return nil, err
 	}
 
-	keys, err := database.All[models.APIKey](ctx, s.db,
+	keys, err := database.All[domain.APIKey](ctx, s.db,
 		`SELECT `+apiKeyColumns+` FROM api_keys WHERE user_id = $1 ORDER BY created_at DESC`, userID)
 	if err != nil {
 		return nil, fmt.Errorf("list api keys of user %d: %w", userID, err)
@@ -107,8 +107,8 @@ func (s *Service) ListAPIKeys(ctx context.Context, userID uint) ([]models.APIKey
 
 // DeleteAPIKey removes the user's API key with keyID and returns it as it
 // was. JWTs signed with it stop working right away.
-func (s *Service) DeleteAPIKey(ctx context.Context, userID uint, keyID uuid.UUID) (*models.APIKey, error) {
-	key, err := database.One[models.APIKey](ctx, s.db,
+func (s *Service) DeleteAPIKey(ctx context.Context, userID uint, keyID uuid.UUID) (*domain.APIKey, error) {
+	key, err := database.One[domain.APIKey](ctx, s.db,
 		`DELETE FROM api_keys WHERE user_id = $1 AND id = $2 RETURNING `+apiKeyColumns, userID, keyID)
 	if errors.Is(err, database.ErrNotFound) {
 		return nil, ErrAPIKeyNotFound
@@ -124,7 +124,7 @@ func (s *Service) DeleteAPIKey(ctx context.Context, userID uint, keyID uuid.UUID
 // userForAPIKey reports whether raw is a JWT signed with an API key (an
 // RS256 JWT whose "kid" is a UUID) and, if so, the user the key acts as. Any
 // other token is left unhandled.
-func (s *Service) userForAPIKey(ctx context.Context, raw string) (user *models.User, handled bool, err error) {
+func (s *Service) userForAPIKey(ctx context.Context, raw string) (user *domain.User, handled bool, err error) {
 	parsed, err := jwt.ParseSigned(raw, apiKeySigningAlgorithms)
 	if err != nil || len(parsed.Headers) != 1 {
 		return nil, false, nil //nolint:nilerr // not an API-key JWT: the other authenticators try it
@@ -137,7 +137,7 @@ func (s *Service) userForAPIKey(ctx context.Context, raw string) (user *models.U
 
 	type keyUser struct {
 		PublicKeyPEM string `db:"public_key_pem"`
-		models.User
+		domain.User
 	}
 
 	key, err := database.One[keyUser](ctx, s.db, `

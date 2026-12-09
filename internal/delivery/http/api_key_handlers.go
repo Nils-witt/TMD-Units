@@ -8,7 +8,7 @@ import (
 
 	"nilswitt.dev/tmd-units/internal/audit"
 	"nilswitt.dev/tmd-units/internal/auth"
-	"nilswitt.dev/tmd-units/internal/models"
+	"nilswitt.dev/tmd-units/internal/domain"
 
 	"github.com/google/uuid"
 )
@@ -29,7 +29,7 @@ type apiKeyResponse struct {
 	LastUsedAt   *time.Time `json:"lastUsedAt"`
 }
 
-func toAPIKeyResponse(k *models.APIKey) apiKeyResponse {
+func toAPIKeyResponse(k *domain.APIKey) apiKeyResponse {
 	return apiKeyResponse{ID: k.ID, Name: k.Name, PublicKeyPEM: k.PublicKeyPEM, CreatedAt: k.CreatedAt, LastUsedAt: k.LastUsedAt}
 }
 

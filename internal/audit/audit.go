@@ -12,7 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"nilswitt.dev/tmd-units/internal/database"
-	"nilswitt.dev/tmd-units/internal/models"
+	"nilswitt.dev/tmd-units/internal/domain"
 )
 
 // Action names what an entry records.
@@ -71,7 +71,7 @@ type Entry struct {
 	Action Action
 	// Actor is who acted; nil for anonymous requests, which may name the
 	// claimed user in ActorName instead.
-	Actor      *models.User
+	Actor      *domain.User
 	ActorName  string
 	TargetType string
 	TargetID   string
@@ -125,7 +125,7 @@ func (s *Service) Record(ctx context.Context, e Entry) {
 }
 
 // List returns the entries matching f, newest first.
-func (s *Service) List(ctx context.Context, f Filter) ([]models.AuditLog, error) {
+func (s *Service) List(ctx context.Context, f Filter) ([]domain.AuditLog, error) {
 	if f.Limit <= 0 || f.Limit > MaxLimit {
 		f.Limit = DefaultLimit
 	}
@@ -133,7 +133,7 @@ func (s *Service) List(ctx context.Context, f Filter) ([]models.AuditLog, error)
 	where := filterWhere(f)
 	// IDs grow with time, so ordering by them alone is newest first and
 	// makes BeforeID a stable cursor.
-	entries, err := database.All[models.AuditLog](ctx, s.db,
+	entries, err := database.All[domain.AuditLog](ctx, s.db,
 		`SELECT `+columns+` FROM audit_logs`+where.SQL()+
 			` ORDER BY id DESC LIMIT `+strconv.Itoa(f.Limit), where.Args()...)
 	if err != nil {

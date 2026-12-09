@@ -21,7 +21,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"nilswitt.dev/tmd-units/internal/database"
-	"nilswitt.dev/tmd-units/internal/models"
+	"nilswitt.dev/tmd-units/internal/domain"
 )
 
 // Input limits.
@@ -105,10 +105,10 @@ type Input struct {
 	Name         string
 	Position     *Position
 	Status       *Status
-	Symbol       *models.UnitSymbol
-	TacticalName *models.TacticalName
+	Symbol       *domain.UnitSymbol
+	TacticalName *domain.TacticalName
 	// Attributes are the unit's free attributes; nil or empty clears them.
-	Attributes []models.UnitAttribute
+	Attributes []domain.UnitAttribute
 	// StatusRequests are the unit's status requests, at most one per code.
 	StatusRequests []StatusRequest
 	// GroupIDs are the groups the unit is assigned to; duplicates are
@@ -134,8 +134,8 @@ func (s *Service) Subscribe() (<-chan Event, func()) {
 }
 
 // List returns all units, ordered by name.
-func (s *Service) List(ctx context.Context) ([]models.Unit, error) {
-	units, err := database.All[models.Unit](ctx, s.db, `SELECT `+unitColumns+` FROM units ORDER BY name`)
+func (s *Service) List(ctx context.Context) ([]domain.Unit, error) {
+	units, err := database.All[domain.Unit](ctx, s.db, `SELECT `+unitColumns+` FROM units ORDER BY name`)
 	if err != nil {
 		return nil, fmt.Errorf("list units: %w", err)
 	}
@@ -148,13 +148,13 @@ func (s *Service) List(ctx context.Context) ([]models.Unit, error) {
 }
 
 // Get returns the unit with id, or ErrUnitNotFound.
-func (s *Service) Get(ctx context.Context, id uuid.UUID) (*models.Unit, error) {
+func (s *Service) Get(ctx context.Context, id uuid.UUID) (*domain.Unit, error) {
 	unit, err := getUnit(ctx, s.db, id, "")
 	if err != nil {
 		return nil, err
 	}
 
-	units := []models.Unit{unit}
+	units := []domain.Unit{unit}
 	if err := loadRelations(ctx, s.db, units); err != nil {
 		return nil, fmt.Errorf("get unit %s: %w", id, err)
 	}
@@ -163,8 +163,8 @@ func (s *Service) Get(ctx context.Context, id uuid.UUID) (*models.Unit, error) {
 }
 
 // Create stores a new unit made by by.
-func (s *Service) Create(ctx context.Context, in Input, by *models.User) (*models.Unit, error) {
-	var unit *models.Unit
+func (s *Service) Create(ctx context.Context, in Input, by *domain.User) (*domain.Unit, error) {
+	var unit *domain.Unit
 
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		var err error
@@ -184,13 +184,13 @@ func (s *Service) Create(ctx context.Context, in Input, by *models.User) (*model
 }
 
 // createTx creates a unit from in within tx.
-func createTx(ctx context.Context, tx pgx.Tx, in Input, by *models.User) (*models.Unit, error) {
+func createTx(ctx context.Context, tx pgx.Tx, in Input, by *domain.User) (*domain.Unit, error) {
 	id, err := uuid.NewV7()
 	if err != nil {
 		return nil, fmt.Errorf("generate unit id: %w", err)
 	}
 
-	unit := &models.Unit{ID: id, CreatedByID: &by.ID, UpdatedByID: &by.ID}
+	unit := &domain.Unit{ID: id, CreatedByID: &by.ID, UpdatedByID: &by.ID}
 	if err := apply(unit, in); err != nil {
 		return nil, err
 	}
@@ -226,7 +226,7 @@ func createTx(ctx context.Context, tx pgx.Tx, in Input, by *models.User) (*model
 // ignored. A nil in.GroupIDs
 // keeps the unit's groups. It also returns which fields changed (see
 // Changed).
-func (s *Service) Update(ctx context.Context, id uuid.UUID, in Input, by *models.User) (*models.Unit, []Field, error) {
+func (s *Service) Update(ctx context.Context, id uuid.UUID, in Input, by *domain.User) (*domain.Unit, []Field, error) {
 	return s.Patch(ctx, id, func(cur *Input) {
 		pos, status, requests, groupIDs := cur.Position, cur.Status, cur.StatusRequests, cur.GroupIDs
 		*cur = in
@@ -241,7 +241,7 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, in Input, by *models
 // SetPosition sets the unit's position, or clears it when p is nil, and
 // records a new one in the position history. Setting the current position
 // again changes nothing (see Patch).
-func (s *Service) SetPosition(ctx context.Context, id uuid.UUID, p *Position, by *models.User) (*models.Unit, error) {
+func (s *Service) SetPosition(ctx context.Context, id uuid.UUID, p *Position, by *domain.User) (*domain.Unit, error) {
 	unit, _, err := s.Patch(ctx, id, func(in *Input) { in.Position = p }, by)
 	return unit, err
 }
@@ -253,7 +253,7 @@ func (s *Service) SetPosition(ctx context.Context, id uuid.UUID, p *Position, by
 // A request code (see IsRequestCode) keeps the status and replaces the
 // unit's request of that code instead, pending again even if the old one was
 // acknowledged. Only a repeat with the same timestamp changes nothing.
-func (s *Service) SetStatus(ctx context.Context, id uuid.UUID, st *Status, by *models.User) (*models.Unit, error) {
+func (s *Service) SetStatus(ctx context.Context, id uuid.UUID, st *Status, by *domain.User) (*domain.Unit, error) {
 	unit, _, err := s.Patch(ctx, id, func(in *Input) {
 		if st != nil && IsRequestCode(st.Code) {
 			ts := st.Timestamp.UTC()
@@ -287,7 +287,7 @@ func (s *Service) SetStatus(ctx context.Context, id uuid.UUID, st *Status, by *m
 // acknowledged by by. Acknowledging it again changes nothing. A unit without
 // that request is ErrRequestNotFound; one mirrored from another instance is
 // ErrUnitSynced, as it can only be acknowledged there.
-func (s *Service) AcknowledgeRequest(ctx context.Context, id uuid.UUID, code int, by *models.User) (*models.Unit, error) {
+func (s *Service) AcknowledgeRequest(ctx context.Context, id uuid.UUID, code int, by *domain.User) (*domain.Unit, error) {
 	found := false
 
 	unit, _, err := s.Patch(ctx, id, func(in *Input) {
@@ -325,7 +325,7 @@ func (s *Service) AcknowledgeRequest(ctx context.Context, id uuid.UUID, code int
 // different fields don't overwrite each other. A patch that changes nothing
 // writes nothing: the unit keeps its updated_at and updated_by, and no event
 // is published.
-func (s *Service) Patch(ctx context.Context, id uuid.UUID, patch func(*Input), by *models.User) (*models.Unit, []Field, error) {
+func (s *Service) Patch(ctx context.Context, id uuid.UUID, patch func(*Input), by *domain.User) (*domain.Unit, []Field, error) {
 	var changed []Field
 
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
@@ -353,7 +353,7 @@ func (s *Service) Patch(ctx context.Context, id uuid.UUID, patch func(*Input), b
 
 // patchTx applies patch to the unit within tx (see Patch) and returns which
 // fields changed.
-func patchTx(ctx context.Context, tx pgx.Tx, id uuid.UUID, patch func(*Input), by *models.User) ([]Field, error) {
+func patchTx(ctx context.Context, tx pgx.Tx, id uuid.UUID, patch func(*Input), by *domain.User) ([]Field, error) {
 	unit, err := lockLocalUnit(ctx, tx, id)
 	if err != nil {
 		return nil, err
@@ -396,7 +396,7 @@ func patchTx(ctx context.Context, tx pgx.Tx, id uuid.UUID, patch func(*Input), b
 // lockLocalUnit loads the unit with its groups and requests, locking its row
 // so concurrent updates can't both miss a position change. Mirrored units
 // are refused: only their remote changes them.
-func lockLocalUnit(ctx context.Context, tx pgx.Tx, id uuid.UUID) (models.Unit, error) {
+func lockLocalUnit(ctx context.Context, tx pgx.Tx, id uuid.UUID) (domain.Unit, error) {
 	unit, err := getUnit(ctx, tx, id, " FOR UPDATE")
 	if err != nil {
 		return unit, err
@@ -420,7 +420,7 @@ func lockLocalUnit(ctx context.Context, tx pgx.Tx, id uuid.UUID) (models.Unit, e
 // writeChangedAssociations writes what lives outside the units row: the
 // groups and requests when they changed, and a history entry when the
 // position moved.
-func writeChangedAssociations(ctx context.Context, tx pgx.Tx, before, unit *models.Unit, changed []Field, by *models.User) error {
+func writeChangedAssociations(ctx context.Context, tx pgx.Tx, before, unit *domain.Unit, changed []Field, by *domain.User) error {
 	if slices.Contains(changed, FieldGroups) {
 		if err := replaceGroups(ctx, tx, unit.ID, unit.Groups); err != nil {
 			return err
@@ -442,8 +442,8 @@ func writeChangedAssociations(ctx context.Context, tx pgx.Tx, before, unit *mode
 
 // Delete removes the unit and returns it as it was. Units synced from another
 // instance can't be deleted (ErrUnitSynced).
-func (s *Service) Delete(ctx context.Context, id uuid.UUID) (*models.Unit, error) {
-	unit, err := database.One[models.Unit](ctx, s.db,
+func (s *Service) Delete(ctx context.Context, id uuid.UUID) (*domain.Unit, error) {
+	unit, err := database.One[domain.Unit](ctx, s.db,
 		`DELETE FROM units WHERE id = $1 AND sync_remote_id IS NULL RETURNING `+unitColumns, id)
 	if err != nil && !errors.Is(err, database.ErrNotFound) {
 		return nil, fmt.Errorf("delete unit %s: %w", id, err)
@@ -480,7 +480,7 @@ const (
 )
 
 // Changed returns the editable fields that differ between a and b.
-func Changed(a, b *models.Unit) []Field {
+func Changed(a, b *domain.Unit) []Field {
 	var changed []Field
 	if a.Name != b.Name {
 		changed = append(changed, FieldName)
@@ -520,7 +520,7 @@ func Changed(a, b *models.Unit) []Field {
 // History returns up to limit entries of the unit's position history, newest
 // measurement first. A non-zero since leaves out positions measured before it,
 // a non-zero to those measured after it.
-func (s *Service) History(ctx context.Context, id uuid.UUID, limit int, since, to time.Time) ([]models.UnitPosition, error) {
+func (s *Service) History(ctx context.Context, id uuid.UUID, limit int, since, to time.Time) ([]domain.UnitPosition, error) {
 	if limit <= 0 || limit > MaxHistoryLimit {
 		limit = MaxHistoryLimit
 	}
@@ -531,7 +531,7 @@ func (s *Service) History(ctx context.Context, id uuid.UUID, limit int, since, t
 
 	where := timeRange(id, since, to)
 
-	history, err := database.All[models.UnitPosition](ctx, s.db,
+	history, err := database.All[domain.UnitPosition](ctx, s.db,
 		`SELECT `+positionColumns+` FROM unit_positions`+where.SQL()+
 			` ORDER BY "timestamp" DESC, id DESC LIMIT `+strconv.Itoa(limit), where.Args()...)
 	if err != nil {
@@ -596,7 +596,7 @@ func (s *Service) deleteHistoryBefore(ctx context.Context, cutoff time.Time) (in
 
 // recordPosition appends the unit's current position, if it has one, to its
 // history. by is nil for positions synced from another instance.
-func recordPosition(ctx context.Context, tx pgx.Tx, unit *models.Unit, by *models.User) error {
+func recordPosition(ctx context.Context, tx pgx.Tx, unit *domain.Unit, by *domain.User) error {
 	if !unit.HasPosition() {
 		return nil
 	}
@@ -620,7 +620,7 @@ func recordPosition(ctx context.Context, tx pgx.Tx, unit *models.Unit, by *model
 
 // samePosition reports whether a and b have the same position, including its
 // timestamp, or both have none.
-func samePosition(a, b *models.Unit) bool {
+func samePosition(a, b *domain.Unit) bool {
 	if a.HasPosition() != b.HasPosition() {
 		return false
 	}
@@ -637,7 +637,7 @@ func samePosition(a, b *models.Unit) bool {
 
 // sameStatus reports whether a and b have the same status, including its
 // timestamp, or both have none.
-func sameStatus(a, b *models.Unit) bool {
+func sameStatus(a, b *domain.Unit) bool {
 	if !equalPtr(a.Status, b.Status) {
 		return false
 	}
@@ -648,8 +648,8 @@ func sameStatus(a, b *models.Unit) bool {
 
 // sameRequests reports whether a and b, both sorted by code, hold the same
 // requests.
-func sameRequests(a, b []models.UnitStatusRequest) bool {
-	return slices.EqualFunc(a, b, func(x, y models.UnitStatusRequest) bool {
+func sameRequests(a, b []domain.UnitStatusRequest) bool {
+	return slices.EqualFunc(a, b, func(x, y domain.UnitStatusRequest) bool {
 		return x.Code == y.Code && x.Timestamp.Equal(y.Timestamp) &&
 			equalTime(x.AcknowledgedAt, y.AcknowledgedAt) && equalPtr(x.AcknowledgedBy, y.AcknowledgedBy)
 	})
@@ -664,7 +664,7 @@ func equalPtr[T comparable](a, b *T) bool {
 }
 
 // groupIDs returns the IDs of groups, sorted; it is never nil.
-func groupIDs(groups []models.Group) []uint {
+func groupIDs(groups []domain.Group) []uint {
 	ids := make([]uint, len(groups))
 	for i, g := range groups {
 		ids[i] = g.ID
@@ -690,13 +690,13 @@ func normalizeGroupIDs(ids []uint) []uint {
 
 // findGroups returns the groups with the given IDs by name, or
 // ErrGroupNotFound if one doesn't exist.
-func findGroups(ctx context.Context, tx pgx.Tx, ids []uint) ([]models.Group, error) {
+func findGroups(ctx context.Context, tx pgx.Tx, ids []uint) ([]domain.Group, error) {
 	ids = normalizeGroupIDs(ids)
 	if len(ids) == 0 {
 		return nil, nil
 	}
 
-	groups, err := database.All[models.Group](ctx, tx, `SELECT `+groupColumns+` FROM groups WHERE id = ANY($1) ORDER BY name`, ids)
+	groups, err := database.All[domain.Group](ctx, tx, `SELECT `+groupColumns+` FROM groups WHERE id = ANY($1) ORDER BY name`, ids)
 	if err != nil {
 		return nil, fmt.Errorf("find groups: %w", err)
 	}
@@ -709,8 +709,8 @@ func findGroups(ctx context.Context, tx pgx.Tx, ids []uint) ([]models.Group, err
 }
 
 // loadGroups returns the groups the unit is assigned to, by name.
-func loadGroups(ctx context.Context, tx pgx.Tx, id uuid.UUID) ([]models.Group, error) {
-	groups, err := database.All[models.Group](ctx, tx, `
+func loadGroups(ctx context.Context, tx pgx.Tx, id uuid.UUID) ([]domain.Group, error) {
+	groups, err := database.All[domain.Group](ctx, tx, `
 		SELECT g.id, g.name, g.created_at, g.updated_at
 		FROM groups g JOIN unit_groups ug ON ug.group_id = g.id
 		WHERE ug.unit_id = $1 ORDER BY g.name`, id)
@@ -722,7 +722,7 @@ func loadGroups(ctx context.Context, tx pgx.Tx, id uuid.UUID) ([]models.Group, e
 }
 
 // replaceGroups assigns the unit to exactly the given groups.
-func replaceGroups(ctx context.Context, tx pgx.Tx, id uuid.UUID, groups []models.Group) error {
+func replaceGroups(ctx context.Context, tx pgx.Tx, id uuid.UUID, groups []domain.Group) error {
 	if _, err := tx.Exec(ctx, `DELETE FROM unit_groups WHERE unit_id = $1`, id); err != nil {
 		return fmt.Errorf("clear groups of unit %s: %w", id, err)
 	}
@@ -740,8 +740,8 @@ func replaceGroups(ctx context.Context, tx pgx.Tx, id uuid.UUID, groups []models
 }
 
 // loadRequests returns the unit's status requests, by code.
-func loadRequests(ctx context.Context, tx pgx.Tx, id uuid.UUID) ([]models.UnitStatusRequest, error) {
-	requests, err := database.All[models.UnitStatusRequest](ctx, tx,
+func loadRequests(ctx context.Context, tx pgx.Tx, id uuid.UUID) ([]domain.UnitStatusRequest, error) {
+	requests, err := database.All[domain.UnitStatusRequest](ctx, tx,
 		`SELECT `+requestColumns+` FROM unit_status_requests WHERE unit_id = $1 ORDER BY code`, id)
 	if err != nil {
 		return nil, fmt.Errorf("get status requests of unit %s: %w", id, err)
@@ -751,7 +751,7 @@ func loadRequests(ctx context.Context, tx pgx.Tx, id uuid.UUID) ([]models.UnitSt
 }
 
 // replaceRequests stores exactly the given requests for the unit.
-func replaceRequests(ctx context.Context, tx pgx.Tx, id uuid.UUID, requests []models.UnitStatusRequest) error {
+func replaceRequests(ctx context.Context, tx pgx.Tx, id uuid.UUID, requests []domain.UnitStatusRequest) error {
 	if _, err := tx.Exec(ctx, `DELETE FROM unit_status_requests WHERE unit_id = $1`, id); err != nil {
 		return fmt.Errorf("clear status requests of unit %s: %w", id, err)
 	}
@@ -786,7 +786,7 @@ func timeRange(id uuid.UUID, since, to time.Time) *database.Where {
 }
 
 // inputOf returns the unit's editable fields.
-func inputOf(unit *models.Unit) Input {
+func inputOf(unit *domain.Unit) Input {
 	in := Input{
 		Name: unit.Name, Symbol: unit.Symbol, TacticalName: unit.TacticalName,
 		Attributes: unit.Attributes, GroupIDs: groupIDs(unit.Groups),
@@ -817,7 +817,7 @@ func inputOf(unit *models.Unit) Input {
 }
 
 // apply validates in and copies it onto unit.
-func apply(unit *models.Unit, in Input) error {
+func apply(unit *domain.Unit, in Input) error {
 	name := strings.TrimSpace(in.Name)
 	if name == "" || utf8.RuneCountInString(name) > MaxNameLength {
 		return ErrInvalidName
@@ -861,7 +861,7 @@ func apply(unit *models.Unit, in Input) error {
 }
 
 // applyStatus validates st and sets it on unit; nil clears the status.
-func applyStatus(unit *models.Unit, st *Status) error {
+func applyStatus(unit *domain.Unit, st *Status) error {
 	if st == nil {
 		unit.Status, unit.StatusTimestamp = nil, nil
 		return nil
@@ -878,7 +878,7 @@ func applyStatus(unit *models.Unit, st *Status) error {
 }
 
 // applyPosition validates pos and sets it on unit; nil clears the position.
-func applyPosition(unit *models.Unit, pos *Position) error {
+func applyPosition(unit *domain.Unit, pos *Position) error {
 	if pos == nil {
 		unit.Latitude, unit.Longitude, unit.Height, unit.Accuracy, unit.Speed, unit.Course, unit.PositionTimestamp = nil, nil, nil, nil, nil, nil, nil
 		return nil
@@ -902,14 +902,14 @@ func applyPosition(unit *models.Unit, pos *Position) error {
 // normalizeRequests validates in and returns it as the unit's rows, sorted by
 // code. It always returns a new slice, so the unit's old rows stay intact for
 // Changed.
-func normalizeRequests(unitID uuid.UUID, in []StatusRequest) ([]models.UnitStatusRequest, error) {
-	out := make([]models.UnitStatusRequest, 0, len(in))
+func normalizeRequests(unitID uuid.UUID, in []StatusRequest) ([]domain.UnitStatusRequest, error) {
+	out := make([]domain.UnitStatusRequest, 0, len(in))
 	for _, r := range in {
 		if !IsRequestCode(r.Code) {
 			return nil, ErrInvalidRequest
 		}
 
-		row := models.UnitStatusRequest{UnitID: unitID, Code: r.Code, Timestamp: r.Timestamp.UTC(), AcknowledgedBy: r.AcknowledgedBy}
+		row := domain.UnitStatusRequest{UnitID: unitID, Code: r.Code, Timestamp: r.Timestamp.UTC(), AcknowledgedBy: r.AcknowledgedBy}
 		if r.AcknowledgedAt != nil {
 			at := r.AcknowledgedAt.UTC()
 			row.AcknowledgedAt = &at
@@ -918,7 +918,7 @@ func normalizeRequests(unitID uuid.UUID, in []StatusRequest) ([]models.UnitStatu
 		out = append(out, row)
 	}
 
-	slices.SortFunc(out, func(a, b models.UnitStatusRequest) int { return a.Code - b.Code })
+	slices.SortFunc(out, func(a, b domain.UnitStatusRequest) int { return a.Code - b.Code })
 
 	for i := 1; i < len(out); i++ {
 		if out[i].Code == out[i-1].Code {
@@ -931,7 +931,7 @@ func normalizeRequests(unitID uuid.UUID, in []StatusRequest) ([]models.UnitStatu
 
 // normalizeSymbol validates s and returns a trimmed copy, or nil when it has
 // no components.
-func normalizeSymbol(s *models.UnitSymbol) (*models.UnitSymbol, error) {
+func normalizeSymbol(s *domain.UnitSymbol) (*domain.UnitSymbol, error) {
 	if s == nil {
 		return nil, nil
 	}
@@ -961,7 +961,7 @@ func normalizeSymbol(s *models.UnitSymbol) (*models.UnitSymbol, error) {
 
 // normalizeTacticalName validates n and returns a trimmed copy, or nil when it
 // has no parts.
-func normalizeTacticalName(n *models.TacticalName) (*models.TacticalName, error) {
+func normalizeTacticalName(n *domain.TacticalName) (*domain.TacticalName, error) {
 	if n == nil {
 		return nil, nil
 	}

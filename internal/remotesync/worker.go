@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"nilswitt.dev/tmd-units/internal/models"
+	"nilswitt.dev/tmd-units/internal/domain"
 	"nilswitt.dev/tmd-units/internal/units"
 
 	"github.com/coder/websocket"
@@ -33,7 +33,7 @@ type unitStore interface {
 // interval and on demand, and in between every change the remote pushes on
 // its event stream.
 type worker struct {
-	remote models.SyncRemote
+	remote domain.SyncRemote
 	client *Client
 	units  unitStore
 	logs   *logStore

@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"nilswitt.dev/tmd-units/internal/database/dbtest"
-	"nilswitt.dev/tmd-units/internal/models"
+	"nilswitt.dev/tmd-units/internal/domain"
 
 	"github.com/google/uuid"
 )
@@ -18,7 +18,7 @@ func TestUpsertSynced(t *testing.T) {
 	s, user := newDBService(t)
 	ctx := t.Context()
 
-	remote := models.SyncRemote{ID: uuid.New(), Name: "remote", BaseURL: "https://remote.example", PollIntervalSec: 60, Enabled: true}
+	remote := domain.SyncRemote{ID: uuid.New(), Name: "remote", BaseURL: "https://remote.example", PollIntervalSec: 60, Enabled: true}
 	dbtest.CreateSyncRemote(t, s.db, &remote)
 
 	events, unsubscribe := s.Subscribe()
@@ -127,7 +127,7 @@ func TestDeletingRemoteKeepsUnitsAsLocal(t *testing.T) {
 	s, _ := newDBService(t)
 	ctx := t.Context()
 
-	remote := models.SyncRemote{ID: uuid.New(), Name: "gone", BaseURL: "https://remote.example", PollIntervalSec: 60}
+	remote := domain.SyncRemote{ID: uuid.New(), Name: "gone", BaseURL: "https://remote.example", PollIntervalSec: 60}
 	dbtest.CreateSyncRemote(t, s.db, &remote)
 
 	id := uuid.New()

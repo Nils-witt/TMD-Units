@@ -13,7 +13,7 @@ import (
 
 	"nilswitt.dev/tmd-units/internal/audit"
 	"nilswitt.dev/tmd-units/internal/auth"
-	"nilswitt.dev/tmd-units/internal/models"
+	"nilswitt.dev/tmd-units/internal/domain"
 	"nilswitt.dev/tmd-units/internal/remotesync"
 	"nilswitt.dev/tmd-units/internal/units"
 
@@ -45,11 +45,11 @@ type unitRequest struct {
 	// Status is only there to be rejected, like Position.
 	Status json.RawMessage `json:"status"`
 	// Symbol's and TacticalName's JSON shapes are defined by their struct tags.
-	Symbol       *models.UnitSymbol   `json:"symbol"`
-	TacticalName *models.TacticalName `json:"tacticalName"`
+	Symbol       *domain.UnitSymbol   `json:"symbol"`
+	TacticalName *domain.TacticalName `json:"tacticalName"`
 	// Attributes replaces the unit's free attributes; null, missing or empty
 	// clears them.
-	Attributes []models.UnitAttribute `json:"attributes"`
+	Attributes []domain.UnitAttribute `json:"attributes"`
 	// GroupIDs replaces the unit's groups; null or missing keeps them (on
 	// create: none). Only administrators may send it.
 	GroupIDs []uint `json:"groupIds"`
@@ -83,10 +83,10 @@ type unitResponse struct {
 	Position *positionJSON `json:"position"`
 	// Status is the FMS status; null when unknown.
 	Status       *statusJSON          `json:"status"`
-	Symbol       *models.UnitSymbol   `json:"symbol"`
-	TacticalName *models.TacticalName `json:"tacticalName"`
+	Symbol       *domain.UnitSymbol   `json:"symbol"`
+	TacticalName *domain.TacticalName `json:"tacticalName"`
 	// Attributes are the unit's free attributes in their order; never null.
-	Attributes []models.UnitAttribute `json:"attributes"`
+	Attributes []domain.UnitAttribute `json:"attributes"`
 	CreatedAt  time.Time              `json:"createdAt"`
 	UpdatedAt  time.Time              `json:"updatedAt"`
 	CreatedBy  *userRefResponse       `json:"createdBy"`
@@ -137,7 +137,7 @@ type syncRemoteRefResponse struct {
 	Name string    `json:"name"`
 }
 
-func toUnitResponse(u *models.Unit) unitResponse {
+func toUnitResponse(u *domain.Unit) unitResponse {
 	resp := unitResponse{
 		ID:           u.ID,
 		Name:         u.Name,
@@ -156,7 +156,7 @@ func toUnitResponse(u *models.Unit) unitResponse {
 	}
 
 	if resp.Attributes == nil {
-		resp.Attributes = []models.UnitAttribute{}
+		resp.Attributes = []domain.UnitAttribute{}
 	}
 
 	if u.SyncRemote != nil {
@@ -189,7 +189,7 @@ type positionHistoryEntry struct {
 	RecordedBy *userRefResponse `json:"recordedBy"`
 }
 
-func toPositionHistoryEntry(p *models.UnitPosition) positionHistoryEntry {
+func toPositionHistoryEntry(p *domain.UnitPosition) positionHistoryEntry {
 	ts := p.Timestamp
 
 	return positionHistoryEntry{
@@ -200,7 +200,7 @@ func toPositionHistoryEntry(p *models.UnitPosition) positionHistoryEntry {
 	}
 }
 
-func toUserRef(u *models.User) *userRefResponse {
+func toUserRef(u *domain.User) *userRefResponse {
 	if u == nil {
 		return nil
 	}
@@ -688,7 +688,7 @@ func (s *Server) handleDeleteUnit(w http.ResponseWriter, r *http.Request) {
 // recordUnitUpdate adds an update of unit that changed the given fields to
 // the audit log, unless nothing changed. Position changes never get here: the
 // position history records them.
-func (s *Server) recordUnitUpdate(r *http.Request, unit *models.Unit, changed []units.Field) {
+func (s *Server) recordUnitUpdate(r *http.Request, unit *domain.Unit, changed []units.Field) {
 	if len(changed) == 0 {
 		return
 	}

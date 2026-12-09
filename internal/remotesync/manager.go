@@ -27,7 +27,7 @@ import (
 
 	"nilswitt.dev/tmd-kit/serverkey"
 	"nilswitt.dev/tmd-units/internal/database"
-	"nilswitt.dev/tmd-units/internal/models"
+	"nilswitt.dev/tmd-units/internal/domain"
 )
 
 // reconcileInterval is how often the manager re-reads the configured
@@ -133,7 +133,7 @@ func (m *Manager) reconcile(ctx context.Context) {
 		return
 	}
 
-	desired := make(map[uuid.UUID]models.SyncRemote, len(remotes))
+	desired := make(map[uuid.UUID]domain.SyncRemote, len(remotes))
 	for _, r := range remotes {
 		if r.Enabled {
 			desired[r.ID] = r
@@ -177,7 +177,7 @@ func (m *Manager) reconcile(ctx context.Context) {
 // startLocked starts a worker for r; m.mu must be held. The worker runs until
 // canceled by reconcile or stopAll, independent of the context that started
 // it (which may be an HTTP request's).
-func (m *Manager) startLocked(r models.SyncRemote) {
+func (m *Manager) startLocked(r domain.SyncRemote) {
 	ctx, cancel := context.WithCancel(context.Background())
 	w := &worker{
 		remote:  r,
@@ -265,8 +265,8 @@ func (m *Manager) setStatus(ctx context.Context, id uuid.UUID, syncErr error) {
 const remoteColumns = `id, name, base_url, poll_interval_sec, enabled, last_sync_at, last_sync_status, last_sync_error, created_at, updated_at`
 
 // List returns every sync remote, by name.
-func (m *Manager) List(ctx context.Context) ([]models.SyncRemote, error) {
-	remotes, err := database.All[models.SyncRemote](ctx, m.db, `SELECT `+remoteColumns+` FROM sync_remotes ORDER BY name`)
+func (m *Manager) List(ctx context.Context) ([]domain.SyncRemote, error) {
+	remotes, err := database.All[domain.SyncRemote](ctx, m.db, `SELECT `+remoteColumns+` FROM sync_remotes ORDER BY name`)
 	if err != nil {
 		return nil, fmt.Errorf("list sync remotes: %w", err)
 	}
@@ -275,8 +275,8 @@ func (m *Manager) List(ctx context.Context) ([]models.SyncRemote, error) {
 }
 
 // Get returns the remote with id, or ErrRemoteNotFound.
-func (m *Manager) Get(ctx context.Context, id uuid.UUID) (*models.SyncRemote, error) {
-	r, err := database.One[models.SyncRemote](ctx, m.db, `SELECT `+remoteColumns+` FROM sync_remotes WHERE id = $1`, id)
+func (m *Manager) Get(ctx context.Context, id uuid.UUID) (*domain.SyncRemote, error) {
+	r, err := database.One[domain.SyncRemote](ctx, m.db, `SELECT `+remoteColumns+` FROM sync_remotes WHERE id = $1`, id)
 	if errors.Is(err, database.ErrNotFound) {
 		return nil, ErrRemoteNotFound
 	}
@@ -289,8 +289,8 @@ func (m *Manager) Get(ctx context.Context, id uuid.UUID) (*models.SyncRemote, er
 }
 
 // Create adds a remote; an enabled one starts syncing right away.
-func (m *Manager) Create(ctx context.Context, in RemoteInput) (*models.SyncRemote, error) {
-	r := &models.SyncRemote{ID: uuid.New()}
+func (m *Manager) Create(ctx context.Context, in RemoteInput) (*domain.SyncRemote, error) {
+	r := &domain.SyncRemote{ID: uuid.New()}
 	if err := applyRemote(r, in); err != nil {
 		return nil, err
 	}
@@ -313,7 +313,7 @@ func (m *Manager) Create(ctx context.Context, in RemoteInput) (*models.SyncRemot
 
 // Update replaces the remote's settings; its worker restarts if the URL or
 // interval changed, and stops or starts with Enabled.
-func (m *Manager) Update(ctx context.Context, id uuid.UUID, in RemoteInput) (*models.SyncRemote, error) {
+func (m *Manager) Update(ctx context.Context, id uuid.UUID, in RemoteInput) (*domain.SyncRemote, error) {
 	r, err := m.Get(ctx, id)
 	if err != nil {
 		return nil, err
@@ -340,7 +340,7 @@ func (m *Manager) Update(ctx context.Context, id uuid.UUID, in RemoteInput) (*mo
 
 // Delete removes the remote and stops its worker. The units mirrored from it
 // stay, as ordinary local units.
-func (m *Manager) Delete(ctx context.Context, id uuid.UUID) (*models.SyncRemote, error) {
+func (m *Manager) Delete(ctx context.Context, id uuid.UUID) (*domain.SyncRemote, error) {
 	r, err := m.Get(ctx, id)
 	if err != nil {
 		return nil, err
@@ -362,7 +362,7 @@ func (m *Manager) Delete(ctx context.Context, id uuid.UUID) (*models.SyncRemote,
 }
 
 // applyRemote validates in and copies it onto r.
-func applyRemote(r *models.SyncRemote, in RemoteInput) error {
+func applyRemote(r *domain.SyncRemote, in RemoteInput) error {
 	name := strings.TrimSpace(in.Name)
 	if name == "" || utf8.RuneCountInString(name) > MaxNameLength {
 		return ErrInvalidName

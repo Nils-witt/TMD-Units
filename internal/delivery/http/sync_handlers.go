@@ -8,7 +8,7 @@ import (
 
 	"nilswitt.dev/tmd-units/internal/audit"
 	"nilswitt.dev/tmd-units/internal/auth"
-	"nilswitt.dev/tmd-units/internal/models"
+	"nilswitt.dev/tmd-units/internal/domain"
 	"nilswitt.dev/tmd-units/internal/remotesync"
 
 	"github.com/google/uuid"
@@ -60,7 +60,7 @@ type syncRemoteResponse struct {
 	UpdatedAt      time.Time  `json:"updatedAt"`
 }
 
-func toSyncRemoteResponse(r *models.SyncRemote) syncRemoteResponse {
+func toSyncRemoteResponse(r *domain.SyncRemote) syncRemoteResponse {
 	return syncRemoteResponse{
 		ID: r.ID, Name: r.Name, BaseURL: r.BaseURL, PollIntervalSec: r.PollIntervalSec, Enabled: r.Enabled,
 		LastSyncAt: r.LastSyncAt, LastSyncStatus: r.LastSyncStatus, LastSyncError: r.LastSyncError,

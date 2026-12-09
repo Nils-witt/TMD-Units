@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"nilswitt.dev/tmd-units/internal/models"
+	"nilswitt.dev/tmd-units/internal/domain"
 
 	"github.com/google/uuid"
 )
@@ -41,7 +41,7 @@ func TestAlarmResponse(t *testing.T) {
 
 	ref := "E-1"
 	ts := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
-	a := &models.UnitAlarm{ID: uuid.New(), UnitID: uuid.New(), Latitude: 50, Longitude: 7, Title: "Brand", ReferenceID: &ref, Timestamp: ts, CreatedBy: &models.User{ID: 1, Username: "disp"}}
+	a := &domain.UnitAlarm{ID: uuid.New(), UnitID: uuid.New(), Latitude: 50, Longitude: 7, Title: "Brand", ReferenceID: &ref, Timestamp: ts, CreatedBy: &domain.User{ID: 1, Username: "disp"}}
 
 	resp := toAlarmResponse(a)
 	if resp.Lat != 50 || resp.Lon != 7 || resp.Title != "Brand" || *resp.ReferenceID != ref || resp.Address != nil || resp.CreatedBy.Username != "disp" || resp.UpdatedBy != nil || !resp.Timestamp.Equal(ts) {

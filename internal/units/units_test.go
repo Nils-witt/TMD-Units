@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"nilswitt.dev/tmd-units/internal/models"
+	"nilswitt.dev/tmd-units/internal/domain"
 
 	"github.com/google/uuid"
 )
@@ -18,18 +18,18 @@ func TestNormalizeSymbol(t *testing.T) {
 
 	tests := []struct {
 		name    string
-		in      *models.UnitSymbol
-		want    *models.UnitSymbol
+		in      *domain.UnitSymbol
+		want    *domain.UnitSymbol
 		wantErr error
 	}{
 		{name: "nil", in: nil, want: nil},
-		{name: caseEmpty, in: &models.UnitSymbol{Grundzeichen: " "}, want: nil},
+		{name: caseEmpty, in: &domain.UnitSymbol{Grundzeichen: " "}, want: nil},
 		{
 			name: "trimmed",
-			in:   &models.UnitSymbol{Grundzeichen: " fahrzeug ", Organisation: "feuerwehr"},
-			want: &models.UnitSymbol{Grundzeichen: symbolVehicle, Organisation: "feuerwehr"},
+			in:   &domain.UnitSymbol{Grundzeichen: " fahrzeug ", Organisation: "feuerwehr"},
+			want: &domain.UnitSymbol{Grundzeichen: symbolVehicle, Organisation: "feuerwehr"},
 		},
-		{name: "invalid", in: &models.UnitSymbol{Einheit: "<svg>"}, wantErr: ErrInvalidSymbol},
+		{name: "invalid", in: &domain.UnitSymbol{Einheit: "<svg>"}, wantErr: ErrInvalidSymbol},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -52,19 +52,19 @@ func TestNormalizeTacticalName(t *testing.T) {
 
 	tests := []struct {
 		name    string
-		in      *models.TacticalName
-		want    *models.TacticalName
+		in      *domain.TacticalName
+		want    *domain.TacticalName
 		wantErr error
 	}{
 		{name: "nil", in: nil, want: nil},
-		{name: caseEmpty, in: &models.TacticalName{Organisation: " "}, want: nil},
+		{name: caseEmpty, in: &domain.TacticalName{Organisation: " "}, want: nil},
 		{
 			name: "trimmed",
-			in:   &models.TacticalName{Organisation: " Rotkreuz ", RegionalAssociation: "Musterstadt", Number: "1"},
-			want: &models.TacticalName{Organisation: "Rotkreuz", RegionalAssociation: "Musterstadt", Number: "1"},
+			in:   &domain.TacticalName{Organisation: " Rotkreuz ", RegionalAssociation: "Musterstadt", Number: "1"},
+			want: &domain.TacticalName{Organisation: "Rotkreuz", RegionalAssociation: "Musterstadt", Number: "1"},
 		},
-		{name: "too long", in: &models.TacticalName{Function: strings.Repeat("x", MaxTacticalNamePartLength+1)}, wantErr: ErrInvalidTacticalName},
-		{name: "control character", in: &models.TacticalName{Number: "1\n2"}, wantErr: ErrInvalidTacticalName},
+		{name: "too long", in: &domain.TacticalName{Function: strings.Repeat("x", MaxTacticalNamePartLength+1)}, wantErr: ErrInvalidTacticalName},
+		{name: "control character", in: &domain.TacticalName{Number: "1\n2"}, wantErr: ErrInvalidTacticalName},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -87,27 +87,27 @@ func TestSamePosition(t *testing.T) {
 
 	f := func(v float64) *float64 { return &v }
 	ts := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
-	at := func(lat, lon float64, height *float64, ts time.Time) *models.Unit {
-		return &models.Unit{Latitude: &lat, Longitude: &lon, Height: height, PositionTimestamp: &ts}
+	at := func(lat, lon float64, height *float64, ts time.Time) *domain.Unit {
+		return &domain.Unit{Latitude: &lat, Longitude: &lon, Height: height, PositionTimestamp: &ts}
 	}
 
-	withAccuracy := func(u *models.Unit, accuracy *float64) *models.Unit {
+	withAccuracy := func(u *domain.Unit, accuracy *float64) *domain.Unit {
 		u.Accuracy = accuracy
 		return u
 	}
-	withMotion := func(u *models.Unit, speed, course *float64) *models.Unit {
+	withMotion := func(u *domain.Unit, speed, course *float64) *domain.Unit {
 		u.Speed, u.Course = speed, course
 		return u
 	}
 
 	tests := []struct {
 		name string
-		a, b *models.Unit
+		a, b *domain.Unit
 		want bool
 	}{
-		{name: "both none", a: &models.Unit{}, b: &models.Unit{}, want: true},
-		{name: "set", a: &models.Unit{}, b: at(1, 2, nil, ts), want: false},
-		{name: "cleared", a: at(1, 2, nil, ts), b: &models.Unit{}, want: false},
+		{name: "both none", a: &domain.Unit{}, b: &domain.Unit{}, want: true},
+		{name: "set", a: &domain.Unit{}, b: at(1, 2, nil, ts), want: false},
+		{name: "cleared", a: at(1, 2, nil, ts), b: &domain.Unit{}, want: false},
 		{name: "equal", a: at(1, 2, f(3), ts), b: at(1, 2, f(3), ts.In(time.Local)), want: true},
 		{name: "moved", a: at(1, 2, nil, ts), b: at(1, 2.5, nil, ts), want: false},
 		{name: "height added", a: at(1, 2, nil, ts), b: at(1, 2, f(3), ts), want: false},
@@ -134,13 +134,13 @@ func TestInputOfRoundTrips(t *testing.T) {
 
 	lat, lon, height, accuracy, speed, course := 1.0, 2.0, 3.0, 4.0, 5.0, 6.0
 	ts := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
-	unit := models.Unit{
+	unit := domain.Unit{
 		Name: unitAlpha, Latitude: &lat, Longitude: &lon, Height: &height, Accuracy: &accuracy,
 		Speed: &speed, Course: &course, PositionTimestamp: &ts,
-		Symbol: &models.UnitSymbol{Grundzeichen: symbolVehicle},
+		Symbol: &domain.UnitSymbol{Grundzeichen: symbolVehicle},
 	}
 
-	var got models.Unit
+	var got domain.Unit
 	if err := apply(&got, inputOf(&unit)); err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func TestInputOfRoundTrips(t *testing.T) {
 		t.Errorf("got %+v, want %+v", got, unit)
 	}
 
-	if in := inputOf(&models.Unit{Name: unitBravo}); in.Position != nil {
+	if in := inputOf(&domain.Unit{Name: unitBravo}); in.Position != nil {
 		t.Errorf("unit without position: got position %+v", in.Position)
 	}
 }
@@ -175,7 +175,7 @@ func TestApplyValidatesAccuracy(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			var unit models.Unit
+			var unit domain.Unit
 
 			in := Input{Name: unitAlpha, Position: &Position{Latitude: 1, Longitude: 2, Accuracy: tt.accuracy, Timestamp: time.Now()}}
 
@@ -215,7 +215,7 @@ func TestApplyValidatesMotion(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			var unit models.Unit
+			var unit domain.Unit
 
 			in := Input{Name: unitAlpha, Position: &Position{
 				Latitude: 1, Longitude: 2, Speed: tt.speed, Course: tt.course, Timestamp: time.Now(),
@@ -238,29 +238,29 @@ func TestChanged(t *testing.T) {
 
 	lat, lon, other := 1.0, 2.0, 3.0
 	ts := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
-	base := func() models.Unit {
-		return models.Unit{
+	base := func() domain.Unit {
+		return domain.Unit{
 			Name: unitAlpha, Latitude: &lat, Longitude: &lon, PositionTimestamp: &ts,
-			Symbol: &models.UnitSymbol{Grundzeichen: symbolVehicle}, TacticalName: &models.TacticalName{Number: "1"},
+			Symbol: &domain.UnitSymbol{Grundzeichen: symbolVehicle}, TacticalName: &domain.TacticalName{Number: "1"},
 		}
 	}
 
 	tests := []struct {
 		name   string
-		change func(u *models.Unit)
+		change func(u *domain.Unit)
 		want   []Field
 	}{
-		{"nothing", func(_ *models.Unit) {}, nil},
-		{"equal copies", func(u *models.Unit) {
-			u.Symbol = &models.UnitSymbol{Grundzeichen: symbolVehicle}
+		{"nothing", func(_ *domain.Unit) {}, nil},
+		{"equal copies", func(u *domain.Unit) {
+			u.Symbol = &domain.UnitSymbol{Grundzeichen: symbolVehicle}
 			u.Latitude = &[]float64{lat}[0]
 		}, nil},
-		{"name", func(u *models.Unit) { u.Name = unitBravo }, []Field{FieldName}},
-		{"position", func(u *models.Unit) { u.Latitude = &other }, []Field{FieldPosition}},
-		{"position cleared", func(u *models.Unit) { u.Latitude, u.Longitude, u.PositionTimestamp = nil, nil, nil }, []Field{FieldPosition}},
-		{"symbol and tactical name", func(u *models.Unit) {
+		{"name", func(u *domain.Unit) { u.Name = unitBravo }, []Field{FieldName}},
+		{"position", func(u *domain.Unit) { u.Latitude = &other }, []Field{FieldPosition}},
+		{"position cleared", func(u *domain.Unit) { u.Latitude, u.Longitude, u.PositionTimestamp = nil, nil, nil }, []Field{FieldPosition}},
+		{"symbol and tactical name", func(u *domain.Unit) {
 			u.Symbol = nil
-			u.TacticalName = &models.TacticalName{Number: "2"}
+			u.TacticalName = &domain.TacticalName{Number: "2"}
 		}, []Field{FieldSymbol, FieldTacticalName}},
 	}
 	for _, tt := range tests {

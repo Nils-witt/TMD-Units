@@ -15,7 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"nilswitt.dev/tmd-units/internal/database"
-	"nilswitt.dev/tmd-units/internal/models"
+	"nilswitt.dev/tmd-units/internal/domain"
 )
 
 // MaxImportRows caps how many units one CSV import may contain.
@@ -74,7 +74,7 @@ func csvColumns(withGroups bool) []string {
 // WriteCSV writes units as CSV with a header row. The groups column is only
 // written when withGroups is set, since only administrators may assign
 // groups and so import it.
-func WriteCSV(w io.Writer, list []models.Unit, withGroups bool) error {
+func WriteCSV(w io.Writer, list []domain.Unit, withGroups bool) error {
 	if _, err := io.WriteString(w, utf8BOM); err != nil {
 		return err
 	}
@@ -90,7 +90,7 @@ func WriteCSV(w io.Writer, list []models.Unit, withGroups bool) error {
 
 		tn := u.TacticalName
 		if tn == nil {
-			tn = &models.TacticalName{}
+			tn = &domain.TacticalName{}
 		}
 
 		for _, f := range tn.Fields() {
@@ -99,7 +99,7 @@ func WriteCSV(w io.Writer, list []models.Unit, withGroups bool) error {
 
 		sym := u.Symbol
 		if sym == nil {
-			sym = &models.UnitSymbol{}
+			sym = &domain.UnitSymbol{}
 		}
 
 		for _, f := range sym.Fields() {
@@ -147,10 +147,10 @@ type ImportRow struct {
 	ID   uuid.UUID
 	Name string
 	// TacticalName and Symbol point to nil to clear them.
-	TacticalName **models.TacticalName
-	Symbol       **models.UnitSymbol
+	TacticalName **domain.TacticalName
+	Symbol       **domain.UnitSymbol
 	// Attributes points to the unit's attributes; an empty list clears them.
-	Attributes *[]models.UnitAttribute
+	Attributes *[]domain.UnitAttribute
 	// Groups are group names; a non-nil empty slice removes all groups.
 	Groups []string
 }
@@ -301,7 +301,7 @@ func (h csvHeader) row(record []string, line int) (ImportRow, error) {
 	}
 
 	if h.hasTacticalName {
-		tn := &models.TacticalName{}
+		tn := &domain.TacticalName{}
 		for i, f := range tn.Fields() {
 			*f = get(tacticalNameColumns[i])
 		}
@@ -310,7 +310,7 @@ func (h csvHeader) row(record []string, line int) (ImportRow, error) {
 	}
 
 	if h.hasSymbol {
-		sym := &models.UnitSymbol{}
+		sym := &domain.UnitSymbol{}
 		for i, f := range sym.Fields() {
 			*f = get(symbolColumns[i])
 		}
@@ -336,8 +336,8 @@ func (h csvHeader) row(record []string, line int) (ImportRow, error) {
 
 // parseCSVAttributes parses the attributes column, a JSON array; empty means
 // none.
-func parseCSVAttributes(v string) ([]models.UnitAttribute, error) {
-	attrs := []models.UnitAttribute{}
+func parseCSVAttributes(v string) ([]domain.UnitAttribute, error) {
+	attrs := []domain.UnitAttribute{}
 	if v == "" {
 		return attrs, nil
 	}
@@ -363,7 +363,7 @@ func parseCSVGroups(v string) []string {
 
 // ImportedUnit is a unit an import created or updated.
 type ImportedUnit struct {
-	Unit    *models.Unit
+	Unit    *domain.Unit
 	Created bool
 	// Changed lists the fields an update changed; it is empty for units the
 	// import left as they were.
@@ -375,7 +375,7 @@ type ImportedUnit struct {
 // updates the unit with its ID or, failing that, its name, and creates a new
 // unit otherwise. Units synced from another instance can't be imported over
 // (ErrUnitSynced). Group names must exist (ErrGroupNotFound).
-func (s *Service) Import(ctx context.Context, rows []ImportRow, by *models.User) ([]ImportedUnit, error) {
+func (s *Service) Import(ctx context.Context, rows []ImportRow, by *domain.User) ([]ImportedUnit, error) {
 	var result []ImportedUnit
 
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
@@ -431,7 +431,7 @@ func (s *Service) Import(ctx context.Context, rows []ImportRow, by *models.User)
 }
 
 // importRow creates or updates the unit of row within tx.
-func importRow(ctx context.Context, tx pgx.Tx, row ImportRow, groupIDs map[string]uint, by *models.User) (ImportedUnit, error) {
+func importRow(ctx context.Context, tx pgx.Tx, row ImportRow, groupIDs map[string]uint, by *domain.User) (ImportedUnit, error) {
 	var ids []uint
 	if row.Groups != nil {
 		ids = []uint{}
@@ -486,7 +486,7 @@ func importRow(ctx context.Context, tx pgx.Tx, row ImportRow, groupIDs map[strin
 
 // findImportTarget returns the unit with row's ID or, failing that, its name,
 // or nil if there is none.
-func findImportTarget(ctx context.Context, tx pgx.Tx, row ImportRow) (*models.Unit, error) {
+func findImportTarget(ctx context.Context, tx pgx.Tx, row ImportRow) (*domain.Unit, error) {
 	if row.ID != uuid.Nil {
 		unit, err := getUnit(ctx, tx, row.ID, "")
 		if err == nil {
@@ -498,7 +498,7 @@ func findImportTarget(ctx context.Context, tx pgx.Tx, row ImportRow) (*models.Un
 		}
 	}
 
-	unit, err := database.One[models.Unit](ctx, tx, `SELECT `+unitColumns+` FROM units WHERE name = $1`, strings.TrimSpace(row.Name))
+	unit, err := database.One[domain.Unit](ctx, tx, `SELECT `+unitColumns+` FROM units WHERE name = $1`, strings.TrimSpace(row.Name))
 	if errors.Is(err, database.ErrNotFound) {
 		return nil, nil
 	}
@@ -528,7 +528,7 @@ func groupIDsByName(ctx context.Context, tx pgx.Tx, rows []ImportRow) (map[strin
 		return ids, nil
 	}
 
-	groups, err := database.All[models.Group](ctx, tx, `SELECT `+groupColumns+` FROM groups WHERE name = ANY($1)`, names)
+	groups, err := database.All[domain.Group](ctx, tx, `SELECT `+groupColumns+` FROM groups WHERE name = ANY($1)`, names)
 	if err != nil {
 		return nil, fmt.Errorf("find groups: %w", err)
 	}

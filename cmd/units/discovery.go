@@ -15,7 +15,7 @@ import (
 	"nilswitt.dev/tmd-kit/servicebus"
 	"nilswitt.dev/tmd-units/internal/audit"
 	"nilswitt.dev/tmd-units/internal/config"
-	"nilswitt.dev/tmd-units/internal/models"
+	"nilswitt.dev/tmd-units/internal/domain"
 )
 
 // discoveryServiceName is what this server announces itself as.
@@ -27,7 +27,7 @@ var errClientNotAllowed = errors.New("this service may not get a token here")
 
 // serviceTokenStore issues service tokens; *auth.Service implements it.
 type serviceTokenStore interface {
-	ReplaceServiceToken(ctx context.Context, client, instance string, ttl time.Duration) (string, *models.Session, error)
+	ReplaceServiceToken(ctx context.Context, client, instance string, ttl time.Duration) (string, *domain.Session, error)
 }
 
 // auditRecorder records issued tokens; *audit.Service implements it.

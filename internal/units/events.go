@@ -3,7 +3,7 @@ package units
 import (
 	"sync"
 
-	"nilswitt.dev/tmd-units/internal/models"
+	"nilswitt.dev/tmd-units/internal/domain"
 
 	"github.com/google/uuid"
 )
@@ -26,8 +26,8 @@ const (
 type Event struct {
 	Type  EventType
 	ID    uuid.UUID
-	Unit  *models.Unit
-	Alarm *models.UnitAlarm
+	Unit  *domain.Unit
+	Alarm *domain.UnitAlarm
 }
 
 // subscriberBuffer is how many events a subscriber may fall behind before it

@@ -9,7 +9,7 @@ import (
 
 	"nilswitt.dev/tmd-units/internal/audit"
 	"nilswitt.dev/tmd-units/internal/auth"
-	"nilswitt.dev/tmd-units/internal/models"
+	"nilswitt.dev/tmd-units/internal/domain"
 )
 
 // detailUserID is the audit detail key that names the user an action is about.
@@ -42,7 +42,7 @@ type apiTokenResponse struct {
 	ExpiresAt time.Time `json:"expiresAt"`
 }
 
-func toAPITokenResponse(t *models.Session) apiTokenResponse {
+func toAPITokenResponse(t *domain.Session) apiTokenResponse {
 	return apiTokenResponse{ID: t.ID, Name: t.Name, CreatedAt: t.CreatedAt, ExpiresAt: t.ExpiresAt}
 }
 

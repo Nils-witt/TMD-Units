@@ -14,7 +14,7 @@ import (
 
 	"nilswitt.dev/tmd-units/internal/audit"
 	"nilswitt.dev/tmd-units/internal/auth"
-	"nilswitt.dev/tmd-units/internal/models"
+	"nilswitt.dev/tmd-units/internal/domain"
 )
 
 type auditLogResponse struct {
@@ -32,7 +32,7 @@ type auditLogResponse struct {
 	RemoteAddr string           `json:"remoteAddr"`
 }
 
-func toAuditLogResponse(e *models.AuditLog) auditLogResponse {
+func toAuditLogResponse(e *domain.AuditLog) auditLogResponse {
 	resp := auditLogResponse{
 		ID:         e.ID,
 		CreatedAt:  e.CreatedAt,

@@ -14,7 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"nilswitt.dev/tmd-units/internal/database"
-	"nilswitt.dev/tmd-units/internal/models"
+	"nilswitt.dev/tmd-units/internal/domain"
 )
 
 // Alarm limits.
@@ -47,12 +47,12 @@ type AlarmInput struct {
 // instead (created is then false). Alarms can be sent to mirrored units too:
 // they stay on this instance. The returned alarm's Unit has only its ID and
 // name.
-func (s *Service) RecordAlarm(ctx context.Context, unitID uuid.UUID, in AlarmInput, by *models.User) (*models.UnitAlarm, bool, error) {
+func (s *Service) RecordAlarm(ctx context.Context, unitID uuid.UUID, in AlarmInput, by *domain.User) (*domain.UnitAlarm, bool, error) {
 	if err := normalizeAlarm(&in); err != nil {
 		return nil, false, err
 	}
 
-	var alarm models.UnitAlarm
+	var alarm domain.UnitAlarm
 
 	created := false
 
@@ -65,7 +65,7 @@ func (s *Service) RecordAlarm(ctx context.Context, unitID uuid.UUID, in AlarmInp
 		}
 
 		if in.ReferenceID != nil {
-			alarm, err = database.One[models.UnitAlarm](ctx, tx,
+			alarm, err = database.One[domain.UnitAlarm](ctx, tx,
 				`SELECT `+alarmColumns+` FROM unit_alarms WHERE unit_id = $1 AND reference_id = $2`, unitID, *in.ReferenceID)
 			if err != nil && !errors.Is(err, database.ErrNotFound) {
 				return fmt.Errorf("get alarm of unit %s: %w", unitID, err)
@@ -80,7 +80,7 @@ func (s *Service) RecordAlarm(ctx context.Context, unitID uuid.UUID, in AlarmInp
 				return fmt.Errorf("generate alarm id: %w", err)
 			}
 
-			alarm = models.UnitAlarm{ID: id, UnitID: unitID, CreatedByID: &by.ID, CreatedAt: now}
+			alarm = domain.UnitAlarm{ID: id, UnitID: unitID, CreatedByID: &by.ID, CreatedAt: now}
 			created = true
 		}
 
@@ -99,7 +99,7 @@ func (s *Service) RecordAlarm(ctx context.Context, unitID uuid.UUID, in AlarmInp
 		}
 
 		alarm.CreatedBy, alarm.UpdatedBy = users.get(alarm.CreatedByID), users.get(alarm.UpdatedByID)
-		alarm.Unit = &models.Unit{ID: unit.ID, Name: unit.Name}
+		alarm.Unit = &domain.Unit{ID: unit.ID, Name: unit.Name}
 
 		return nil
 	})
@@ -115,7 +115,7 @@ func (s *Service) RecordAlarm(ctx context.Context, unitID uuid.UUID, in AlarmInp
 // Alarms returns up to limit of the unit's alarms, newest first. A non-zero
 // since leaves out alarms raised before it, a non-zero to those raised after
 // it.
-func (s *Service) Alarms(ctx context.Context, unitID uuid.UUID, limit int, since, to time.Time) ([]models.UnitAlarm, error) {
+func (s *Service) Alarms(ctx context.Context, unitID uuid.UUID, limit int, since, to time.Time) ([]domain.UnitAlarm, error) {
 	if limit <= 0 || limit > MaxHistoryLimit {
 		limit = MaxHistoryLimit
 	}
@@ -126,7 +126,7 @@ func (s *Service) Alarms(ctx context.Context, unitID uuid.UUID, limit int, since
 
 	where := timeRange(unitID, since, to)
 
-	alarms, err := database.All[models.UnitAlarm](ctx, s.db,
+	alarms, err := database.All[domain.UnitAlarm](ctx, s.db,
 		`SELECT `+alarmColumns+` FROM unit_alarms`+where.SQL()+
 			` ORDER BY "timestamp" DESC, id DESC LIMIT `+strconv.Itoa(limit), where.Args()...)
 	if err != nil {
@@ -151,7 +151,7 @@ func (s *Service) Alarms(ctx context.Context, unitID uuid.UUID, limit int, since
 }
 
 // saveAlarm inserts the alarm or, when one with its ID exists, overwrites it.
-func saveAlarm(ctx context.Context, tx pgx.Tx, a *models.UnitAlarm) error {
+func saveAlarm(ctx context.Context, tx pgx.Tx, a *domain.UnitAlarm) error {
 	_, err := tx.Exec(ctx, `
 		INSERT INTO unit_alarms (`+alarmColumns+`)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)

@@ -16,7 +16,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"nilswitt.dev/tmd-units/internal/database"
-	"nilswitt.dev/tmd-units/internal/models"
+	"nilswitt.dev/tmd-units/internal/domain"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/oauth2"
@@ -264,7 +264,7 @@ func parseGroups(raw json.RawMessage) ([]string, error) {
 // not administrators, least privilege for an identity nobody has vetted yet,
 // and an administrator can promote them; with it, every sign-in applies the
 // role the provider's groups grant.
-func (s *Service) LoginOIDC(ctx context.Context, id OIDCIdentity) (string, *models.User, time.Time, error) {
+func (s *Service) LoginOIDC(ctx context.Context, id OIDCIdentity) (string, *domain.User, time.Time, error) {
 	user, err := s.userForOIDCIdentity(ctx, id)
 	if err != nil {
 		return "", nil, time.Time{}, err
@@ -274,7 +274,7 @@ func (s *Service) LoginOIDC(ctx context.Context, id OIDCIdentity) (string, *mode
 		return "", nil, time.Time{}, err
 	}
 
-	session, err := s.createSession(ctx, models.Session{UserID: user.ID}, s.sessionTTL)
+	session, err := s.createSession(ctx, domain.Session{UserID: user.ID}, s.sessionTTL)
 	if err != nil {
 		return "", nil, time.Time{}, err
 	}
@@ -285,10 +285,10 @@ func (s *Service) LoginOIDC(ctx context.Context, id OIDCIdentity) (string, *mode
 // syncOIDCGroups makes the user a member of exactly the provider's groups,
 // creating groups seen for the first time, and with group sync of the
 // administrator role applies the role they grant.
-func (s *Service) syncOIDCGroups(ctx context.Context, user *models.User, id OIDCIdentity) error {
+func (s *Service) syncOIDCGroups(ctx context.Context, user *domain.User, id OIDCIdentity) error {
 	adminChanged := id.IsAdmin != nil && user.IsAdmin != *id.IsAdmin
 
-	var groups []models.Group
+	var groups []domain.Group
 
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		var err error
@@ -333,13 +333,13 @@ func (s *Service) syncOIDCGroups(ctx context.Context, user *models.User, id OIDC
 
 // ensureGroups returns the groups with the given names, sorted by name,
 // creating those that don't exist yet.
-func ensureGroups(ctx context.Context, tx pgx.Tx, names []string) ([]models.Group, error) {
+func ensureGroups(ctx context.Context, tx pgx.Tx, names []string) ([]domain.Group, error) {
 	if len(names) == 0 {
-		return []models.Group{}, nil
+		return []domain.Group{}, nil
 	}
 
-	find := func() ([]models.Group, error) {
-		return database.All[models.Group](ctx, tx, `SELECT `+groupColumns+` FROM groups WHERE name = ANY($1) ORDER BY name`, names)
+	find := func() ([]domain.Group, error) {
+		return database.All[domain.Group](ctx, tx, `SELECT `+groupColumns+` FROM groups WHERE name = ANY($1) ORDER BY name`, names)
 	}
 
 	groups, err := find()
@@ -350,7 +350,7 @@ func ensureGroups(ctx context.Context, tx pgx.Tx, names []string) ([]models.Grou
 	var missing []string
 
 	for _, name := range names {
-		if !slices.ContainsFunc(groups, func(g models.Group) bool { return g.Name == name }) {
+		if !slices.ContainsFunc(groups, func(g domain.Group) bool { return g.Name == name }) {
 			missing = append(missing, name)
 		}
 	}
@@ -374,9 +374,9 @@ func ensureGroups(ctx context.Context, tx pgx.Tx, names []string) ([]models.Grou
 // while they were keyed by issuer and subject, or by concurrent first
 // sign-ins via different issuers — the oldest one wins, consistently. The
 // issuer is recorded as the one the account was first seen from.
-func (s *Service) userForOIDCIdentity(ctx context.Context, id OIDCIdentity) (*models.User, error) {
-	find := func() (*models.User, error) {
-		user, err := database.One[models.User](ctx, s.db,
+func (s *Service) userForOIDCIdentity(ctx context.Context, id OIDCIdentity) (*domain.User, error) {
+	find := func() (*domain.User, error) {
+		user, err := database.One[domain.User](ctx, s.db,
 			`SELECT `+userColumns+` FROM users WHERE oidc_subject = $1 ORDER BY created_at, id LIMIT 1`, id.Subject)
 		if err != nil {
 			return nil, err
@@ -394,7 +394,7 @@ func (s *Service) userForOIDCIdentity(ctx context.Context, id OIDCIdentity) (*mo
 
 	for attempt := 0; ; attempt++ {
 		now := time.Now()
-		user = &models.User{Username: username, OIDCIssuer: &id.Issuer, OIDCSubject: &id.Subject, CreatedAt: now, UpdatedAt: now}
+		user = &domain.User{Username: username, OIDCIssuer: &id.Issuer, OIDCSubject: &id.Subject, CreatedAt: now, UpdatedAt: now}
 
 		err = s.db.QueryRow(ctx, `
 			INSERT INTO users (username, password_hash, is_admin, oidc_issuer, oidc_subject, created_at, updated_at)

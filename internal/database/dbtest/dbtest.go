@@ -10,7 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"nilswitt.dev/tmd-units/internal/database"
-	"nilswitt.dev/tmd-units/internal/models"
+	"nilswitt.dev/tmd-units/internal/domain"
 )
 
 // Open connects to the scratch PostgreSQL database in TEST_DATABASE_URL,
@@ -50,11 +50,11 @@ func Skip(t *testing.T) string {
 }
 
 // CreateUser stores a user with no password who isn't an administrator.
-func CreateUser(t *testing.T, db *pgxpool.Pool, username string) *models.User {
+func CreateUser(t *testing.T, db *pgxpool.Pool, username string) *domain.User {
 	t.Helper()
 
 	now := time.Now()
-	user := &models.User{Username: username, CreatedAt: now, UpdatedAt: now}
+	user := &domain.User{Username: username, CreatedAt: now, UpdatedAt: now}
 
 	err := db.QueryRow(t.Context(), `
 		INSERT INTO users (username, password_hash, is_admin, created_at, updated_at)
@@ -67,11 +67,11 @@ func CreateUser(t *testing.T, db *pgxpool.Pool, username string) *models.User {
 }
 
 // CreateGroup stores a group.
-func CreateGroup(t *testing.T, db *pgxpool.Pool, name string) *models.Group {
+func CreateGroup(t *testing.T, db *pgxpool.Pool, name string) *domain.Group {
 	t.Helper()
 
 	now := time.Now()
-	group := &models.Group{Name: name, CreatedAt: now, UpdatedAt: now}
+	group := &domain.Group{Name: name, CreatedAt: now, UpdatedAt: now}
 
 	err := db.QueryRow(t.Context(), `
 		INSERT INTO groups (name, created_at, updated_at) VALUES ($1, $2, $2) RETURNING id`, name, now).Scan(&group.ID)
@@ -83,7 +83,7 @@ func CreateGroup(t *testing.T, db *pgxpool.Pool, name string) *models.Group {
 }
 
 // CreateSyncRemote stores remote as it is.
-func CreateSyncRemote(t *testing.T, db *pgxpool.Pool, remote *models.SyncRemote) {
+func CreateSyncRemote(t *testing.T, db *pgxpool.Pool, remote *domain.SyncRemote) {
 	t.Helper()
 
 	remote.CreatedAt = time.Now()

@@ -9,7 +9,7 @@ import (
 
 	"nilswitt.dev/tmd-units/internal/database"
 	"nilswitt.dev/tmd-units/internal/database/dbtest"
-	"nilswitt.dev/tmd-units/internal/models"
+	"nilswitt.dev/tmd-units/internal/domain"
 )
 
 // TestSyncOIDCGroups needs a scratch PostgreSQL database in
@@ -31,7 +31,7 @@ func TestSyncOIDCGroups(t *testing.T) {
 	a, b, c := p+"a", p+"b", p+"c"
 	id := OIDCIdentity{Issuer: "https://issuer.example", Subject: p + claimSub, PreferredUsername: p + "jane"}
 
-	memberOf := func(want ...string) *models.User {
+	memberOf := func(want ...string) *domain.User {
 		t.Helper()
 
 		_, user, _, err := s.LoginOIDC(ctx, id)
@@ -44,7 +44,7 @@ func TestSyncOIDCGroups(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		for _, u := range []*models.User{user, stored} {
+		for _, u := range []*domain.User{user, stored} {
 			var got []string
 			for _, g := range u.Groups {
 				got = append(got, g.Name)
@@ -119,7 +119,7 @@ func TestSyncOIDCGroups(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if !slices.ContainsFunc(groups, func(g models.Group) bool { return g.Name == a && len(g.Users) == 0 }) {
+	if !slices.ContainsFunc(groups, func(g domain.Group) bool { return g.Name == a && len(g.Users) == 0 }) {
 		t.Errorf("ListGroups lacks empty group %s", a)
 	}
 }

@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"nilswitt.dev/tmd-units/internal/database/dbtest"
-	"nilswitt.dev/tmd-units/internal/models"
+	"nilswitt.dev/tmd-units/internal/domain"
 
 	"github.com/google/uuid"
 )
@@ -18,7 +18,7 @@ func TestAttributesRoundTrip(t *testing.T) {
 	s, user := newDBService(t)
 	ctx := t.Context()
 
-	attrs := []models.UnitAttribute{attr("Kennzeichen", "text", `"B-RK 1234"`), attr("Sitze", "number", `4.0`), attr("Allrad", "boolean", `true`)}
+	attrs := []domain.UnitAttribute{attr("Kennzeichen", "text", `"B-RK 1234"`), attr("Sitze", "number", `4.0`), attr("Allrad", "boolean", `true`)}
 
 	unit, err := s.Create(ctx, Input{Name: rand.Text()[:8] + "-attrs", Attributes: attrs}, user)
 	if err != nil {
@@ -30,7 +30,7 @@ func TestAttributesRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	want := []models.UnitAttribute{attr("Kennzeichen", "text", `"B-RK 1234"`), attr("Sitze", "number", `4`), attr("Allrad", "boolean", `true`)}
+	want := []domain.UnitAttribute{attr("Kennzeichen", "text", `"B-RK 1234"`), attr("Sitze", "number", `4`), attr("Allrad", "boolean", `true`)}
 	if !sameAttributes(got.Attributes, want) {
 		t.Errorf("stored attributes = %s, want %s", attrsString(got.Attributes), attrsString(want))
 	}
@@ -55,7 +55,7 @@ func TestAttributesRoundTrip(t *testing.T) {
 		t.Errorf("attributes = %s, want %s", attrsString(updated.Attributes), attrsString(want[1:]))
 	}
 
-	_, _, err = s.Patch(ctx, unit.ID, func(in *Input) { in.Attributes = []models.UnitAttribute{attr("x", "date", `"soon"`)} }, user)
+	_, _, err = s.Patch(ctx, unit.ID, func(in *Input) { in.Attributes = []domain.UnitAttribute{attr("x", "date", `"soon"`)} }, user)
 	if !errors.Is(err, ErrInvalidAttributes) {
 		t.Errorf("invalid: err = %v, want ErrInvalidAttributes", err)
 	}
@@ -72,12 +72,12 @@ func TestUpsertSyncedAttributes(t *testing.T) {
 	s, _ := newDBService(t)
 	ctx := t.Context()
 
-	remote := models.SyncRemote{ID: uuid.New(), Name: "remote", BaseURL: "https://remote.example", PollIntervalSec: 60, Enabled: true}
+	remote := domain.SyncRemote{ID: uuid.New(), Name: "remote", BaseURL: "https://remote.example", PollIntervalSec: 60, Enabled: true}
 	dbtest.CreateSyncRemote(t, s.db, &remote)
 
 	id := uuid.New()
 
-	in := Input{Name: rand.Text()[:8] + "-synced-attrs", Attributes: []models.UnitAttribute{attr("a", "date", `"2027-01-01"`)}}
+	in := Input{Name: rand.Text()[:8] + "-synced-attrs", Attributes: []domain.UnitAttribute{attr("a", "date", `"2027-01-01"`)}}
 	if changed, err := s.UpsertSynced(ctx, remote.ID, id, in); err != nil || !changed {
 		t.Fatalf("create: changed = %v, err = %v", changed, err)
 	}

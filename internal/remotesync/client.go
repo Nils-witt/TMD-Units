@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"nilswitt.dev/tmd-units/internal/auth"
-	"nilswitt.dev/tmd-units/internal/models"
+	"nilswitt.dev/tmd-units/internal/domain"
 	"nilswitt.dev/tmd-units/internal/units"
 
 	"github.com/coder/websocket"
@@ -197,11 +197,11 @@ type RemoteUnit struct {
 	Name         string               `json:"name"`
 	Position     *RemotePosition      `json:"position"`
 	Status       *RemoteStatus        `json:"status"`
-	Symbol       *models.UnitSymbol   `json:"symbol"`
-	TacticalName *models.TacticalName `json:"tacticalName"`
+	Symbol       *domain.UnitSymbol   `json:"symbol"`
+	TacticalName *domain.TacticalName `json:"tacticalName"`
 	// Attributes are the unit's free attributes. Remotes from before
 	// attributes existed send none.
-	Attributes []models.UnitAttribute `json:"attributes"`
+	Attributes []domain.UnitAttribute `json:"attributes"`
 	// Requests are the unit's FMS 0, 5 and 9 reports. Remotes from before
 	// requests existed send none.
 	Requests []RemoteStatusRequest `json:"requests"`

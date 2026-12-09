@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"nilswitt.dev/tmd-units/internal/database/dbtest"
-	"nilswitt.dev/tmd-units/internal/models"
+	"nilswitt.dev/tmd-units/internal/domain"
 )
 
 // TestCreateToken needs a scratch PostgreSQL database in TEST_DATABASE_URL
@@ -96,7 +96,7 @@ func TestCreateToken(t *testing.T) {
 		t.Fatalf("listed tokens = %q, want [tablet sensor]", names)
 	}
 
-	var loginSession models.Session
+	var loginSession domain.Session
 	if err := db.QueryRow(ctx, `SELECT id FROM sessions WHERE user_id = $1 AND NOT api_token`, user.ID).Scan(&loginSession.ID); err != nil {
 		t.Fatal(err)
 	}

@@ -7,7 +7,7 @@ import (
 
 	"nilswitt.dev/tmd-units/internal/audit"
 	"nilswitt.dev/tmd-units/internal/auth"
-	"nilswitt.dev/tmd-units/internal/models"
+	"nilswitt.dev/tmd-units/internal/domain"
 	"nilswitt.dev/tmd-units/internal/units"
 
 	"github.com/google/uuid"
@@ -43,7 +43,7 @@ type alarmResponse struct {
 	UpdatedBy   *userRefResponse `json:"updatedBy"`
 }
 
-func toAlarmResponse(a *models.UnitAlarm) alarmResponse {
+func toAlarmResponse(a *domain.UnitAlarm) alarmResponse {
 	return alarmResponse{
 		ID: a.ID, UnitID: a.UnitID, Lat: a.Latitude, Lon: a.Longitude, Title: a.Title,
 		Address: a.Address, Details: a.Details, ReferenceID: a.ReferenceID, Timestamp: a.Timestamp,

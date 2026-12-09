@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"nilswitt.dev/tmd-units/internal/models"
+	"nilswitt.dev/tmd-units/internal/domain"
 	"nilswitt.dev/tmd-units/internal/units"
 
 	"github.com/coder/websocket"
@@ -144,7 +144,7 @@ func newTestWorker(t *testing.T, url string, keyID uuid.UUID, key *rsa.PrivateKe
 	t.Helper()
 
 	return &worker{
-		remote:  models.SyncRemote{ID: uuid.New(), Name: "remote", BaseURL: url, PollIntervalSec: 3600, Enabled: true},
+		remote:  domain.SyncRemote{ID: uuid.New(), Name: "remote", BaseURL: url, PollIntervalSec: 3600, Enabled: true},
 		client:  NewClient(url, keyID, key),
 		units:   store,
 		logs:    newLogStore(),

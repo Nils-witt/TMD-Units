@@ -6,10 +6,10 @@ import (
 	"fmt"
 
 	"nilswitt.dev/tmd-units/internal/database"
-	"nilswitt.dev/tmd-units/internal/models"
+	"nilswitt.dev/tmd-units/internal/domain"
 )
 
-// The columns of the rows the auth queries scan, in models' field order;
+// The columns of the rows the auth queries scan, in the domain types' field order;
 // userColumnsOf qualifies the user columns for queries that join users in.
 const (
 	userColumns    = `id, username, password_hash, is_admin, oidc_issuer, oidc_subject, created_at, updated_at`
@@ -21,8 +21,8 @@ const (
 
 // getUser returns the account with id and its groups, or ErrUserNotFound.
 // With FOR UPDATE in lock, the row stays locked until q's transaction ends.
-func getUser(ctx context.Context, q database.Querier, id uint, lock string) (*models.User, error) {
-	user, err := database.One[models.User](ctx, q, `SELECT `+userColumns+` FROM users WHERE id = $1`+lock, id)
+func getUser(ctx context.Context, q database.Querier, id uint, lock string) (*domain.User, error) {
+	user, err := database.One[domain.User](ctx, q, `SELECT `+userColumns+` FROM users WHERE id = $1`+lock, id)
 	if errors.Is(err, database.ErrNotFound) {
 		return nil, ErrUserNotFound
 	}
@@ -31,7 +31,7 @@ func getUser(ctx context.Context, q database.Querier, id uint, lock string) (*mo
 		return nil, fmt.Errorf("get user %d: %w", id, err)
 	}
 
-	users := []models.User{user}
+	users := []domain.User{user}
 	if err := loadUserGroups(ctx, q, users); err != nil {
 		return nil, err
 	}
@@ -40,7 +40,7 @@ func getUser(ctx context.Context, q database.Querier, id uint, lock string) (*mo
 }
 
 // loadUserGroups sets the Groups of users, by name, in one query.
-func loadUserGroups(ctx context.Context, q database.Querier, users []models.User) error {
+func loadUserGroups(ctx context.Context, q database.Querier, users []domain.User) error {
 	if len(users) == 0 {
 		return nil
 	}
@@ -52,7 +52,7 @@ func loadUserGroups(ctx context.Context, q database.Querier, users []models.User
 
 	type membership struct {
 		UserID uint `db:"user_id"`
-		models.Group
+		domain.Group
 	}
 
 	rows, err := database.All[membership](ctx, q, `
@@ -64,7 +64,7 @@ func loadUserGroups(ctx context.Context, q database.Querier, users []models.User
 		return fmt.Errorf("load groups of users: %w", err)
 	}
 
-	byUser := make(map[uint][]models.Group, len(users))
+	byUser := make(map[uint][]domain.Group, len(users))
 	for _, r := range rows {
 		byUser[r.UserID] = append(byUser[r.UserID], r.Group)
 	}
@@ -73,7 +73,7 @@ func loadUserGroups(ctx context.Context, q database.Querier, users []models.User
 	for i := range users {
 		users[i].Groups = byUser[users[i].ID]
 		if users[i].Groups == nil {
-			users[i].Groups = []models.Group{}
+			users[i].Groups = []domain.Group{}
 		}
 	}
 

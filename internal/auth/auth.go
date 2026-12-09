@@ -21,7 +21,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"nilswitt.dev/tmd-units/internal/database"
-	"nilswitt.dev/tmd-units/internal/models"
+	"nilswitt.dev/tmd-units/internal/domain"
 )
 
 // Errors returned by the Service.
@@ -121,10 +121,10 @@ func (s *Service) HasAdmin(ctx context.Context) (bool, error) {
 
 // Login verifies credentials and creates a new session. It returns the
 // session's access token (a JWT to be sent to the client) and its expiry.
-func (s *Service) Login(ctx context.Context, username, password string) (string, *models.User, time.Time, error) {
-	user, err := database.One[models.User](ctx, s.db, `SELECT `+userColumns+` FROM users WHERE username = $1`, strings.TrimSpace(username))
+func (s *Service) Login(ctx context.Context, username, password string) (string, *domain.User, time.Time, error) {
+	user, err := database.One[domain.User](ctx, s.db, `SELECT `+userColumns+` FROM users WHERE username = $1`, strings.TrimSpace(username))
 	if err == nil {
-		users := []models.User{user}
+		users := []domain.User{user}
 		err = loadUserGroups(ctx, s.db, users)
 		user = users[0]
 	}
@@ -144,7 +144,7 @@ func (s *Service) Login(ctx context.Context, username, password string) (string,
 		return "", nil, time.Time{}, ErrInvalidCredentials
 	}
 
-	session, err := s.createSession(ctx, models.Session{UserID: user.ID}, s.sessionTTL)
+	session, err := s.createSession(ctx, domain.Session{UserID: user.ID}, s.sessionTTL)
 	if err != nil {
 		return "", nil, time.Time{}, err
 	}
@@ -156,7 +156,7 @@ func (s *Service) Login(ctx context.Context, username, password string) (string,
 // valid for ttl, e.g. for a device or integration acting as that user. It
 // ends when it is revoked (RevokeToken), the user is deleted or their
 // password is changed.
-func (s *Service) CreateToken(ctx context.Context, id uint, name string, ttl time.Duration) (string, *models.Session, error) {
+func (s *Service) CreateToken(ctx context.Context, id uint, name string, ttl time.Duration) (string, *domain.Session, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || utf8.RuneCountInString(name) > MaxTokenNameLength {
 		return "", nil, ErrInvalidTokenName
@@ -171,7 +171,7 @@ func (s *Service) CreateToken(ctx context.Context, id uint, name string, ttl tim
 		return "", nil, err
 	}
 
-	session, err := s.createSession(ctx, models.Session{UserID: user.ID, APIToken: true, Name: name}, ttl)
+	session, err := s.createSession(ctx, domain.Session{UserID: user.ID, APIToken: true, Name: name}, ttl)
 	if err != nil {
 		return "", nil, err
 	}
@@ -183,12 +183,12 @@ func (s *Service) CreateToken(ctx context.Context, id uint, name string, ttl tim
 
 // ListTokens returns the user's unexpired API tokens, newest first. Their
 // token values are not stored, so only the metadata can be listed.
-func (s *Service) ListTokens(ctx context.Context, userID uint) ([]models.Session, error) {
+func (s *Service) ListTokens(ctx context.Context, userID uint) ([]domain.Session, error) {
 	if _, err := s.GetUser(ctx, userID); err != nil {
 		return nil, err
 	}
 
-	tokens, err := database.All[models.Session](ctx, s.db, `
+	tokens, err := database.All[domain.Session](ctx, s.db, `
 		SELECT `+sessionColumns+` FROM sessions
 		WHERE user_id = $1 AND api_token AND expires_at > now()
 		ORDER BY created_at DESC, id DESC`, userID)
@@ -201,8 +201,8 @@ func (s *Service) ListTokens(ctx context.Context, userID uint) ([]models.Session
 
 // RevokeToken ends the user's API token with tokenID and returns it as it
 // was. Sign-in sessions can't be revoked this way.
-func (s *Service) RevokeToken(ctx context.Context, userID, tokenID uint) (*models.Session, error) {
-	token, err := database.One[models.Session](ctx, s.db,
+func (s *Service) RevokeToken(ctx context.Context, userID, tokenID uint) (*domain.Session, error) {
+	token, err := database.One[domain.Session](ctx, s.db,
 		`DELETE FROM sessions WHERE id = $1 AND user_id = $2 AND api_token RETURNING `+sessionColumns, tokenID, userID)
 	if errors.Is(err, database.ErrNotFound) {
 		return nil, ErrTokenNotFound
@@ -217,19 +217,19 @@ func (s *Service) RevokeToken(ctx context.Context, userID, tokenID uint) (*model
 
 // newSession is a stored session together with its access token.
 type newSession struct {
-	models.Session
+	domain.Session
 	token string
 }
 
 // createSession stores session, valid for ttl from now, and returns it with
 // an access token. The token's "jti" is the session's random ID, of which
 // only a hash is stored, so a database leak does not expose live sessions.
-func (s *Service) createSession(ctx context.Context, session models.Session, ttl time.Duration) (*newSession, error) {
+func (s *Service) createSession(ctx context.Context, session domain.Session, ttl time.Duration) (*newSession, error) {
 	return s.createSessionIn(ctx, s.db, session, ttl)
 }
 
 // createSessionIn is createSession within db, e.g. a transaction.
-func (s *Service) createSessionIn(ctx context.Context, db database.Querier, session models.Session, ttl time.Duration) (*newSession, error) {
+func (s *Service) createSessionIn(ctx context.Context, db database.Querier, session domain.Session, ttl time.Duration) (*newSession, error) {
 	sessionID, err := newSessionID()
 	if err != nil {
 		return nil, err
@@ -261,7 +261,7 @@ func (s *Service) createSessionIn(ctx context.Context, db database.Querier, sess
 // Logout ends the session of an access token and returns the user it
 // belonged to. A token without a session to end — invalid, expired, or an
 // OIDC access token, which never has one — returns a nil user, not an error.
-func (s *Service) Logout(ctx context.Context, token string) (*models.User, error) {
+func (s *Service) Logout(ctx context.Context, token string) (*domain.User, error) {
 	sessionID, _, err := s.tokens.verify(token)
 	if err != nil {
 		return nil, nil //nolint:nilerr // no session to end is not an error (see above)
@@ -293,7 +293,7 @@ func (s *Service) Logout(ctx context.Context, token string) (*models.User, error
 // request, so the user is fetched with a JOIN in one round trip. With SetOIDCAccessTokens, a trusted OIDC
 // provider's access token is accepted too (see userForAccessToken), and a
 // JWT signed with a registered API key always is (see userForAPIKey).
-func (s *Service) UserForToken(ctx context.Context, token string) (*models.User, error) {
+func (s *Service) UserForToken(ctx context.Context, token string) (*domain.User, error) {
 	if user, handled, err := s.userForAccessToken(ctx, token); handled {
 		return user, err
 	}
@@ -307,7 +307,7 @@ func (s *Service) UserForToken(ctx context.Context, token string) (*models.User,
 		return nil, err
 	}
 
-	user, err := database.One[models.User](ctx, s.db, `
+	user, err := database.One[domain.User](ctx, s.db, `
 		SELECT `+userColumnsOf+` FROM sessions s JOIN users u ON u.id = s.user_id
 		WHERE s.token_hash = $1 AND s.user_id = $2 AND s.expires_at > now()`,
 		hashToken(sessionID), userID)

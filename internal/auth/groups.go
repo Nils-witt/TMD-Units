@@ -7,20 +7,20 @@ import (
 	"github.com/google/uuid"
 
 	"nilswitt.dev/tmd-units/internal/database"
-	"nilswitt.dev/tmd-units/internal/models"
+	"nilswitt.dev/tmd-units/internal/domain"
 )
 
 // ListGroups returns all groups by name, each with its members by username
 // and its units by name.
-func (s *Service) ListGroups(ctx context.Context) ([]models.Group, error) {
-	groups, err := database.All[models.Group](ctx, s.db, `SELECT `+groupColumns+` FROM groups ORDER BY name`)
+func (s *Service) ListGroups(ctx context.Context) ([]domain.Group, error) {
+	groups, err := database.All[domain.Group](ctx, s.db, `SELECT `+groupColumns+` FROM groups ORDER BY name`)
 	if err != nil {
 		return nil, fmt.Errorf("list groups: %w", err)
 	}
 
 	type member struct {
 		GroupID uint `db:"group_id"`
-		models.User
+		domain.User
 	}
 
 	members, err := database.All[member](ctx, s.db, `
@@ -45,9 +45,9 @@ func (s *Service) ListGroups(ctx context.Context) ([]models.Group, error) {
 		return nil, fmt.Errorf("list group units: %w", err)
 	}
 
-	index := make(map[uint]*models.Group, len(groups))
+	index := make(map[uint]*domain.Group, len(groups))
 	for i := range groups {
-		groups[i].Users, groups[i].Units = []models.User{}, []models.Unit{}
+		groups[i].Users, groups[i].Units = []domain.User{}, []domain.Unit{}
 		index[groups[i].ID] = &groups[i]
 	}
 
@@ -59,7 +59,7 @@ func (s *Service) ListGroups(ctx context.Context) ([]models.Group, error) {
 
 	for _, u := range units {
 		if g := index[u.GroupID]; g != nil {
-			g.Units = append(g.Units, models.Unit{ID: u.ID, Name: u.Name})
+			g.Units = append(g.Units, domain.Unit{ID: u.ID, Name: u.Name})
 		}
 	}
 

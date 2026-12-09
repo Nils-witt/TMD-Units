@@ -9,7 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"nilswitt.dev/tmd-units/internal/database"
-	"nilswitt.dev/tmd-units/internal/models"
+	"nilswitt.dev/tmd-units/internal/domain"
 )
 
 // UpsertSynced mirrors a unit of the sync remote remoteID (see internal/sync)
@@ -82,7 +82,7 @@ func (s *Service) UpsertSynced(ctx context.Context, remoteID, id uuid.UUID, in I
 
 // createSyncedTx creates the mirror of the remote's unit id.
 func createSyncedTx(ctx context.Context, tx pgx.Tx, remoteID, id uuid.UUID, in Input) error {
-	unit := models.Unit{ID: id, SyncRemoteID: &remoteID}
+	unit := domain.Unit{ID: id, SyncRemoteID: &remoteID}
 	if err := apply(&unit, in); err != nil {
 		return err
 	}

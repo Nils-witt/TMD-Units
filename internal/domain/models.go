@@ -1,7 +1,10 @@
-// Package models holds the rows of the database tables. The db tags name the
-// columns, which pgx scans rows into by name; fields tagged "-" are loaded by
-// the stores with separate queries.
-package models
+// Package domain holds the entities, their errors and the rules that need no
+// database. It imports no other package of the module.
+//
+// The entities are also the rows of the database tables: the db tags name the
+// columns, which pgx scans rows into by name, and fields tagged "-" are loaded
+// by the stores with separate queries.
+package domain
 
 import (
 	"encoding/json"

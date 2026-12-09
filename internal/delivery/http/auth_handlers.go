@@ -10,7 +10,7 @@ import (
 
 	"nilswitt.dev/tmd-units/internal/audit"
 	"nilswitt.dev/tmd-units/internal/auth"
-	"nilswitt.dev/tmd-units/internal/models"
+	"nilswitt.dev/tmd-units/internal/domain"
 )
 
 // userResponse is the JSON shape of a user; it never includes the password
@@ -29,7 +29,7 @@ type userResponse struct {
 	UpdatedAt time.Time  `json:"updatedAt"`
 }
 
-func (s *Server) toUserResponse(u *models.User) userResponse {
+func (s *Server) toUserResponse(u *domain.User) userResponse {
 	return userResponse{
 		ID:           u.ID,
 		Username:     u.Username,
@@ -43,7 +43,7 @@ func (s *Server) toUserResponse(u *models.User) userResponse {
 	}
 }
 
-func groupRefs(groups []models.Group) []groupRef {
+func groupRefs(groups []domain.Group) []groupRef {
 	refs := make([]groupRef, len(groups))
 	for i, g := range groups {
 		refs[i] = groupRef{ID: g.ID, Name: g.Name}
@@ -55,7 +55,7 @@ func groupRefs(groups []models.Group) []groupRef {
 // adminManaged reports whether u's administrator role is synced from the SSO
 // provider's groups; a change made in the app would be undone at their next
 // sign-in.
-func (s *Server) adminManaged(u *models.User) bool {
+func (s *Server) adminManaged(u *domain.User) bool {
 	return u.SSO() && s.oidc.ManagesAdminRole()
 }
 

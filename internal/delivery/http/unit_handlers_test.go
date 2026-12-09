@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"nilswitt.dev/tmd-units/internal/models"
+	"nilswitt.dev/tmd-units/internal/domain"
 	"nilswitt.dev/tmd-units/internal/units"
 
 	"github.com/google/uuid"
@@ -27,9 +27,9 @@ func TestUnitPatchRequest(t *testing.T) {
 		return units.Input{
 			Name:         unitAlpha,
 			Position:     &units.Position{Latitude: 1, Longitude: 2, Height: &height, Timestamp: ts},
-			Symbol:       &models.UnitSymbol{Grundzeichen: "fahrzeug"},
-			TacticalName: &models.TacticalName{Number: "1"},
-			Attributes:   []models.UnitAttribute{{Key: "a", Type: "boolean", Value: json.RawMessage("true")}},
+			Symbol:       &domain.UnitSymbol{Grundzeichen: "fahrzeug"},
+			TacticalName: &domain.TacticalName{Number: "1"},
+			Attributes:   []domain.UnitAttribute{{Key: "a", Type: "boolean", Value: json.RawMessage("true")}},
 			GroupIDs:     []uint{1, 2},
 		}
 	}
@@ -317,12 +317,12 @@ func TestUnitResponseRequests(t *testing.T) {
 
 	ts := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 
-	resp := toUnitResponse(&models.Unit{Name: unitAlpha, StatusRequests: []models.UnitStatusRequest{{Code: 5, Timestamp: ts}}})
+	resp := toUnitResponse(&domain.Unit{Name: unitAlpha, StatusRequests: []domain.UnitStatusRequest{{Code: 5, Timestamp: ts}}})
 	if len(resp.Requests) != 1 || resp.Requests[0].Code != 5 || resp.Requests[0].AcknowledgedAt != nil {
 		t.Errorf("requests = %+v", resp.Requests)
 	}
 
-	if resp := toUnitResponse(&models.Unit{Name: "Bravo"}); resp.Requests == nil {
+	if resp := toUnitResponse(&domain.Unit{Name: "Bravo"}); resp.Requests == nil {
 		t.Error("requests = null, want []")
 	}
 }
@@ -330,7 +330,7 @@ func TestUnitResponseRequests(t *testing.T) {
 func TestUnitResponseAttributes(t *testing.T) {
 	t.Parallel()
 
-	b, err := json.Marshal(toUnitResponse(&models.Unit{Name: unitAlpha}))
+	b, err := json.Marshal(toUnitResponse(&domain.Unit{Name: unitAlpha}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -339,7 +339,7 @@ func TestUnitResponseAttributes(t *testing.T) {
 		t.Errorf("unit without attributes = %s, want attributes []", b)
 	}
 
-	resp := toUnitResponse(&models.Unit{Name: "Bravo", Attributes: []models.UnitAttribute{{Key: "a", Type: "text", Value: json.RawMessage(`"x"`)}}})
+	resp := toUnitResponse(&domain.Unit{Name: "Bravo", Attributes: []domain.UnitAttribute{{Key: "a", Type: "text", Value: json.RawMessage(`"x"`)}}})
 	if b, _ := json.Marshal(resp.Attributes); string(b) != `[{"key":"a","type":"text","value":"x"}]` {
 		t.Errorf("attributes = %s", b)
 	}

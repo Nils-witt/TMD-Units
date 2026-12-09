@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"nilswitt.dev/tmd-kit/oidcauth"
-	"nilswitt.dev/tmd-units/internal/models"
+	"nilswitt.dev/tmd-units/internal/domain"
 
 	"github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
@@ -124,7 +124,7 @@ func (s *Service) SetOIDCAccessTokens(a *OIDCAccessTokens) { s.accessTokens = a 
 // own tokens, or anything that isn't a JWT at all — is left unhandled for
 // the session lookup. err is non-nil only for a handled token that failed
 // verification or account resolution.
-func (s *Service) userForAccessToken(ctx context.Context, raw string) (user *models.User, handled bool, err error) {
+func (s *Service) userForAccessToken(ctx context.Context, raw string) (user *domain.User, handled bool, err error) {
 	a := s.accessTokens
 	if a == nil {
 		return nil, false, nil
@@ -138,7 +138,7 @@ func (s *Service) userForAccessToken(ctx context.Context, raw string) (user *mod
 	if userID, ok := a.cached(key); ok {
 		// Loaded every time, so a deleted account or changed role applies
 		// right away rather than when the cache entry expires.
-		cached, err := database.One[models.User](ctx, s.db, `SELECT `+userColumns+` FROM users WHERE id = $1`, userID)
+		cached, err := database.One[domain.User](ctx, s.db, `SELECT `+userColumns+` FROM users WHERE id = $1`, userID)
 		if errors.Is(err, database.ErrNotFound) {
 			return nil, true, ErrInvalidSession
 		}

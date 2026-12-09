@@ -6,7 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"nilswitt.dev/tmd-units/internal/models"
+	"nilswitt.dev/tmd-units/internal/domain"
 )
 
 func TestRequireAdmin(t *testing.T) {
@@ -16,12 +16,12 @@ func TestRequireAdmin(t *testing.T) {
 
 	tests := []struct {
 		name string
-		user *models.User
+		user *domain.User
 		want int
 	}{
 		{"no user", nil, http.StatusForbidden},
-		{"regular user", &models.User{Username: "u"}, http.StatusForbidden},
-		{"admin", &models.User{Username: "a", IsAdmin: true}, http.StatusOK},
+		{"regular user", &domain.User{Username: "u"}, http.StatusForbidden},
+		{"admin", &domain.User{Username: "a", IsAdmin: true}, http.StatusOK},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

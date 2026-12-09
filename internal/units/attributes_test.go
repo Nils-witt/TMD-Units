@@ -8,11 +8,11 @@ import (
 	"strings"
 	"testing"
 
-	"nilswitt.dev/tmd-units/internal/models"
+	"nilswitt.dev/tmd-units/internal/domain"
 )
 
-func attr(key, typ, value string) models.UnitAttribute {
-	return models.UnitAttribute{Key: key, Type: typ, Value: json.RawMessage(value)}
+func attr(key, typ, value string) domain.UnitAttribute {
+	return domain.UnitAttribute{Key: key, Type: typ, Value: json.RawMessage(value)}
 }
 
 func TestNormalizeAttributes(t *testing.T) {
@@ -20,22 +20,22 @@ func TestNormalizeAttributes(t *testing.T) {
 
 	tests := []struct {
 		name    string
-		in      []models.UnitAttribute
-		want    []models.UnitAttribute
+		in      []domain.UnitAttribute
+		want    []domain.UnitAttribute
 		wantErr bool
 	}{
 		{name: "nil", in: nil, want: nil},
-		{name: caseEmpty, in: []models.UnitAttribute{}, want: nil},
+		{name: caseEmpty, in: []domain.UnitAttribute{}, want: nil},
 		{
 			name: "every type, canonical and in order",
-			in: []models.UnitAttribute{
+			in: []domain.UnitAttribute{
 				attr(" Kennzeichen ", "text", `"B-RK 1234"`),
 				attr("Sitzplätze", "number", `4.0`),
 				attr("Allrad", "boolean", ` true `),
 				attr("TÜV bis", "date", `" 2027-03-31 "`),
 				attr("Handbuch", "url", `"https://example.com/a?b=c"`),
 			},
-			want: []models.UnitAttribute{
+			want: []domain.UnitAttribute{
 				attr("Kennzeichen", "text", `"B-RK 1234"`),
 				attr("Sitzplätze", "number", `4`),
 				attr("Allrad", "boolean", `true`),
@@ -43,23 +43,23 @@ func TestNormalizeAttributes(t *testing.T) {
 				attr("Handbuch", "url", `"https://example.com/a?b=c"`),
 			},
 		},
-		{name: "multiline text", in: []models.UnitAttribute{attr("a", "text", `"x\n\ty"`)}, want: []models.UnitAttribute{attr("a", "text", `"x\n\ty"`)}},
-		{name: "empty key", in: []models.UnitAttribute{attr(" ", "text", `"x"`)}, wantErr: true},
-		{name: "long key", in: []models.UnitAttribute{attr(strings.Repeat("k", MaxAttributeKeyLength+1), "text", `"x"`)}, wantErr: true},
-		{name: "control in key", in: []models.UnitAttribute{attr("a\x00", "text", `"x"`)}, wantErr: true},
-		{name: "duplicate key ignoring case", in: []models.UnitAttribute{attr("Farbe", "text", `"rot"`), attr("farbe ", "text", `"blau"`)}, wantErr: true},
-		{name: "unknown type", in: []models.UnitAttribute{attr("a", "color", `"red"`)}, wantErr: true},
-		{name: "missing value", in: []models.UnitAttribute{{Key: "a", Type: "text"}}, wantErr: true},
-		{name: "null value", in: []models.UnitAttribute{attr("a", "boolean", `null`)}, wantErr: true},
-		{name: "text not a string", in: []models.UnitAttribute{attr("a", "text", `5`)}, wantErr: true},
-		{name: "long text", in: []models.UnitAttribute{attr("a", "text", `"`+strings.Repeat("x", MaxAttributeTextLength+1)+`"`)}, wantErr: true},
-		{name: "control in text", in: []models.UnitAttribute{attr("a", "text", `"x\u0007"`)}, wantErr: true},
-		{name: "number as string", in: []models.UnitAttribute{attr("a", "number", `"4"`)}, wantErr: true},
-		{name: "boolean as string", in: []models.UnitAttribute{attr("a", "boolean", `"true"`)}, wantErr: true},
-		{name: "invalid date", in: []models.UnitAttribute{attr("a", "date", `"2027-02-30"`)}, wantErr: true},
-		{name: "date with time", in: []models.UnitAttribute{attr("a", "date", `"2027-02-03T10:00:00Z"`)}, wantErr: true},
-		{name: "relative url", in: []models.UnitAttribute{attr("a", "url", `"/docs"`)}, wantErr: true},
-		{name: "javascript url", in: []models.UnitAttribute{attr("a", "url", `"javascript:alert(1)"`)}, wantErr: true},
+		{name: "multiline text", in: []domain.UnitAttribute{attr("a", "text", `"x\n\ty"`)}, want: []domain.UnitAttribute{attr("a", "text", `"x\n\ty"`)}},
+		{name: "empty key", in: []domain.UnitAttribute{attr(" ", "text", `"x"`)}, wantErr: true},
+		{name: "long key", in: []domain.UnitAttribute{attr(strings.Repeat("k", MaxAttributeKeyLength+1), "text", `"x"`)}, wantErr: true},
+		{name: "control in key", in: []domain.UnitAttribute{attr("a\x00", "text", `"x"`)}, wantErr: true},
+		{name: "duplicate key ignoring case", in: []domain.UnitAttribute{attr("Farbe", "text", `"rot"`), attr("farbe ", "text", `"blau"`)}, wantErr: true},
+		{name: "unknown type", in: []domain.UnitAttribute{attr("a", "color", `"red"`)}, wantErr: true},
+		{name: "missing value", in: []domain.UnitAttribute{{Key: "a", Type: "text"}}, wantErr: true},
+		{name: "null value", in: []domain.UnitAttribute{attr("a", "boolean", `null`)}, wantErr: true},
+		{name: "text not a string", in: []domain.UnitAttribute{attr("a", "text", `5`)}, wantErr: true},
+		{name: "long text", in: []domain.UnitAttribute{attr("a", "text", `"`+strings.Repeat("x", MaxAttributeTextLength+1)+`"`)}, wantErr: true},
+		{name: "control in text", in: []domain.UnitAttribute{attr("a", "text", `"x\u0007"`)}, wantErr: true},
+		{name: "number as string", in: []domain.UnitAttribute{attr("a", "number", `"4"`)}, wantErr: true},
+		{name: "boolean as string", in: []domain.UnitAttribute{attr("a", "boolean", `"true"`)}, wantErr: true},
+		{name: "invalid date", in: []domain.UnitAttribute{attr("a", "date", `"2027-02-30"`)}, wantErr: true},
+		{name: "date with time", in: []domain.UnitAttribute{attr("a", "date", `"2027-02-03T10:00:00Z"`)}, wantErr: true},
+		{name: "relative url", in: []domain.UnitAttribute{attr("a", "url", `"/docs"`)}, wantErr: true},
+		{name: "javascript url", in: []domain.UnitAttribute{attr("a", "url", `"javascript:alert(1)"`)}, wantErr: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -88,7 +88,7 @@ func TestNormalizeAttributes(t *testing.T) {
 func TestNormalizeAttributesLimit(t *testing.T) {
 	t.Parallel()
 
-	in := make([]models.UnitAttribute, MaxAttributes+1)
+	in := make([]domain.UnitAttribute, MaxAttributes+1)
 	for i := range in {
 		in[i] = attr(fmt.Sprintf("k%d", i), "boolean", "true")
 	}
@@ -105,7 +105,7 @@ func TestNormalizeAttributesLimit(t *testing.T) {
 func TestNormalizeAttributesCopies(t *testing.T) {
 	t.Parallel()
 
-	in := []models.UnitAttribute{attr(" a ", "number", "1.50")}
+	in := []domain.UnitAttribute{attr(" a ", "number", "1.50")}
 	if _, err := normalizeAttributes(in); err != nil {
 		t.Fatal(err)
 	}
@@ -118,10 +118,10 @@ func TestNormalizeAttributesCopies(t *testing.T) {
 func TestChangedAttributes(t *testing.T) {
 	t.Parallel()
 
-	a := models.Unit{Name: "A", Attributes: []models.UnitAttribute{attr("x", "number", "4")}}
+	a := domain.Unit{Name: "A", Attributes: []domain.UnitAttribute{attr("x", "number", "4")}}
 
 	b := a
-	if err := apply(&b, Input{Name: "A", Attributes: []models.UnitAttribute{attr("x", "number", "4.0")}}); err != nil {
+	if err := apply(&b, Input{Name: "A", Attributes: []domain.UnitAttribute{attr("x", "number", "4.0")}}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -129,7 +129,7 @@ func TestChangedAttributes(t *testing.T) {
 		t.Errorf("same value: changed = %v, want none", got)
 	}
 
-	if err := apply(&b, Input{Name: "A", Attributes: []models.UnitAttribute{attr("x", "number", "5")}}); err != nil {
+	if err := apply(&b, Input{Name: "A", Attributes: []domain.UnitAttribute{attr("x", "number", "5")}}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -150,7 +150,7 @@ func TestChangedAttributes(t *testing.T) {
 	}
 }
 
-func attrsString(attrs []models.UnitAttribute) string {
+func attrsString(attrs []domain.UnitAttribute) string {
 	b, _ := json.Marshal(attrs)
 	return string(b)
 }

@@ -9,12 +9,12 @@ import (
 	"time"
 
 	"nilswitt.dev/tmd-units/internal/database/dbtest"
-	"nilswitt.dev/tmd-units/internal/models"
+	"nilswitt.dev/tmd-units/internal/domain"
 )
 
 // newDBService needs a scratch PostgreSQL database in TEST_DATABASE_URL,
 // e.g. postgres://app:app@localhost:5432/app_test?sslmode=disable.
-func newDBService(t *testing.T) (*Service, *models.User) {
+func newDBService(t *testing.T) (*Service, *domain.User) {
 	t.Helper()
 
 	db := dbtest.Open(t)
@@ -232,7 +232,7 @@ func TestGroups(t *testing.T) {
 	a := dbtest.CreateGroup(t, s.db, prefix+"-a")
 	b := dbtest.CreateGroup(t, s.db, prefix+"-b")
 
-	names := func(u *models.Unit) []string {
+	names := func(u *domain.Unit) []string {
 		var out []string
 		for _, g := range u.Groups {
 			out = append(out, g.Name)
@@ -408,7 +408,7 @@ func TestImport(t *testing.T) {
 
 	group := dbtest.CreateGroup(t, s.db, prefix+"-g")
 
-	existing, err := s.Create(ctx, Input{Name: prefix + "-a", Symbol: &models.UnitSymbol{Grundzeichen: symbolVehicle}}, user)
+	existing, err := s.Create(ctx, Input{Name: prefix + "-a", Symbol: &domain.UnitSymbol{Grundzeichen: symbolVehicle}}, user)
 	if err != nil {
 		t.Fatal(err)
 	}
