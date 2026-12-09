@@ -1,0 +1,194 @@
+package database
+
+import (
+	"context"
+	"crypto/rand"
+	_ "embed"
+	"net/url"
+	"os"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+//go:embed testdata/schema_gorm.sql
+var gormSchema string
+
+// openIsolatedDB opens the database in TEST_DATABASE_URL with a new schema
+// first on the search path, so a test can migrate from scratch while other
+// tests share the public schema. The schema is dropped afterwards. It
+// returns the pool and the schema's name.
+func openIsolatedDB(t *testing.T) (*pgxpool.Pool, string) {
+	t.Helper()
+
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("TEST_DATABASE_URL not set")
+	}
+
+	ctx := t.Context()
+	schema := "migrate_" + strings.ToLower(rand.Text()[:12])
+
+	admin, err := Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(admin.Close)
+
+	if _, err := admin.Exec(ctx, `CREATE SCHEMA `+schema); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		// t.Context is done by now.
+		if _, err := admin.Exec(context.Background(), `DROP SCHEMA `+schema+` CASCADE`); err != nil {
+			t.Error(err)
+		}
+	})
+
+	u, err := url.Parse(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	q := u.Query()
+	q.Set("search_path", schema)
+	u.RawQuery = q.Encode()
+
+	db, err := Open(ctx, u.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(db.Close)
+
+	return db, schema
+}
+
+func TestMigrateIsIdempotent(t *testing.T) {
+	t.Parallel()
+
+	db, _ := openIsolatedDB(t)
+
+	for range 2 {
+		if err := Migrate(t.Context(), db); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// Instances starting together against an empty database must not race:
+// AutoMigrate did, failing on a duplicate pg_type key.
+func TestMigrateConcurrently(t *testing.T) {
+	t.Parallel()
+
+	db, _ := openIsolatedDB(t)
+
+	const instances = 4
+
+	errs := make([]error, instances)
+
+	var wg sync.WaitGroup
+	for i := range instances {
+		wg.Go(func() { errs[i] = Migrate(t.Context(), db) })
+	}
+
+	wg.Wait()
+
+	for _, err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// The baseline must adopt a database the last GORM release migrated without
+// changing it, and leave a new database with the same schema.
+func TestMigrateAdoptsGormSchema(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+
+	adopted, adoptedSchema := openIsolatedDB(t)
+	if _, err := adopted.Exec(ctx, gormSchema); err != nil {
+		t.Fatal(err)
+	}
+
+	before := describeSchema(t, adopted, adoptedSchema)
+
+	for range 2 {
+		if err := Migrate(ctx, adopted); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	after := describeSchema(t, adopted, adoptedSchema)
+	if diff := diffLines(withoutGoose(before), withoutGoose(after)); diff != "" {
+		t.Errorf("migrating the GORM schema changed it:\n%s", diff)
+	}
+
+	fresh, freshSchema := openIsolatedDB(t)
+	if err := Migrate(ctx, fresh); err != nil {
+		t.Fatal(err)
+	}
+
+	if diff := diffLines(after, describeSchema(t, fresh, freshSchema)); diff != "" {
+		t.Errorf("a new database differs from the adopted GORM one:\n%s", diff)
+	}
+}
+
+// describeSchema lists the schema's columns, indexes and constraints, one
+// sorted line each, with the schema's name left out.
+func describeSchema(t *testing.T, db *pgxpool.Pool, schema string) []string {
+	t.Helper()
+
+	lines, err := Column[string](t.Context(), db, `
+		SELECT format('column %s.%s %s null=%s default=%s', table_name, column_name, data_type, is_nullable,
+			coalesce(column_default, '-'))
+		FROM information_schema.columns WHERE table_schema = $1
+		UNION ALL
+		SELECT format('index %s', indexdef) FROM pg_indexes WHERE schemaname = $1
+		UNION ALL
+		SELECT format('constraint %s %s %s', conrelid::regclass, conname, pg_get_constraintdef(oid))
+		FROM pg_constraint WHERE connamespace = $1::regnamespace`, schema)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for i, l := range lines {
+		lines[i] = strings.ReplaceAll(l, schema+".", "")
+	}
+
+	slices.Sort(lines)
+
+	return lines
+}
+
+// withoutGoose leaves out goose's version table, which only the migrated
+// schema has.
+func withoutGoose(lines []string) []string {
+	return slices.DeleteFunc(slices.Clone(lines), func(l string) bool { return strings.Contains(l, "goose_db_version") })
+}
+
+// diffLines returns the lines only one of a and b has, marked - and +.
+func diffLines(a, b []string) string {
+	var out strings.Builder
+
+	for _, l := range a {
+		if !slices.Contains(b, l) {
+			out.WriteString("- " + l + "\n")
+		}
+	}
+
+	for _, l := range b {
+		if !slices.Contains(a, l) {
+			out.WriteString("+ " + l + "\n")
+		}
+	}
+
+	return out.String()
+}

@@ -5,12 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 	"unicode/utf8"
 
-	"nilswitt.dev/tmd-units/internal/models"
+	"github.com/jackc/pgx/v5"
 
-	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
+	"nilswitt.dev/tmd-units/internal/database"
+	"nilswitt.dev/tmd-units/internal/models"
 )
 
 // Account limits.
@@ -30,14 +31,15 @@ var (
 	ErrPasswordTooLong  = fmt.Errorf("password must be at most %d bytes", MaxPasswordBytes)
 )
 
-// byName orders preloaded groups.
-func byName(db *gorm.DB) *gorm.DB { return db.Order("name") }
-
 // ListUsers returns all accounts with their groups, ordered by username.
 func (s *Service) ListUsers(ctx context.Context) ([]models.User, error) {
-	var users []models.User
-	if err := s.db.WithContext(ctx).Preload("Groups", byName).Order("username").Find(&users).Error; err != nil {
+	users, err := database.All[models.User](ctx, s.db, `SELECT `+userColumns+` FROM users ORDER BY username`)
+	if err != nil {
 		return nil, fmt.Errorf("list users: %w", err)
+	}
+
+	if err := loadUserGroups(ctx, s.db, users); err != nil {
+		return nil, err
 	}
 
 	return users, nil
@@ -45,18 +47,7 @@ func (s *Service) ListUsers(ctx context.Context) ([]models.User, error) {
 
 // GetUser returns the account with id and its groups, or ErrUserNotFound.
 func (s *Service) GetUser(ctx context.Context, id uint) (*models.User, error) {
-	var user models.User
-
-	err := s.db.WithContext(ctx).Preload("Groups", byName).First(&user, id).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, ErrUserNotFound
-	}
-
-	if err != nil {
-		return nil, fmt.Errorf("get user %d: %w", id, err)
-	}
-
-	return &user, nil
+	return getUser(ctx, s.db, id, "")
 }
 
 // CreateUser creates a local account that signs in with a password.
@@ -81,9 +72,15 @@ func (s *Service) createUser(ctx context.Context, username, password string, isA
 		return nil, err
 	}
 
-	user := &models.User{Username: username, PasswordHash: hash, IsAdmin: isAdmin}
-	if err := s.db.WithContext(ctx).Create(user).Error; err != nil {
-		if errors.Is(err, gorm.ErrDuplicatedKey) {
+	now := time.Now()
+	user := &models.User{Username: username, PasswordHash: hash, IsAdmin: isAdmin, CreatedAt: now, UpdatedAt: now, Groups: []models.Group{}}
+
+	err = s.db.QueryRow(ctx, `
+		INSERT INTO users (username, password_hash, is_admin, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $4) RETURNING id`,
+		user.Username, user.PasswordHash, user.IsAdmin, now).Scan(&user.ID)
+	if err != nil {
+		if database.IsUniqueViolation(err) {
 			return nil, ErrUsernameTaken
 		}
 
@@ -110,47 +107,51 @@ func (s *Service) UpdateUser(ctx context.Context, id uint, isAdmin bool, passwor
 		}
 	}
 
-	var user models.User
+	var user *models.User
 
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Preload("Groups", byName).First(&user, id).Error; err != nil {
+	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		var err error
+		if user, err = getUser(ctx, tx, id, " FOR UPDATE"); err != nil {
 			return err
 		}
 
 		user.IsAdmin = isAdmin
+		user.UpdatedAt = time.Now()
+
 		if hash != "" {
 			user.PasswordHash = hash
 
-			if err := tx.Where("user_id = ?", id).Delete(&models.Session{}).Error; err != nil {
+			if _, err := tx.Exec(ctx, `DELETE FROM sessions WHERE user_id = $1`, id); err != nil {
 				return err
 			}
 		}
 		// Memberships only change at SSO sign-in.
-		return tx.Omit(clause.Associations).Save(&user).Error
+		_, err = tx.Exec(ctx, `UPDATE users SET is_admin = $2, password_hash = $3, updated_at = $4 WHERE id = $1`,
+			id, user.IsAdmin, user.PasswordHash, user.UpdatedAt)
+
+		return err
 	})
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, ErrUserNotFound
+	if errors.Is(err, ErrUserNotFound) {
+		return nil, err
 	}
 
 	if err != nil {
 		return nil, fmt.Errorf("update user %d: %w", id, err)
 	}
 
-	return &user, nil
+	return user, nil
 }
 
 // DeleteUser removes the user and returns them as they were; their sessions
 // go with them (ON DELETE CASCADE).
 func (s *Service) DeleteUser(ctx context.Context, id uint) (*models.User, error) {
-	var user models.User
-
-	res := s.db.WithContext(ctx).Clauses(clause.Returning{}).Delete(&user, id)
-	if res.Error != nil {
-		return nil, fmt.Errorf("delete user %d: %w", id, res.Error)
+	user, err := database.One[models.User](ctx, s.db, `DELETE FROM users WHERE id = $1 RETURNING `+userColumns, id)
+	if errors.Is(err, database.ErrNotFound) {
+		return nil, ErrUserNotFound
 	}
 
-	if res.RowsAffected == 0 {
-		return nil, ErrUserNotFound
+	if err != nil {
+		return nil, fmt.Errorf("delete user %d: %w", id, err)
 	}
 
 	return &user, nil

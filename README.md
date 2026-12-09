@@ -1,6 +1,6 @@
 # TMD-Units (tmd-units)
 
-The TMD units server (module `nilswitt.dev/tmd-units`, binary `units`): a Go web server (net/http + GORM + PostgreSQL) with JWT-based login (`Authorization: Bearer` tokens backed by revocable server-side sessions). The UI in `frontend/` (Vite + React, MUI, React Router, TanStack Query, i18next with English and German) follows the structure of [TMD-Tiles](https://github.com/Nils-witt/TMD-Tiles)'s frontend and is built and embedded into the Go binary.
+The TMD units server (module `nilswitt.dev/tmd-units`, binary `units`): a Go web server (net/http + pgx + PostgreSQL, migrated with goose) with JWT-based login (`Authorization: Bearer` tokens backed by revocable server-side sessions). The UI in `frontend/` (Vite + React, MUI, React Router, TanStack Query, i18next with English and German) follows the structure of [TMD-Tiles](https://github.com/Nils-witt/TMD-Tiles)'s frontend and is built and embedded into the Go binary.
 
 In the TMD stack it is the units server of Universam: the [TMD-API](https://github.com/Nils-witt/TMD-API) follows its units' FMS statuses and positions, and dispatch systems alarm units through it. To run it behind a reverse proxy (TLS, forwarded headers, WebSockets, rate limiting), see [docs/REVERSE-PROXY.md](docs/REVERSE-PROXY.md).
 
@@ -39,6 +39,8 @@ ADMIN_PASSWORD=change-me go run ./cmd/units         # run on :8080
 ```
 
 On startup, if no account is an administrator (on first start, or after SSO group sync revoked the role from everyone), a local administrator is created from `ADMIN_USERNAME` (default `admin`) and `ADMIN_PASSWORD`. Existing accounts are never promoted: if `ADMIN_USERNAME` is taken, the server logs a warning and you need to pick an unused name. With SSO configured, `ADMIN_PASSWORD` is optional: without it no local account is created, and administrators come from `OIDC_ADMIN_GROUP` (see below); if that isn't set either, the server logs a warning that nobody can manage users. Without SSO, startup fails if there is no administrator and no `ADMIN_PASSWORD`.
+
+On startup the server also migrates the database: the versioned migrations in `internal/database/migrations` run with [goose](https://github.com/pressly/goose), and instances starting together wait for the one migrating. A database the GORM releases created is adopted as it is, if the last GORM release has run on it; see [Upgrading](docs/UPGRADING.md).
 
 ## Users and SSO
 

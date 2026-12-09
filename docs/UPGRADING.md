@@ -1,5 +1,19 @@
 # Upgrading
 
+## To the goose migrations release
+
+The server now migrates its database with versioned [goose](https://github.com/pressly/goose) migrations instead of
+GORM's AutoMigrate. On start it applies the missing ones, recorded in the table `goose_db_version`; instances
+starting together wait for the one migrating.
+
+The first migration is a baseline of the schema the last GORM release left: it adopts such a database without
+changing it, and creates the schema in an empty one. It no longer runs the one-time conversions the GORM releases
+ran on every start (the first entry of each unit's position history, and moving the statuses 0, 5 and 9 into
+status requests). A database that hasn't been started with the last GORM release since those conversions arrived
+must first be: start the last GORM build (`main` before this release) once against it, then this one.
+
+Rolling back to a GORM build works: the schema is the same, and GORM ignores `goose_db_version`.
+
 ## To the tmd-kit release
 
 The units server now uses the packages the TMD services share (tmd-kit) for its identity, logs, health checks and

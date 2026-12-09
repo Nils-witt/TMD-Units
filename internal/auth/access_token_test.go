@@ -5,14 +5,12 @@ import (
 	"crypto/sha256"
 	"errors"
 	"maps"
-	"os"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"nilswitt.dev/tmd-units/internal/database"
-	"nilswitt.dev/tmd-units/internal/models"
+	"nilswitt.dev/tmd-units/internal/database/dbtest"
 )
 
 // newTestAccessTokens returns an authenticator trusting a fake provider for
@@ -195,15 +193,7 @@ func TestAccessTokenCacheExpiry(t *testing.T) {
 func TestUserForAccessToken(t *testing.T) {
 	t.Parallel()
 
-	dsn := os.Getenv("TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("TEST_DATABASE_URL not set")
-	}
-
-	db, err := database.Connect(dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
+	db := dbtest.Open(t)
 
 	s, err := NewService(db, time.Hour, []byte(strings.Repeat("k", MinJWTSecretLength)))
 	if err != nil {
@@ -259,7 +249,7 @@ func TestUserForAccessToken(t *testing.T) {
 		t.Fatalf("deleted user: err = %v, want ErrInvalidSession", err)
 	}
 
-	if err := db.Where("name = ?", group).Delete(&models.Group{}).Error; err != nil {
+	if _, err := db.Exec(t.Context(), `DELETE FROM groups WHERE name = $1`, group); err != nil {
 		t.Fatal(err)
 	}
 }

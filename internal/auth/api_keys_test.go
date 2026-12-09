@@ -6,13 +6,11 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
-	"os"
 	"strings"
 	"testing"
 	"time"
 
-	"nilswitt.dev/tmd-units/internal/database"
-	"nilswitt.dev/tmd-units/internal/models"
+	"nilswitt.dev/tmd-units/internal/database/dbtest"
 
 	"github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
@@ -87,15 +85,7 @@ func TestSignAPIKeyToken(t *testing.T) {
 func TestAPIKeyAuthentication(t *testing.T) {
 	t.Parallel()
 
-	dsn := os.Getenv("TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("TEST_DATABASE_URL not set")
-	}
-
-	db, err := database.Connect(dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
+	db := dbtest.Open(t)
 
 	s, err := NewService(db, time.Hour, []byte(strings.Repeat("k", MinJWTSecretLength)))
 	if err != nil {
@@ -104,10 +94,7 @@ func TestAPIKeyAuthentication(t *testing.T) {
 
 	ctx := t.Context()
 
-	user := &models.User{Username: "apikey-" + rand.Text()[:8]}
-	if err := db.Create(user).Error; err != nil {
-		t.Fatal(err)
-	}
+	user := dbtest.CreateUser(t, db, "apikey-"+rand.Text()[:8])
 
 	key, pub := testRSAKey(t, 2048)
 	other, _ := testRSAKey(t, 2048)

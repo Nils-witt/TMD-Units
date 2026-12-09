@@ -3,13 +3,12 @@ package units
 import (
 	"crypto/rand"
 	"errors"
-	"os"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"nilswitt.dev/tmd-units/internal/database"
+	"nilswitt.dev/tmd-units/internal/database/dbtest"
 	"nilswitt.dev/tmd-units/internal/models"
 )
 
@@ -18,22 +17,9 @@ import (
 func newDBService(t *testing.T) (*Service, *models.User) {
 	t.Helper()
 
-	dsn := os.Getenv("TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("TEST_DATABASE_URL not set")
-	}
+	db := dbtest.Open(t)
 
-	db, err := database.Connect(dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	user := &models.User{Username: rand.Text()[:8] + "-units"}
-	if err := db.Create(user).Error; err != nil {
-		t.Fatal(err)
-	}
-
-	return NewService(db), user
+	return NewService(db), dbtest.CreateUser(t, db, rand.Text()[:8]+"-units")
 }
 
 func TestPatchWithoutChangesWritesNothing(t *testing.T) {
@@ -243,14 +229,8 @@ func TestGroups(t *testing.T) {
 	ctx := t.Context()
 
 	prefix := rand.Text()[:8]
-	a := models.Group{Name: prefix + "-a"}
-
-	b := models.Group{Name: prefix + "-b"}
-	for _, g := range []*models.Group{&a, &b} {
-		if err := s.db.Create(g).Error; err != nil {
-			t.Fatal(err)
-		}
-	}
+	a := dbtest.CreateGroup(t, s.db, prefix+"-a")
+	b := dbtest.CreateGroup(t, s.db, prefix+"-b")
 
 	names := func(u *models.Unit) []string {
 		var out []string
@@ -301,7 +281,7 @@ func TestGroups(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := s.db.Delete(&a).Error; err != nil {
+	if _, err := s.db.Exec(ctx, `DELETE FROM groups WHERE id = $1`, a.ID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -418,40 +398,6 @@ func TestStatusRequests(t *testing.T) {
 	}
 }
 
-//nolint:paralleltest // runs the startup migration, which other tests' connections must not run at the same time.
-func TestConnectMovesRequestStatuses(t *testing.T) {
-	s, user := newDBService(t)
-	ctx := t.Context()
-
-	ts := time.Now().UTC().Truncate(time.Second)
-
-	unit, err := s.Create(ctx, Input{Name: rand.Text()[:8] + "-legacy"}, user)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// As stored before requests existed.
-	if err := s.db.Model(&models.Unit{}).Where("id = ?", unit.ID).Updates(map[string]any{"status": 5, "status_timestamp": ts}).Error; err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err := database.Connect(os.Getenv("TEST_DATABASE_URL")); err != nil {
-		t.Fatal(err)
-	}
-
-	got, err := s.Get(ctx, unit.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if got.Status != nil || got.StatusTimestamp != nil {
-		t.Errorf("status = %v, want none", *got.Status)
-	}
-
-	if len(got.StatusRequests) != 1 || got.StatusRequests[0].Code != 5 || !got.StatusRequests[0].Timestamp.Equal(ts) || got.StatusRequests[0].AcknowledgedAt != nil {
-		t.Errorf("requests = %+v, want a pending 5 at %s", got.StatusRequests, ts)
-	}
-}
-
 func TestImport(t *testing.T) {
 	t.Parallel()
 
@@ -460,10 +406,7 @@ func TestImport(t *testing.T) {
 
 	prefix := rand.Text()[:8]
 
-	group := models.Group{Name: prefix + "-g"}
-	if err := s.db.Create(&group).Error; err != nil {
-		t.Fatal(err)
-	}
+	group := dbtest.CreateGroup(t, s.db, prefix+"-g")
 
 	existing, err := s.Create(ctx, Input{Name: prefix + "-a", Symbol: &models.UnitSymbol{Grundzeichen: symbolVehicle}}, user)
 	if err != nil {
@@ -535,7 +478,7 @@ func TestImport(t *testing.T) {
 	}
 
 	var count int64
-	if err := s.db.Model(&models.Unit{}).Where("name = ?", prefix+"-d").Count(&count).Error; err != nil || count != 0 {
+	if err := s.db.QueryRow(ctx, `SELECT count(*) FROM units WHERE name = $1`, prefix+"-d").Scan(&count); err != nil || count != 0 {
 		t.Errorf("after failed imports: %d units named %s-d, err = %v; want none", count, prefix, err)
 	}
 }

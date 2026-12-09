@@ -3,13 +3,12 @@ package auth
 import (
 	"crypto/rand"
 	"errors"
-	"os"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"nilswitt.dev/tmd-units/internal/database"
+	"nilswitt.dev/tmd-units/internal/database/dbtest"
 	"nilswitt.dev/tmd-units/internal/models"
 )
 
@@ -18,15 +17,7 @@ import (
 func TestCreateToken(t *testing.T) {
 	t.Parallel()
 
-	dsn := os.Getenv("TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("TEST_DATABASE_URL not set")
-	}
-
-	db, err := database.Connect(dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
+	db := dbtest.Open(t)
 
 	s, err := NewService(db, time.Hour, []byte(strings.Repeat("k", MinJWTSecretLength)))
 	if err != nil {
@@ -106,7 +97,7 @@ func TestCreateToken(t *testing.T) {
 	}
 
 	var loginSession models.Session
-	if err := db.Where("user_id = ? AND NOT api_token", user.ID).First(&loginSession).Error; err != nil {
+	if err := db.QueryRow(ctx, `SELECT id FROM sessions WHERE user_id = $1 AND NOT api_token`, user.ID).Scan(&loginSession.ID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -174,15 +165,7 @@ func TestValidatePassword(t *testing.T) {
 func TestLogout(t *testing.T) {
 	t.Parallel()
 
-	dsn := os.Getenv("TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("TEST_DATABASE_URL not set")
-	}
-
-	db, err := database.Connect(dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
+	db := dbtest.Open(t)
 
 	s, err := NewService(db, time.Hour, []byte(strings.Repeat("k", MinJWTSecretLength)))
 	if err != nil {

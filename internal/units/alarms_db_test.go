@@ -94,7 +94,7 @@ func TestRecordAlarm(t *testing.T) {
 	}
 
 	var left int64
-	if err := s.db.Table("unit_alarms").Where("unit_id = ?", unit.ID).Count(&left).Error; err != nil || left != 0 {
+	if err := s.db.QueryRow(ctx, `SELECT count(*) FROM unit_alarms WHERE unit_id = $1`, unit.ID).Scan(&left); err != nil || left != 0 {
 		t.Errorf("after delete: %d alarms left, err = %v; want 0", left, err)
 	}
 }

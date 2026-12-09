@@ -16,7 +16,7 @@ import (
 
 	"github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
-	"gorm.io/gorm"
+	"nilswitt.dev/tmd-units/internal/database"
 )
 
 // accessTokenCacheTTL bounds how long a verified access token's resolved
@@ -138,10 +138,8 @@ func (s *Service) userForAccessToken(ctx context.Context, raw string) (user *mod
 	if userID, ok := a.cached(key); ok {
 		// Loaded every time, so a deleted account or changed role applies
 		// right away rather than when the cache entry expires.
-		var cached models.User
-
-		err := s.db.WithContext(ctx).First(&cached, userID).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) {
+		cached, err := database.One[models.User](ctx, s.db, `SELECT `+userColumns+` FROM users WHERE id = $1`, userID)
+		if errors.Is(err, database.ErrNotFound) {
 			return nil, true, ErrInvalidSession
 		}
 

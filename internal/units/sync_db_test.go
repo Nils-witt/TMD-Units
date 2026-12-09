@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"nilswitt.dev/tmd-units/internal/database/dbtest"
 	"nilswitt.dev/tmd-units/internal/models"
 
 	"github.com/google/uuid"
@@ -18,9 +19,7 @@ func TestUpsertSynced(t *testing.T) {
 	ctx := t.Context()
 
 	remote := models.SyncRemote{ID: uuid.New(), Name: "remote", BaseURL: "https://remote.example", PollIntervalSec: 60, Enabled: true}
-	if err := s.db.Create(&remote).Error; err != nil {
-		t.Fatal(err)
-	}
+	dbtest.CreateSyncRemote(t, s.db, &remote)
 
 	events, unsubscribe := s.Subscribe()
 	defer unsubscribe()
@@ -129,16 +128,14 @@ func TestDeletingRemoteKeepsUnitsAsLocal(t *testing.T) {
 	ctx := t.Context()
 
 	remote := models.SyncRemote{ID: uuid.New(), Name: "gone", BaseURL: "https://remote.example", PollIntervalSec: 60}
-	if err := s.db.Create(&remote).Error; err != nil {
-		t.Fatal(err)
-	}
+	dbtest.CreateSyncRemote(t, s.db, &remote)
 
 	id := uuid.New()
 	if _, err := s.UpsertSynced(ctx, remote.ID, id, Input{Name: rand.Text()[:8] + "-orphan"}); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := s.db.Delete(&remote).Error; err != nil {
+	if _, err := s.db.Exec(ctx, `DELETE FROM sync_remotes WHERE id = $1`, remote.ID); err != nil {
 		t.Fatal(err)
 	}
 

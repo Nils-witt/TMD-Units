@@ -17,8 +17,7 @@ import (
 	"github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
 	"github.com/google/uuid"
-	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
+	"nilswitt.dev/tmd-units/internal/database"
 )
 
 const (
@@ -75,9 +74,13 @@ func (s *Service) CreateAPIKey(ctx context.Context, userID uint, id uuid.UUID, n
 		return nil, err
 	}
 
-	key := &models.APIKey{ID: id, UserID: user.ID, Name: name, PublicKeyPEM: publicKeyPEM}
-	if err := s.db.WithContext(ctx).Create(key).Error; err != nil {
-		if errors.Is(err, gorm.ErrDuplicatedKey) {
+	key := &models.APIKey{ID: id, UserID: user.ID, Name: name, PublicKeyPEM: publicKeyPEM, CreatedAt: time.Now()}
+
+	_, err = s.db.Exec(ctx, `
+		INSERT INTO api_keys (id, user_id, name, public_key_pem, created_at) VALUES ($1, $2, $3, $4, $5)`,
+		key.ID, key.UserID, key.Name, key.PublicKeyPEM, key.CreatedAt)
+	if err != nil {
+		if database.IsUniqueViolation(err) {
 			return nil, ErrAPIKeyExists
 		}
 
@@ -93,12 +96,8 @@ func (s *Service) ListAPIKeys(ctx context.Context, userID uint) ([]models.APIKey
 		return nil, err
 	}
 
-	var keys []models.APIKey
-
-	err := s.db.WithContext(ctx).
-		Where("user_id = ?", userID).
-		Order("created_at DESC").
-		Find(&keys).Error
+	keys, err := database.All[models.APIKey](ctx, s.db,
+		`SELECT `+apiKeyColumns+` FROM api_keys WHERE user_id = $1 ORDER BY created_at DESC`, userID)
 	if err != nil {
 		return nil, fmt.Errorf("list api keys of user %d: %w", userID, err)
 	}
@@ -109,15 +108,14 @@ func (s *Service) ListAPIKeys(ctx context.Context, userID uint) ([]models.APIKey
 // DeleteAPIKey removes the user's API key with keyID and returns it as it
 // was. JWTs signed with it stop working right away.
 func (s *Service) DeleteAPIKey(ctx context.Context, userID uint, keyID uuid.UUID) (*models.APIKey, error) {
-	var key models.APIKey
-
-	res := s.db.WithContext(ctx).Clauses(clause.Returning{}).Where("user_id = ? AND id = ?", userID, keyID).Delete(&key)
-	if res.Error != nil {
-		return nil, fmt.Errorf("delete api key %s: %w", keyID, res.Error)
+	key, err := database.One[models.APIKey](ctx, s.db,
+		`DELETE FROM api_keys WHERE user_id = $1 AND id = $2 RETURNING `+apiKeyColumns, userID, keyID)
+	if errors.Is(err, database.ErrNotFound) {
+		return nil, ErrAPIKeyNotFound
 	}
 
-	if res.RowsAffected == 0 {
-		return nil, ErrAPIKeyNotFound
+	if err != nil {
+		return nil, fmt.Errorf("delete api key %s: %w", keyID, err)
 	}
 
 	return &key, nil
@@ -137,10 +135,16 @@ func (s *Service) userForAPIKey(ctx context.Context, raw string) (user *models.U
 		return nil, false, nil //nolint:nilerr // not an API-key JWT: the other authenticators try it
 	}
 
-	var key models.APIKey
+	type keyUser struct {
+		PublicKeyPEM string `db:"public_key_pem"`
+		models.User
+	}
 
-	err = s.db.WithContext(ctx).Joins("User").Where("api_keys.id = ?", keyID).First(&key).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
+	key, err := database.One[keyUser](ctx, s.db, `
+		SELECT k.public_key_pem, `+userColumnsOf+`
+		FROM api_keys k JOIN users u ON u.id = k.user_id
+		WHERE k.id = $1`, keyID)
+	if errors.Is(err, database.ErrNotFound) {
 		return nil, true, ErrInvalidSession
 	}
 
@@ -168,9 +172,10 @@ func (s *Service) userForAPIKey(ctx context.Context, raw string) (user *models.U
 		return nil, true, ErrInvalidSession
 	}
 
-	err = s.db.WithContext(ctx).Model(&models.APIKey{}).
-		Where("id = ? AND (last_used_at IS NULL OR last_used_at < ?)", keyID, time.Now().Add(-apiKeyLastUsedInterval)).
-		Update("last_used_at", time.Now()).Error
+	_, err = s.db.Exec(ctx, `
+		UPDATE api_keys SET last_used_at = now()
+		WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < $2)`,
+		keyID, time.Now().Add(-apiKeyLastUsedInterval))
 	if err != nil {
 		slog.Warn("record api key use", "key", keyID, "err", err)
 	}

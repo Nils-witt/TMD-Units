@@ -3,12 +3,11 @@ package auth
 import (
 	"crypto/rand"
 	"errors"
-	"os"
 	"strings"
 	"testing"
 	"time"
 
-	"nilswitt.dev/tmd-units/internal/database"
+	"nilswitt.dev/tmd-units/internal/database/dbtest"
 )
 
 // TestReplaceServiceToken needs a scratch PostgreSQL database in
@@ -16,15 +15,7 @@ import (
 func TestReplaceServiceToken(t *testing.T) {
 	t.Parallel()
 
-	dsn := os.Getenv("TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("TEST_DATABASE_URL not set")
-	}
-
-	db, err := database.Connect(dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
+	db := dbtest.Open(t)
 
 	s, err := NewService(db, time.Hour, []byte(strings.Repeat("k", MinJWTSecretLength)))
 	if err != nil {

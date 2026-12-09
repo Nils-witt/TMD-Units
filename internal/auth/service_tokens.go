@@ -7,10 +7,10 @@ import (
 	"strings"
 	"time"
 
-	"nilswitt.dev/tmd-units/internal/models"
+	"github.com/jackc/pgx/v5"
 
-	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
+	"nilswitt.dev/tmd-units/internal/database"
+	"nilswitt.dev/tmd-units/internal/models"
 )
 
 // ServiceUserPrefix starts the username of the account a service gets its
@@ -50,13 +50,13 @@ func (s *Service) ReplaceServiceToken(ctx context.Context, client, instance stri
 
 	var created *newSession
 
-	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		user, err := ensureServiceUser(tx, username)
+	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		user, err := ensureServiceUser(ctx, tx, username)
 		if err != nil {
 			return err
 		}
 
-		if err := tx.Where("user_id = ? AND api_token AND name = ?", user.ID, name).Delete(&models.Session{}).Error; err != nil {
+		if _, err := tx.Exec(ctx, `DELETE FROM sessions WHERE user_id = $1 AND api_token AND name = $2`, user.ID, name); err != nil {
 			return fmt.Errorf("delete old service token: %w", err)
 		}
 
@@ -78,13 +78,16 @@ func (s *Service) ReplaceServiceToken(ctx context.Context, client, instance stri
 
 // ensureServiceUser returns the service account username, creating it if
 // needed. Two instances asking at once both end up with the same account.
-func ensureServiceUser(tx *gorm.DB, username string) (*models.User, error) {
-	if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&models.User{Username: username}).Error; err != nil {
+func ensureServiceUser(ctx context.Context, tx pgx.Tx, username string) (*models.User, error) {
+	_, err := tx.Exec(ctx, `
+		INSERT INTO users (username, password_hash, is_admin, created_at, updated_at)
+		VALUES ($1, '', false, now(), now()) ON CONFLICT DO NOTHING`, username)
+	if err != nil {
 		return nil, fmt.Errorf("create service account: %w", err)
 	}
 
-	var user models.User
-	if err := tx.Where("username = ?", username).First(&user).Error; err != nil {
+	user, err := database.One[models.User](ctx, tx, `SELECT `+userColumns+` FROM users WHERE username = $1`, username)
+	if err != nil {
 		return nil, fmt.Errorf("get service account: %w", err)
 	}
 	// An account someone made by hand under that name must not be handed

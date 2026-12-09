@@ -14,12 +14,12 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/jackc/pgx/v5"
+	"nilswitt.dev/tmd-units/internal/database"
 	"nilswitt.dev/tmd-units/internal/models"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/oauth2"
-	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 )
 
 // OIDCCallbackPath is where the provider sends the browser back after
@@ -290,40 +290,33 @@ func (s *Service) syncOIDCGroups(ctx context.Context, user *models.User, id OIDC
 
 	var groups []models.Group
 
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		var err error
-		if groups, err = ensureGroups(tx, id.Groups); err != nil {
+		if groups, err = ensureGroups(ctx, tx, id.Groups); err != nil {
 			return err
 		}
 
 		ids := make([]uint, len(groups))
-
-		memberships := make([]models.UserGroup, len(groups))
 		for i, g := range groups {
 			ids[i] = g.ID
-			memberships[i] = models.UserGroup{UserID: user.ID, GroupID: g.ID}
 		}
 
-		leave := tx.Where("user_id = ?", user.ID)
-		if len(ids) > 0 {
-			leave = leave.Where("group_id NOT IN ?", ids)
-		}
-
-		if err := leave.Delete(&models.UserGroup{}).Error; err != nil {
+		if _, err := tx.Exec(ctx, `DELETE FROM user_groups WHERE user_id = $1 AND group_id <> ALL($2)`, user.ID, ids); err != nil {
 			return err
 		}
 
-		if len(memberships) > 0 {
-			if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&memberships).Error; err != nil {
-				return err
-			}
+		_, err = tx.Exec(ctx, `
+			INSERT INTO user_groups (user_id, group_id) SELECT $1, unnest($2::bigint[])
+			ON CONFLICT DO NOTHING`, user.ID, ids)
+		if err != nil {
+			return err
 		}
 
 		if adminChanged {
-			return tx.Model(user).Update("is_admin", *id.IsAdmin).Error
+			_, err = tx.Exec(ctx, `UPDATE users SET is_admin = $2, updated_at = now() WHERE id = $1`, user.ID, *id.IsAdmin)
 		}
 
-		return nil
+		return err
 	})
 	if err != nil {
 		return fmt.Errorf("sync oidc groups of %q: %w", user.Username, err)
@@ -340,36 +333,36 @@ func (s *Service) syncOIDCGroups(ctx context.Context, user *models.User, id OIDC
 
 // ensureGroups returns the groups with the given names, sorted by name,
 // creating those that don't exist yet.
-func ensureGroups(tx *gorm.DB, names []string) ([]models.Group, error) {
+func ensureGroups(ctx context.Context, tx pgx.Tx, names []string) ([]models.Group, error) {
 	if len(names) == 0 {
 		return []models.Group{}, nil
 	}
 
-	var groups []models.Group
-	if err := tx.Where("name IN ?", names).Order("name").Find(&groups).Error; err != nil {
-		return nil, err
+	find := func() ([]models.Group, error) {
+		return database.All[models.Group](ctx, tx, `SELECT `+groupColumns+` FROM groups WHERE name = ANY($1) ORDER BY name`, names)
 	}
 
-	if len(groups) == len(names) {
-		return groups, nil
+	groups, err := find()
+	if err != nil || len(groups) == len(names) {
+		return groups, err
 	}
 
-	var missing []models.Group
+	var missing []string
 
 	for _, name := range names {
 		if !slices.ContainsFunc(groups, func(g models.Group) bool { return g.Name == name }) {
-			missing = append(missing, models.Group{Name: name})
+			missing = append(missing, name)
 		}
 	}
 	// A concurrent sign-in may create the same group first.
-	if err := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "name"}}, DoNothing: true}).Create(&missing).Error; err != nil {
+	_, err = tx.Exec(ctx, `
+		INSERT INTO groups (name, created_at, updated_at) SELECT unnest($1::text[]), now(), now()
+		ON CONFLICT (name) DO NOTHING`, missing)
+	if err != nil {
 		return nil, err
 	}
 
-	groups = nil
-	err := tx.Where("name IN ?", names).Order("name").Find(&groups).Error
-
-	return groups, err
+	return find()
 }
 
 // userForOIDCIdentity returns the account linked to id's subject, creating
@@ -383,12 +376,8 @@ func ensureGroups(tx *gorm.DB, names []string) ([]models.Group, error) {
 // issuer is recorded as the one the account was first seen from.
 func (s *Service) userForOIDCIdentity(ctx context.Context, id OIDCIdentity) (*models.User, error) {
 	find := func() (*models.User, error) {
-		var user models.User
-
-		err := s.db.WithContext(ctx).
-			Where("oidc_subject = ?", id.Subject).
-			Order("created_at, id").
-			First(&user).Error
+		user, err := database.One[models.User](ctx, s.db,
+			`SELECT `+userColumns+` FROM users WHERE oidc_subject = $1 ORDER BY created_at, id LIMIT 1`, id.Subject)
 		if err != nil {
 			return nil, err
 		}
@@ -397,16 +386,21 @@ func (s *Service) userForOIDCIdentity(ctx context.Context, id OIDCIdentity) (*mo
 	}
 
 	user, err := find()
-	if !errors.Is(err, gorm.ErrRecordNotFound) {
+	if !errors.Is(err, database.ErrNotFound) {
 		return user, err
 	}
 
 	username := provisionedUsername(id)
-	for attempt := 0; ; attempt++ {
-		user = &models.User{Username: username, OIDCIssuer: &id.Issuer, OIDCSubject: &id.Subject}
 
-		err = s.db.WithContext(ctx).Create(user).Error
-		if !errors.Is(err, gorm.ErrDuplicatedKey) || attempt == 2 {
+	for attempt := 0; ; attempt++ {
+		now := time.Now()
+		user = &models.User{Username: username, OIDCIssuer: &id.Issuer, OIDCSubject: &id.Subject, CreatedAt: now, UpdatedAt: now}
+
+		err = s.db.QueryRow(ctx, `
+			INSERT INTO users (username, password_hash, is_admin, oidc_issuer, oidc_subject, created_at, updated_at)
+			VALUES ($1, '', false, $2, $3, $4, $4) RETURNING id`,
+			user.Username, user.OIDCIssuer, user.OIDCSubject, now).Scan(&user.ID)
+		if !database.IsUniqueViolation(err) || attempt == 2 {
 			break
 		}
 		// Either a concurrent first sign-in of the same identity won the

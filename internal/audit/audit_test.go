@@ -2,11 +2,9 @@ package audit
 
 import (
 	"crypto/rand"
-	"os"
 	"testing"
 
-	"nilswitt.dev/tmd-units/internal/database"
-	"nilswitt.dev/tmd-units/internal/models"
+	"nilswitt.dev/tmd-units/internal/database/dbtest"
 )
 
 // TestRecordAndList needs a scratch PostgreSQL database in
@@ -14,15 +12,7 @@ import (
 func TestRecordAndList(t *testing.T) {
 	t.Parallel()
 
-	dsn := os.Getenv("TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("TEST_DATABASE_URL not set")
-	}
-
-	db, err := database.Connect(dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
+	db := dbtest.Open(t)
 
 	s := NewService(db)
 	ctx := t.Context()
@@ -30,10 +20,7 @@ func TestRecordAndList(t *testing.T) {
 	// A unique target keeps reruns against the same database independent.
 	target := rand.Text()
 
-	actor := &models.User{Username: "audit-" + target, PasswordHash: "x"}
-	if err := db.Create(actor).Error; err != nil {
-		t.Fatal(err)
-	}
+	actor := dbtest.CreateUser(t, db, "audit-"+target)
 
 	s.Record(ctx, Entry{Action: ActionUnitCreate, Actor: actor, TargetType: TargetUnit, TargetID: target, TargetName: "Alpha"})
 	s.Record(ctx, Entry{Action: ActionUnitUpdate, Actor: actor, TargetType: TargetUnit, TargetID: target, TargetName: "Alpha", Details: map[string]any{"changed": []string{"name"}}})
@@ -75,7 +62,7 @@ func TestRecordAndList(t *testing.T) {
 	}
 
 	// Deleting the actor keeps their entries under their name.
-	if err := db.Delete(actor).Error; err != nil {
+	if _, err := db.Exec(ctx, `DELETE FROM users WHERE id = $1`, actor.ID); err != nil {
 		t.Fatal(err)
 	}
 

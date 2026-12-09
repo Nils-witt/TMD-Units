@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	"nilswitt.dev/tmd-units/internal/database/dbtest"
 	"nilswitt.dev/tmd-units/internal/models"
 
 	"github.com/google/uuid"
@@ -72,9 +73,7 @@ func TestUpsertSyncedAttributes(t *testing.T) {
 	ctx := t.Context()
 
 	remote := models.SyncRemote{ID: uuid.New(), Name: "remote", BaseURL: "https://remote.example", PollIntervalSec: 60, Enabled: true}
-	if err := s.db.Create(&remote).Error; err != nil {
-		t.Fatal(err)
-	}
+	dbtest.CreateSyncRemote(t, s.db, &remote)
 
 	id := uuid.New()
 

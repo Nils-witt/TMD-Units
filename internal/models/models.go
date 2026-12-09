@@ -1,4 +1,6 @@
-// Package models holds the GORM models of the database tables.
+// Package models holds the rows of the database tables. The db tags name the
+// columns, which pgx scans rows into by name; fields tagged "-" are loaded by
+// the stores with separate queries.
 package models
 
 import (
@@ -10,55 +12,53 @@ import (
 
 // User is an account.
 type User struct {
-	ID       uint   `gorm:"primaryKey"`
-	Username string `gorm:"uniqueIndex;not null"`
+	ID       uint   `db:"id"`
+	Username string `db:"username"`
 	// PasswordHash is empty for accounts that can only sign in via SSO.
-	PasswordHash string `gorm:"not null"`
-	IsAdmin      bool   `gorm:"not null;default:false"`
+	PasswordHash string `db:"password_hash"`
+	IsAdmin      bool   `db:"is_admin"`
 	// OIDCIssuer and OIDCSubject link the account to an SSO identity; both
 	// are nil for local accounts. Accounts are looked up by subject alone,
 	// which identifies the user at the provider for good, unlike the
 	// username or email claims; the issuer is the one the account was first
-	// seen from. The column
-	// names are explicit because GORM would otherwise derive o_id_c_issuer.
-	OIDCIssuer  *string `gorm:"column:oidc_issuer;uniqueIndex:idx_users_oidc_identity"`
-	OIDCSubject *string `gorm:"column:oidc_subject;uniqueIndex:idx_users_oidc_identity"`
+	// seen from.
+	OIDCIssuer  *string `db:"oidc_issuer"`
+	OIDCSubject *string `db:"oidc_subject"`
 	// Groups are the SSO account's groups at the provider as of their last
 	// sign-in; local accounts have none.
-	Groups    []Group `gorm:"many2many:user_groups"`
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	Groups    []Group   `db:"-"`
+	CreatedAt time.Time `db:"created_at"`
+	UpdatedAt time.Time `db:"updated_at"`
 }
 
 // Group is a group at the SSO provider. Groups are created the first time a
 // member signs in and kept when their last member leaves.
 type Group struct {
-	ID    uint   `gorm:"primaryKey"`
-	Name  string `gorm:"uniqueIndex;not null"`
-	Users []User `gorm:"many2many:user_groups"`
+	ID    uint   `db:"id"`
+	Name  string `db:"name"`
+	Users []User `db:"-"`
 	// Units are the units assigned to the group.
-	Units     []Unit `gorm:"many2many:unit_groups"`
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	Units     []Unit    `db:"-"`
+	CreatedAt time.Time `db:"created_at"`
+	UpdatedAt time.Time `db:"updated_at"`
 }
 
-// UserGroup is a membership. It is the explicit join table of User.Groups
-// (see database.Connect), so memberships go when either side is deleted.
+// UserGroup is a membership, of User.Groups and Group.Users. Its foreign keys
+// cascade, so memberships go when either side is deleted.
 type UserGroup struct {
-	UserID  uint   `gorm:"primaryKey"`
-	User    *User  `gorm:"constraint:OnDelete:CASCADE"`
-	GroupID uint   `gorm:"primaryKey;index"`
-	Group   *Group `gorm:"constraint:OnDelete:CASCADE"`
+	UserID  uint   `db:"user_id"`
+	User    *User  `db:"-"`
+	GroupID uint   `db:"group_id"`
+	Group   *Group `db:"-"`
 }
 
-// UnitGroup assigns a unit to a group. It is the explicit join table of
-// Unit.Groups (see database.Connect), so assignments go when either side is
-// deleted.
+// UnitGroup assigns a unit to a group, of Unit.Groups and Group.Units. Its
+// foreign keys cascade, so assignments go when either side is deleted.
 type UnitGroup struct {
-	UnitID  uuid.UUID `gorm:"type:uuid;primaryKey"`
-	Unit    *Unit     `gorm:"constraint:OnDelete:CASCADE"`
-	GroupID uint      `gorm:"primaryKey;index"`
-	Group   *Group    `gorm:"constraint:OnDelete:CASCADE"`
+	UnitID  uuid.UUID `db:"unit_id"`
+	Unit    *Unit     `db:"-"`
+	GroupID uint      `db:"group_id"`
+	Group   *Group    `db:"-"`
 }
 
 // SSO reports whether the account is linked to an SSO identity.
@@ -71,63 +71,63 @@ func (u *User) HasPassword() bool { return u.PasswordHash != "" }
 // whose "jti" is the session ID). Only the SHA-256 hash of the ID is stored,
 // so a database leak does not expose live sessions.
 type Session struct {
-	ID        uint      `gorm:"primaryKey"`
-	TokenHash string    `gorm:"uniqueIndex;not null"`
-	UserID    uint      `gorm:"index;not null"`
-	User      User      `gorm:"constraint:OnDelete:CASCADE"`
-	ExpiresAt time.Time `gorm:"index;not null"`
+	ID        uint      `db:"id"`
+	TokenHash string    `db:"token_hash"`
+	UserID    uint      `db:"user_id"`
+	User      User      `db:"-"`
+	ExpiresAt time.Time `db:"expires_at"`
 	// APIToken marks sessions an administrator issued (see
 	// auth.Service.CreateToken) rather than sign-ins; only those have a Name.
-	APIToken  bool   `gorm:"not null;default:false"`
-	Name      string `gorm:"not null;default:''"`
-	CreatedAt time.Time
+	APIToken  bool      `db:"api_token"`
+	Name      string    `db:"name"`
+	CreatedAt time.Time `db:"created_at"`
 }
 
 // Unit is a tracked unit. Its last known position is optional: the Position
 // columns are either all set (Height, Accuracy, Speed and Course may still be
 // nil) or all nil.
 type Unit struct {
-	ID   uuid.UUID `gorm:"type:uuid;primaryKey"`
-	Name string    `gorm:"uniqueIndex;not null"`
+	ID   uuid.UUID `db:"id"`
+	Name string    `db:"name"`
 	// Latitude and Longitude are WGS 84 degrees, Height is meters.
 	// Accuracy is the horizontal accuracy radius in meters, Speed is meters
 	// per second and Course is degrees clockwise from true north.
-	Latitude          *float64 `gorm:"type:double precision"`
-	Longitude         *float64 `gorm:"type:double precision"`
-	Height            *float64 `gorm:"type:double precision"`
-	Accuracy          *float64 `gorm:"type:double precision"`
-	Speed             *float64 `gorm:"type:double precision"`
-	Course            *float64 `gorm:"type:double precision"`
-	PositionTimestamp *time.Time
+	Latitude          *float64   `db:"latitude"`
+	Longitude         *float64   `db:"longitude"`
+	Height            *float64   `db:"height"`
+	Accuracy          *float64   `db:"accuracy"`
+	Speed             *float64   `db:"speed"`
+	Course            *float64   `db:"course"`
+	PositionTimestamp *time.Time `db:"position_timestamp"`
 	// Status is the unit's FMS status (0 to 9), nil when unknown;
 	// StatusTimestamp is when it was reported and is set exactly when Status
 	// is.
-	Status          *int `gorm:"type:smallint"`
-	StatusTimestamp *time.Time
+	Status          *int       `db:"status"`
+	StatusTimestamp *time.Time `db:"status_timestamp"`
 	// Symbol is nil when the unit has no tactical symbol.
-	Symbol *UnitSymbol `gorm:"serializer:json;type:jsonb"`
+	Symbol *UnitSymbol `db:"symbol"`
 	// TacticalName is nil when the unit has no tactical name.
-	TacticalName *TacticalName `gorm:"serializer:json;type:jsonb"`
+	TacticalName *TacticalName `db:"tactical_name"`
 	// Attributes are freely defined, typed key/value pairs, in the order
 	// they were given; nil when the unit has none.
-	Attributes []UnitAttribute `gorm:"serializer:json;type:jsonb"`
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
+	Attributes []UnitAttribute `db:"attributes"`
+	CreatedAt  time.Time       `db:"created_at"`
+	UpdatedAt  time.Time       `db:"updated_at"`
 	// CreatedByID and UpdatedByID become nil when that user is deleted.
-	CreatedByID *uint
-	CreatedBy   *User `gorm:"constraint:OnDelete:SET NULL"`
-	UpdatedByID *uint
-	UpdatedBy   *User `gorm:"constraint:OnDelete:SET NULL"`
+	CreatedByID *uint `db:"created_by_id"`
+	CreatedBy   *User `db:"-"`
+	UpdatedByID *uint `db:"updated_by_id"`
+	UpdatedBy   *User `db:"-"`
 	// SyncRemoteID is set for units mirrored from another instance (see
 	// internal/sync); only sync changes those. It becomes nil, turning the
 	// unit into an ordinary local one, when the remote is deleted.
-	SyncRemoteID *uuid.UUID  `gorm:"type:uuid;index"`
-	SyncRemote   *SyncRemote `gorm:"constraint:OnDelete:SET NULL"`
+	SyncRemoteID *uuid.UUID  `db:"sync_remote_id"`
+	SyncRemote   *SyncRemote `db:"-"`
 	// Groups are the groups the unit is assigned to, by name.
-	Groups []Group `gorm:"many2many:unit_groups"`
+	Groups []Group `db:"-"`
 	// StatusRequests are the unit's latest FMS 0, 5 and 9 reports, at most
 	// one per code, by code.
-	StatusRequests []UnitStatusRequest `gorm:"constraint:OnDelete:CASCADE"`
+	StatusRequests []UnitStatusRequest `db:"-"`
 }
 
 // UnitStatusRequest is a unit's latest report of an FMS status that asks for
@@ -135,13 +135,13 @@ type Unit struct {
 // acknowledges it; a new report of the same code replaces it and makes it
 // pending again.
 type UnitStatusRequest struct {
-	UnitID    uuid.UUID `gorm:"type:uuid;primaryKey"`
-	Code      int       `gorm:"type:smallint;primaryKey"`
-	Timestamp time.Time `gorm:"not null"`
+	UnitID    uuid.UUID `db:"unit_id"`
+	Code      int       `db:"code"`
+	Timestamp time.Time `db:"timestamp"`
 	// AcknowledgedAt and AcknowledgedBy (a username, kept when the account
 	// is deleted) are nil while the request is pending.
-	AcknowledgedAt *time.Time
-	AcknowledgedBy *string
+	AcknowledgedAt *time.Time `db:"acknowledged_at"`
+	AcknowledgedBy *string    `db:"acknowledged_by"`
 }
 
 // UnitSymbol describes a tactical symbol (DV 102) as the component IDs of the
@@ -200,84 +200,84 @@ func (u *Unit) HasPosition() bool { return u.Latitude != nil && u.Longitude != n
 // whenever a unit's position is set or changes; the history is deleted with
 // the unit.
 type UnitPosition struct {
-	ID     uint      `gorm:"primaryKey"`
-	UnitID uuid.UUID `gorm:"type:uuid;not null;index:idx_unit_positions_unit_timestamp,priority:1"`
-	Unit   *Unit     `gorm:"constraint:OnDelete:CASCADE"`
+	ID     uint      `db:"id"`
+	UnitID uuid.UUID `db:"unit_id"`
+	Unit   *Unit     `db:"-"`
 	// Latitude and Longitude are WGS 84 degrees, Height is meters.
 	// Accuracy is the horizontal accuracy radius in meters, Speed is meters
 	// per second and Course is degrees clockwise from true north.
-	Latitude  float64  `gorm:"type:double precision;not null"`
-	Longitude float64  `gorm:"type:double precision;not null"`
-	Height    *float64 `gorm:"type:double precision"`
-	Accuracy  *float64 `gorm:"type:double precision"`
-	Speed     *float64 `gorm:"type:double precision"`
-	Course    *float64 `gorm:"type:double precision"`
+	Latitude  float64  `db:"latitude"`
+	Longitude float64  `db:"longitude"`
+	Height    *float64 `db:"height"`
+	Accuracy  *float64 `db:"accuracy"`
+	Speed     *float64 `db:"speed"`
+	Course    *float64 `db:"course"`
 	// Timestamp is when the position was measured.
-	Timestamp time.Time `gorm:"not null;index:idx_unit_positions_unit_timestamp,priority:2,sort:desc"`
-	CreatedAt time.Time
+	Timestamp time.Time `db:"timestamp"`
+	CreatedAt time.Time `db:"created_at"`
 	// RecordedByID becomes nil when that user is deleted.
-	RecordedByID *uint
-	RecordedBy   *User `gorm:"constraint:OnDelete:SET NULL"`
+	RecordedByID *uint `db:"recorded_by_id"`
+	RecordedBy   *User `db:"-"`
 }
 
 // UnitAlarm is an alarm sent to a unit, e.g. by a dispatch system. Alarms
 // are a history: they are never acknowledged, and are deleted with the unit.
-// An alarm with a ReferenceID is unique per unit by it (see database.Connect),
+// An alarm with a ReferenceID is unique per unit by it (a partial unique index),
 // so sending it again updates it instead of adding another.
 type UnitAlarm struct {
-	ID     uuid.UUID `gorm:"type:uuid;primaryKey"`
-	UnitID uuid.UUID `gorm:"type:uuid;not null;index:idx_unit_alarms_unit_timestamp,priority:1"`
-	Unit   *Unit     `gorm:"constraint:OnDelete:CASCADE"`
+	ID     uuid.UUID `db:"id"`
+	UnitID uuid.UUID `db:"unit_id"`
+	Unit   *Unit     `db:"-"`
 	// Latitude and Longitude (WGS 84 degrees) are where the unit is alarmed to.
-	Latitude  float64 `gorm:"type:double precision;not null"`
-	Longitude float64 `gorm:"type:double precision;not null"`
-	Title     string  `gorm:"not null"`
+	Latitude  float64 `db:"latitude"`
+	Longitude float64 `db:"longitude"`
+	Title     string  `db:"title"`
 	// Address, Details and ReferenceID are nil when not given. ReferenceID is
 	// the sender's own ID of the alarm, e.g. its incident number.
-	Address     *string
-	Details     *string
-	ReferenceID *string
+	Address     *string `db:"address"`
+	Details     *string `db:"details"`
+	ReferenceID *string `db:"reference_id"`
 	// Timestamp is when the alarm was raised.
-	Timestamp time.Time `gorm:"not null;index:idx_unit_alarms_unit_timestamp,priority:2,sort:desc"`
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	Timestamp time.Time `db:"timestamp"`
+	CreatedAt time.Time `db:"created_at"`
+	UpdatedAt time.Time `db:"updated_at"`
 	// CreatedByID and UpdatedByID become nil when that user is deleted.
-	CreatedByID *uint
-	CreatedBy   *User `gorm:"constraint:OnDelete:SET NULL"`
-	UpdatedByID *uint
-	UpdatedBy   *User `gorm:"constraint:OnDelete:SET NULL"`
+	CreatedByID *uint `db:"created_by_id"`
+	CreatedBy   *User `db:"-"`
+	UpdatedByID *uint `db:"updated_by_id"`
+	UpdatedBy   *User `db:"-"`
 }
 
 // AuditLog is one entry of the audit log: who did what to which record, and
 // from where. Entries are never changed; old ones may be deleted after the
 // retention period (see audit.Service.Cleanup).
 type AuditLog struct {
-	ID        uint      `gorm:"primaryKey"`
-	CreatedAt time.Time `gorm:"index"`
+	ID        uint      `db:"id"`
+	CreatedAt time.Time `db:"created_at"`
 	// ActorID becomes nil when that user is deleted; ActorName keeps their
 	// username as of the action. Both are unset for anonymous actions, except
 	// that a failed sign-in keeps the username that was tried.
-	ActorID   *uint  `gorm:"index"`
-	Actor     *User  `gorm:"constraint:OnDelete:SET NULL"`
-	ActorName string `gorm:"not null;default:''"`
-	Action    string `gorm:"not null;index"`
+	ActorID   *uint  `db:"actor_id"`
+	Actor     *User  `db:"-"`
+	ActorName string `db:"actor_name"`
+	Action    string `db:"action"`
 	// TargetType, TargetID and TargetName identify the record acted on, e.g.
 	// "unit", its UUID and its name at the time. They are empty for actions
 	// without one.
-	TargetType string `gorm:"not null;default:'';index:idx_audit_logs_target,priority:1"`
-	TargetID   string `gorm:"not null;default:'';index:idx_audit_logs_target,priority:2"`
-	TargetName string `gorm:"not null;default:''"`
+	TargetType string `db:"target_type"`
+	TargetID   string `db:"target_id"`
+	TargetName string `db:"target_name"`
 	// Details holds action-specific values, e.g. which fields changed.
-	Details    map[string]any `gorm:"serializer:json;type:jsonb"`
-	RemoteAddr string         `gorm:"not null;default:''"`
+	Details    map[string]any `db:"details"`
+	RemoteAddr string         `db:"remote_addr"`
 }
 
 // Setting is one instance-wide setting that administrators change in the web
 // UI, stored by key (see settings.Service).
 type Setting struct {
-	Key       string `gorm:"primaryKey"`
-	Value     string `gorm:"not null"`
-	UpdatedAt time.Time
+	Key       string    `db:"key"`
+	Value     string    `db:"value"`
+	UpdatedAt time.Time `db:"updated_at"`
 }
 
 // APIKey lets another program, typically another instance syncing from this
@@ -285,31 +285,31 @@ type Setting struct {
 // JWTs: the JWT's "kid" header is the key's ID, and its signature is checked
 // against PublicKeyPEM. Only the public key is stored.
 type APIKey struct {
-	ID     uuid.UUID `gorm:"type:uuid;primaryKey"`
-	UserID uint      `gorm:"index;not null"`
-	User   User      `gorm:"constraint:OnDelete:CASCADE"`
-	Name   string    `gorm:"not null"`
+	ID     uuid.UUID `db:"id"`
+	UserID uint      `db:"user_id"`
+	User   User      `db:"-"`
+	Name   string    `db:"name"`
 	// PublicKeyPEM is a PEM-encoded PKIX RSA public key.
-	PublicKeyPEM string `gorm:"not null"`
-	CreatedAt    time.Time
-	LastUsedAt   *time.Time
+	PublicKeyPEM string     `db:"public_key_pem"`
+	CreatedAt    time.Time  `db:"created_at"`
+	LastUsedAt   *time.Time `db:"last_used_at"`
 }
 
 // SyncRemote is another instance whose units this one mirrors (see
 // internal/sync). It authenticates there with this server's own key pair and
 // UUID, registered as an API key on the remote.
 type SyncRemote struct {
-	ID   uuid.UUID `gorm:"type:uuid;primaryKey"`
-	Name string    `gorm:"not null"`
+	ID   uuid.UUID `db:"id"`
+	Name string    `db:"name"`
 	// BaseURL is the remote's public URL, without the /api path.
-	BaseURL         string `gorm:"not null"`
-	PollIntervalSec int    `gorm:"not null"`
-	Enabled         bool   `gorm:"not null"`
+	BaseURL         string `db:"base_url"`
+	PollIntervalSec int    `db:"poll_interval_sec"`
+	Enabled         bool   `db:"enabled"`
 	// LastSyncAt, LastSyncStatus ("ok" or "error") and LastSyncError describe
 	// the most recent full sync pass; LastSyncAt is nil before the first.
-	LastSyncAt     *time.Time
-	LastSyncStatus string `gorm:"not null;default:''"`
-	LastSyncError  string `gorm:"not null;default:''"`
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
+	LastSyncAt     *time.Time `db:"last_sync_at"`
+	LastSyncStatus string     `db:"last_sync_status"`
+	LastSyncError  string     `db:"last_sync_error"`
+	CreatedAt      time.Time  `db:"created_at"`
+	UpdatedAt      time.Time  `db:"updated_at"`
 }

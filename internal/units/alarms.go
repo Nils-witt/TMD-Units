@@ -4,16 +4,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
 
-	"nilswitt.dev/tmd-units/internal/models"
-
 	"github.com/google/uuid"
-	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
+	"github.com/jackc/pgx/v5"
+
+	"nilswitt.dev/tmd-units/internal/database"
+	"nilswitt.dev/tmd-units/internal/models"
 )
 
 // Alarm limits.
@@ -55,26 +56,23 @@ func (s *Service) RecordAlarm(ctx context.Context, unitID uuid.UUID, in AlarmInp
 
 	created := false
 
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		// Locking the unit serializes alarms per unit, so two alarms with
 		// the same reference ID can't both be inserted.
-		var unit models.Unit
-
-		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id", "name").First(&unit, "id = ?", unitID).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return ErrUnitNotFound
-		}
-
+		unit, err := getUnit(ctx, tx, unitID, " FOR UPDATE")
 		if err != nil {
-			return fmt.Errorf("get unit %s: %w", unitID, err)
+			return err
 		}
 
 		if in.ReferenceID != nil {
-			err := tx.First(&alarm, "unit_id = ? AND reference_id = ?", unitID, *in.ReferenceID).Error
-			if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			alarm, err = database.One[models.UnitAlarm](ctx, tx,
+				`SELECT `+alarmColumns+` FROM unit_alarms WHERE unit_id = $1 AND reference_id = $2`, unitID, *in.ReferenceID)
+			if err != nil && !errors.Is(err, database.ErrNotFound) {
 				return fmt.Errorf("get alarm of unit %s: %w", unitID, err)
 			}
 		}
+
+		now := time.Now()
 
 		if alarm.ID == uuid.Nil {
 			id, err := uuid.NewV7()
@@ -82,24 +80,26 @@ func (s *Service) RecordAlarm(ctx context.Context, unitID uuid.UUID, in AlarmInp
 				return fmt.Errorf("generate alarm id: %w", err)
 			}
 
-			alarm = models.UnitAlarm{ID: id, UnitID: unitID, CreatedByID: &by.ID}
+			alarm = models.UnitAlarm{ID: id, UnitID: unitID, CreatedByID: &by.ID, CreatedAt: now}
 			created = true
 		}
 
 		alarm.Latitude, alarm.Longitude = in.Latitude, in.Longitude
 		alarm.Title, alarm.Address, alarm.Details, alarm.ReferenceID = in.Title, in.Address, in.Details, in.ReferenceID
 		alarm.Timestamp = in.Timestamp
+		alarm.UpdatedByID, alarm.UpdatedAt = &by.ID, now
 
-		alarm.UpdatedByID = &by.ID
-		if err := tx.Save(&alarm).Error; err != nil {
+		if err := saveAlarm(ctx, tx, &alarm); err != nil {
 			return fmt.Errorf("save alarm of unit %s: %w", unitID, err)
 		}
 
-		if err := tx.Preload("CreatedBy").Preload("UpdatedBy").First(&alarm, "id = ?", alarm.ID).Error; err != nil {
+		users, err := usersByID(ctx, tx, setIDs(alarm.CreatedByID, alarm.UpdatedByID))
+		if err != nil {
 			return fmt.Errorf("get alarm %s: %w", alarm.ID, err)
 		}
 
-		alarm.Unit = &unit
+		alarm.CreatedBy, alarm.UpdatedBy = users.get(alarm.CreatedByID), users.get(alarm.UpdatedByID)
+		alarm.Unit = &models.Unit{ID: unit.ID, Name: unit.Name}
 
 		return nil
 	})
@@ -120,30 +120,49 @@ func (s *Service) Alarms(ctx context.Context, unitID uuid.UUID, limit int, since
 		limit = MaxHistoryLimit
 	}
 
-	var count int64
-	if err := s.db.WithContext(ctx).Model(&models.Unit{}).Where("id = ?", unitID).Count(&count).Error; err != nil {
-		return nil, fmt.Errorf("get unit %s: %w", unitID, err)
+	if err := unitExists(ctx, s.db, unitID); err != nil {
+		return nil, err
 	}
 
-	if count == 0 {
-		return nil, ErrUnitNotFound
-	}
+	where := timeRange(unitID, since, to)
 
-	query := s.db.WithContext(ctx).Preload("CreatedBy").Preload("UpdatedBy").Where("unit_id = ?", unitID)
-	if !since.IsZero() {
-		query = query.Where("timestamp >= ?", since)
-	}
-
-	if !to.IsZero() {
-		query = query.Where("timestamp <= ?", to)
-	}
-
-	var alarms []models.UnitAlarm
-	if err := query.Order("timestamp DESC").Order("id DESC").Limit(limit).Find(&alarms).Error; err != nil {
+	alarms, err := database.All[models.UnitAlarm](ctx, s.db,
+		`SELECT `+alarmColumns+` FROM unit_alarms`+where.SQL()+
+			` ORDER BY "timestamp" DESC, id DESC LIMIT `+strconv.Itoa(limit), where.Args()...)
+	if err != nil {
 		return nil, fmt.Errorf("get alarms of unit %s: %w", unitID, err)
 	}
 
+	var ids []uint
+	for _, a := range alarms {
+		ids = append(ids, setIDs(a.CreatedByID, a.UpdatedByID)...)
+	}
+
+	users, err := usersByID(ctx, s.db, ids)
+	if err != nil {
+		return nil, fmt.Errorf("get alarms of unit %s: %w", unitID, err)
+	}
+
+	for i := range alarms {
+		alarms[i].CreatedBy, alarms[i].UpdatedBy = users.get(alarms[i].CreatedByID), users.get(alarms[i].UpdatedByID)
+	}
+
 	return alarms, nil
+}
+
+// saveAlarm inserts the alarm or, when one with its ID exists, overwrites it.
+func saveAlarm(ctx context.Context, tx pgx.Tx, a *models.UnitAlarm) error {
+	_, err := tx.Exec(ctx, `
+		INSERT INTO unit_alarms (`+alarmColumns+`)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+		ON CONFLICT (id) DO UPDATE SET latitude = EXCLUDED.latitude, longitude = EXCLUDED.longitude,
+			title = EXCLUDED.title, address = EXCLUDED.address, details = EXCLUDED.details,
+			reference_id = EXCLUDED.reference_id, "timestamp" = EXCLUDED."timestamp",
+			updated_at = EXCLUDED.updated_at, updated_by_id = EXCLUDED.updated_by_id`,
+		a.ID, a.UnitID, a.Latitude, a.Longitude, a.Title, a.Address, a.Details, a.ReferenceID, a.Timestamp,
+		a.CreatedAt, a.UpdatedAt, a.CreatedByID, a.UpdatedByID)
+
+	return err
 }
 
 func normalizeAlarm(in *AlarmInput) error {

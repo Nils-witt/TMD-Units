@@ -22,11 +22,12 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"nilswitt.dev/tmd-kit/serverkey"
-	"nilswitt.dev/tmd-units/internal/models"
-
 	"github.com/google/uuid"
-	"gorm.io/gorm"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"nilswitt.dev/tmd-kit/serverkey"
+	"nilswitt.dev/tmd-units/internal/database"
+	"nilswitt.dev/tmd-units/internal/models"
 )
 
 // reconcileInterval is how often the manager re-reads the configured
@@ -60,7 +61,7 @@ type RemoteInput struct {
 
 // Manager stores the sync remotes and runs one worker per enabled one.
 type Manager struct {
-	db         *gorm.DB
+	db         *pgxpool.Pool
 	units      unitStore
 	key        *rsa.PrivateKey
 	serverUUID uuid.UUID
@@ -81,7 +82,7 @@ type runningWorker struct {
 
 // NewManager returns a manager mirroring into unitStore (a *units.Service),
 // authenticating as serverUUID with key.
-func NewManager(db *gorm.DB, unitStore unitStore, key *rsa.PrivateKey, serverUUID uuid.UUID) *Manager {
+func NewManager(db *pgxpool.Pool, unitStore unitStore, key *rsa.PrivateKey, serverUUID uuid.UUID) *Manager {
 	return &Manager{
 		db: db, units: unitStore, key: key, serverUUID: serverUUID,
 		logs:    newLogStore(),
@@ -253,18 +254,20 @@ func (m *Manager) setStatus(ctx context.Context, id uuid.UUID, syncErr error) {
 		status, msg = "error", syncErr.Error()
 	}
 
-	err := m.db.WithContext(ctx).Model(&models.SyncRemote{}).Where("id = ?", id).Updates(map[string]any{
-		"last_sync_at": time.Now(), "last_sync_status": status, "last_sync_error": msg,
-	}).Error
+	_, err := m.db.Exec(ctx,
+		`UPDATE sync_remotes SET last_sync_at = now(), last_sync_status = $2, last_sync_error = $3 WHERE id = $1`,
+		id, status, msg)
 	if err != nil && ctx.Err() == nil {
 		slog.Error("sync: record status", "remote", id, "err", err)
 	}
 }
 
+const remoteColumns = `id, name, base_url, poll_interval_sec, enabled, last_sync_at, last_sync_status, last_sync_error, created_at, updated_at`
+
 // List returns every sync remote, by name.
 func (m *Manager) List(ctx context.Context) ([]models.SyncRemote, error) {
-	var remotes []models.SyncRemote
-	if err := m.db.WithContext(ctx).Order("name").Find(&remotes).Error; err != nil {
+	remotes, err := database.All[models.SyncRemote](ctx, m.db, `SELECT `+remoteColumns+` FROM sync_remotes ORDER BY name`)
+	if err != nil {
 		return nil, fmt.Errorf("list sync remotes: %w", err)
 	}
 
@@ -273,10 +276,8 @@ func (m *Manager) List(ctx context.Context) ([]models.SyncRemote, error) {
 
 // Get returns the remote with id, or ErrRemoteNotFound.
 func (m *Manager) Get(ctx context.Context, id uuid.UUID) (*models.SyncRemote, error) {
-	var r models.SyncRemote
-
-	err := m.db.WithContext(ctx).First(&r, "id = ?", id).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
+	r, err := database.One[models.SyncRemote](ctx, m.db, `SELECT `+remoteColumns+` FROM sync_remotes WHERE id = $1`, id)
+	if errors.Is(err, database.ErrNotFound) {
 		return nil, ErrRemoteNotFound
 	}
 
@@ -294,7 +295,14 @@ func (m *Manager) Create(ctx context.Context, in RemoteInput) (*models.SyncRemot
 		return nil, err
 	}
 
-	if err := m.db.WithContext(ctx).Create(r).Error; err != nil {
+	r.CreatedAt = time.Now()
+	r.UpdatedAt = r.CreatedAt
+
+	_, err := m.db.Exec(ctx, `
+		INSERT INTO sync_remotes (id, name, base_url, poll_interval_sec, enabled, last_sync_status, last_sync_error, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, '', '', $6, $6)`,
+		r.ID, r.Name, r.BaseURL, r.PollIntervalSec, r.Enabled, r.CreatedAt)
+	if err != nil {
 		return nil, fmt.Errorf("create sync remote: %w", err)
 	}
 
@@ -315,9 +323,12 @@ func (m *Manager) Update(ctx context.Context, id uuid.UUID, in RemoteInput) (*mo
 		return nil, err
 	}
 
-	err = m.db.WithContext(ctx).Model(r).
-		Select("name", "base_url", "poll_interval_sec", "enabled", "updated_at").
-		Updates(r).Error
+	r.UpdatedAt = time.Now()
+
+	_, err = m.db.Exec(ctx, `
+		UPDATE sync_remotes SET name = $2, base_url = $3, poll_interval_sec = $4, enabled = $5, updated_at = $6
+		WHERE id = $1`,
+		r.ID, r.Name, r.BaseURL, r.PollIntervalSec, r.Enabled, r.UpdatedAt)
 	if err != nil {
 		return nil, fmt.Errorf("update sync remote %s: %w", id, err)
 	}
@@ -335,12 +346,12 @@ func (m *Manager) Delete(ctx context.Context, id uuid.UUID) (*models.SyncRemote,
 		return nil, err
 	}
 
-	res := m.db.WithContext(ctx).Delete(&models.SyncRemote{}, "id = ?", id)
-	if res.Error != nil {
-		return nil, fmt.Errorf("delete sync remote %s: %w", id, res.Error)
+	tag, err := m.db.Exec(ctx, `DELETE FROM sync_remotes WHERE id = $1`, id)
+	if err != nil {
+		return nil, fmt.Errorf("delete sync remote %s: %w", id, err)
 	}
 
-	if res.RowsAffected == 0 {
+	if tag.RowsAffected() == 0 {
 		return nil, ErrRemoteNotFound
 	}
 

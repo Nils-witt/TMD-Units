@@ -7,7 +7,6 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -31,8 +30,7 @@ import (
 	"nilswitt.dev/tmd-units/internal/units"
 
 	"github.com/google/uuid"
-
-	"gorm.io/gorm"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func main() {
@@ -59,8 +57,13 @@ func run() error {
 
 	slog.SetDefault(logging.New(os.Stderr, cfg.Log))
 
-	db, err := database.Connect(cfg.DatabaseURL)
+	db, err := database.Open(ctx, cfg.DatabaseURL)
 	if err != nil {
+		return err
+	}
+	defer db.Close()
+
+	if err := database.Migrate(ctx, db); err != nil {
 		return err
 	}
 
@@ -101,10 +104,7 @@ func run() error {
 		syncManager.Run(ctx)
 	}()
 
-	ready, status, err := newProbes(db, serverUUID, cfg.InstanceName)
-	if err != nil {
-		return err
-	}
+	ready, status := newProbes(db, serverUUID, cfg.InstanceName)
 
 	app := httpdelivery.New(cfg, authService, oidcProvider, unitService, auditService, settingsService, syncManager)
 	srv := &http.Server{
@@ -150,22 +150,17 @@ func run() error {
 // newProbes returns the readiness probe, ready while the database answers,
 // and the status, both naming the instance by its server UUID as the tile
 // server does.
-func newProbes(db *gorm.DB, serverUUID uuid.UUID, instanceName string) (*health.Readiness, *health.Status, error) {
-	sqlDB, err := db.DB()
-	if err != nil {
-		return nil, nil, fmt.Errorf("database handle: %w", err)
-	}
-
-	ready := health.NewReadiness(serverUUID.String(), health.Check{Name: "database", Check: sqlDB.PingContext})
+func newProbes(db *pgxpool.Pool, serverUUID uuid.UUID, instanceName string) (*health.Readiness, *health.Status) {
+	ready := health.NewReadiness(serverUUID.String(), health.Check{Name: "database", Check: db.Ping})
 	status := health.NewStatus(buildinfo.Get(), serverUUID.String()).
 		With("instance_name", func(context.Context) any { return instanceName })
 
-	return ready, status, nil
+	return ready, status
 }
 
 // newAuthService returns the auth service and makes sure an administrator
 // exists, or explains in the log why none can be created yet.
-func newAuthService(ctx context.Context, cfg *config.Config, db *gorm.DB) (*auth.Service, error) {
+func newAuthService(ctx context.Context, cfg *config.Config, db *pgxpool.Pool) (*auth.Service, error) {
 	jwtSecret := []byte(cfg.JWTSecret)
 	if len(jwtSecret) == 0 {
 		jwtSecret = make([]byte, auth.MinJWTSecretLength)

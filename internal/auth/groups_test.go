@@ -2,13 +2,13 @@ package auth
 
 import (
 	"crypto/rand"
-	"os"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"nilswitt.dev/tmd-units/internal/database"
+	"nilswitt.dev/tmd-units/internal/database/dbtest"
 	"nilswitt.dev/tmd-units/internal/models"
 )
 
@@ -17,15 +17,7 @@ import (
 func TestSyncOIDCGroups(t *testing.T) {
 	t.Parallel()
 
-	dsn := os.Getenv("TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("TEST_DATABASE_URL not set")
-	}
-
-	db, err := database.Connect(dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
+	db := dbtest.Open(t)
 
 	s, err := NewService(db, time.Hour, []byte(strings.Repeat("k", MinJWTSecretLength)))
 	if err != nil {
@@ -76,8 +68,8 @@ func TestSyncOIDCGroups(t *testing.T) {
 	memberOf()
 
 	// Groups outlive their last member.
-	var names []string
-	if err := db.Model(&models.Group{}).Where("name IN ?", []string{a, b, c}).Order("name").Pluck("name", &names).Error; err != nil {
+	names, err := database.Column[string](ctx, db, `SELECT name FROM groups WHERE name = ANY($1) ORDER BY name`, []string{a, b, c})
+	if err != nil {
 		t.Fatal(err)
 	}
 
@@ -101,7 +93,7 @@ func TestSyncOIDCGroups(t *testing.T) {
 	id.Groups = []string{a, b}
 	memberOf(a, b)
 
-	if err := db.Where("name = ?", b).Delete(&models.Group{}).Error; err != nil {
+	if _, err := db.Exec(ctx, `DELETE FROM groups WHERE name = $1`, b); err != nil {
 		t.Fatal(err)
 	}
 
@@ -114,7 +106,7 @@ func TestSyncOIDCGroups(t *testing.T) {
 	}
 
 	var left int64
-	if err := db.Model(&models.UserGroup{}).Where("user_id = ?", user.ID).Count(&left).Error; err != nil {
+	if err := db.QueryRow(ctx, `SELECT count(*) FROM user_groups WHERE user_id = $1`, user.ID).Scan(&left); err != nil {
 		t.Fatal(err)
 	}
 

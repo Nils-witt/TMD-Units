@@ -11,10 +11,11 @@ import (
 	"slices"
 	"strings"
 
-	"nilswitt.dev/tmd-units/internal/models"
-
 	"github.com/google/uuid"
-	"gorm.io/gorm"
+	"github.com/jackc/pgx/v5"
+
+	"nilswitt.dev/tmd-units/internal/database"
+	"nilswitt.dev/tmd-units/internal/models"
 )
 
 // MaxImportRows caps how many units one CSV import may contain.
@@ -377,8 +378,8 @@ type ImportedUnit struct {
 func (s *Service) Import(ctx context.Context, rows []ImportRow, by *models.User) ([]ImportedUnit, error) {
 	var result []ImportedUnit
 
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		groupIDs, err := groupIDsByName(tx, rows)
+	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		groupIDs, err := groupIDsByName(ctx, tx, rows)
 		if err != nil {
 			return err
 		}
@@ -386,7 +387,7 @@ func (s *Service) Import(ctx context.Context, rows []ImportRow, by *models.User)
 		seen := map[uuid.UUID]int{}
 
 		for _, row := range rows {
-			item, err := importRow(tx, row, groupIDs, by)
+			item, err := importRow(ctx, tx, row, groupIDs, by)
 			if err != nil {
 				return fmt.Errorf("line %d: %w", row.Line, err)
 			}
@@ -430,7 +431,7 @@ func (s *Service) Import(ctx context.Context, rows []ImportRow, by *models.User)
 }
 
 // importRow creates or updates the unit of row within tx.
-func importRow(tx *gorm.DB, row ImportRow, groupIDs map[string]uint, by *models.User) (ImportedUnit, error) {
+func importRow(ctx context.Context, tx pgx.Tx, row ImportRow, groupIDs map[string]uint, by *models.User) (ImportedUnit, error) {
 	var ids []uint
 	if row.Groups != nil {
 		ids = []uint{}
@@ -458,7 +459,7 @@ func importRow(tx *gorm.DB, row ImportRow, groupIDs map[string]uint, by *models.
 		}
 	}
 
-	existing, err := findImportTarget(tx, row)
+	existing, err := findImportTarget(ctx, tx, row)
 	if err != nil {
 		return ImportedUnit{}, err
 	}
@@ -467,7 +468,7 @@ func importRow(tx *gorm.DB, row ImportRow, groupIDs map[string]uint, by *models.
 		var in Input
 		patch(&in)
 
-		unit, err := createTx(tx, in, by)
+		unit, err := createTx(ctx, tx, in, by)
 		if err != nil {
 			return ImportedUnit{}, err
 		}
@@ -475,7 +476,7 @@ func importRow(tx *gorm.DB, row ImportRow, groupIDs map[string]uint, by *models.
 		return ImportedUnit{Unit: unit, Created: true}, nil
 	}
 
-	changed, err := patchTx(tx, existing.ID, patch, by)
+	changed, err := patchTx(ctx, tx, existing.ID, patch, by)
 	if err != nil {
 		return ImportedUnit{}, err
 	}
@@ -485,21 +486,20 @@ func importRow(tx *gorm.DB, row ImportRow, groupIDs map[string]uint, by *models.
 
 // findImportTarget returns the unit with row's ID or, failing that, its name,
 // or nil if there is none.
-func findImportTarget(tx *gorm.DB, row ImportRow) (*models.Unit, error) {
-	var unit models.Unit
+func findImportTarget(ctx context.Context, tx pgx.Tx, row ImportRow) (*models.Unit, error) {
 	if row.ID != uuid.Nil {
-		err := tx.First(&unit, "id = ?", row.ID).Error
+		unit, err := getUnit(ctx, tx, row.ID, "")
 		if err == nil {
 			return &unit, nil
 		}
 
-		if !errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, fmt.Errorf("get unit %s: %w", row.ID, err)
+		if !errors.Is(err, ErrUnitNotFound) {
+			return nil, err
 		}
 	}
 
-	err := tx.First(&unit, "name = ?", strings.TrimSpace(row.Name)).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
+	unit, err := database.One[models.Unit](ctx, tx, `SELECT `+unitColumns+` FROM units WHERE name = $1`, strings.TrimSpace(row.Name))
+	if errors.Is(err, database.ErrNotFound) {
 		return nil, nil
 	}
 
@@ -512,7 +512,7 @@ func findImportTarget(tx *gorm.DB, row ImportRow) (*models.Unit, error) {
 
 // groupIDsByName looks up the groups the rows name, returning
 // ErrGroupNotFound with the line of the first unknown one.
-func groupIDsByName(tx *gorm.DB, rows []ImportRow) (map[string]uint, error) {
+func groupIDsByName(ctx context.Context, tx pgx.Tx, rows []ImportRow) (map[string]uint, error) {
 	var names []string
 
 	for _, row := range rows {
@@ -528,8 +528,8 @@ func groupIDsByName(tx *gorm.DB, rows []ImportRow) (map[string]uint, error) {
 		return ids, nil
 	}
 
-	var groups []models.Group
-	if err := tx.Where("name IN ?", names).Find(&groups).Error; err != nil {
+	groups, err := database.All[models.Group](ctx, tx, `SELECT `+groupColumns+` FROM groups WHERE name = ANY($1)`, names)
+	if err != nil {
 		return nil, fmt.Errorf("find groups: %w", err)
 	}
 

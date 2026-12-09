@@ -11,10 +11,10 @@ import (
 	"strings"
 	"sync"
 
-	"nilswitt.dev/tmd-units/internal/models"
+	"github.com/jackc/pgx/v5/pgxpool"
 
-	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
+	"nilswitt.dev/tmd-units/internal/database"
+	"nilswitt.dev/tmd-units/internal/models"
 )
 
 // Keys of the settings table.
@@ -70,18 +70,18 @@ func (s Settings) MapOrigin() string {
 
 // Service keeps the settings in the database and caches the current ones.
 type Service struct {
-	db *gorm.DB
+	db *pgxpool.Pool
 
 	mu      sync.RWMutex
 	current Settings
 }
 
 // NewService loads the stored settings.
-func NewService(ctx context.Context, db *gorm.DB) (*Service, error) {
+func NewService(ctx context.Context, db *pgxpool.Pool) (*Service, error) {
 	s := &Service{db: db}
 
-	var rows []models.Setting
-	if err := db.WithContext(ctx).Find(&rows).Error; err != nil {
+	rows, err := database.All[models.Setting](ctx, db, `SELECT key, value, updated_at FROM settings`)
+	if err != nil {
 		return nil, fmt.Errorf("load settings: %w", err)
 	}
 
@@ -116,12 +116,10 @@ func (s *Service) Update(ctx context.Context, in Settings) ([]string, error) {
 		return nil, nil
 	}
 
-	row := models.Setting{Key: keyMapStyleURL, Value: in.MapStyleURL}
-
-	err := s.db.WithContext(ctx).Clauses(clause.OnConflict{
-		Columns:   []clause.Column{{Name: "key"}},
-		DoUpdates: clause.AssignmentColumns([]string{"value", "updated_at"}),
-	}).Create(&row).Error
+	_, err := s.db.Exec(ctx, `
+		INSERT INTO settings (key, value, updated_at) VALUES ($1, $2, now())
+		ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at`,
+		keyMapStyleURL, in.MapStyleURL)
 	if err != nil {
 		return nil, fmt.Errorf("store settings: %w", err)
 	}

@@ -2,11 +2,10 @@ package settings
 
 import (
 	"context"
-	"os"
 	"slices"
 	"testing"
 
-	"nilswitt.dev/tmd-units/internal/database"
+	"nilswitt.dev/tmd-units/internal/database/dbtest"
 )
 
 // Needs a scratch PostgreSQL database in TEST_DATABASE_URL, e.g.
@@ -14,15 +13,7 @@ import (
 func TestUpdatePersists(t *testing.T) {
 	t.Parallel()
 
-	dsn := os.Getenv("TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("TEST_DATABASE_URL not set")
-	}
-
-	db, err := database.Connect(dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
+	db := dbtest.Open(t)
 
 	ctx := t.Context()
 

@@ -10,16 +10,18 @@ import (
 	"math"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
 
-	"nilswitt.dev/tmd-units/internal/models"
-
 	"github.com/google/uuid"
-	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"nilswitt.dev/tmd-units/internal/database"
+	"nilswitt.dev/tmd-units/internal/models"
 )
 
 // Input limits.
@@ -116,12 +118,12 @@ type Input struct {
 
 // Service reads and changes units.
 type Service struct {
-	db     *gorm.DB
+	db     *pgxpool.Pool
 	events *Broker
 }
 
 // NewService returns a Service on db.
-func NewService(db *gorm.DB) *Service {
+func NewService(db *pgxpool.Pool) *Service {
 	return &Service{db: db, events: NewBroker()}
 }
 
@@ -133,8 +135,12 @@ func (s *Service) Subscribe() (<-chan Event, func()) {
 
 // List returns all units, ordered by name.
 func (s *Service) List(ctx context.Context) ([]models.Unit, error) {
-	var units []models.Unit
-	if err := s.preload(ctx).Order("name").Find(&units).Error; err != nil {
+	units, err := database.All[models.Unit](ctx, s.db, `SELECT `+unitColumns+` FROM units ORDER BY name`)
+	if err != nil {
+		return nil, fmt.Errorf("list units: %w", err)
+	}
+
+	if err := loadRelations(ctx, s.db, units); err != nil {
 		return nil, fmt.Errorf("list units: %w", err)
 	}
 
@@ -143,28 +149,27 @@ func (s *Service) List(ctx context.Context) ([]models.Unit, error) {
 
 // Get returns the unit with id, or ErrUnitNotFound.
 func (s *Service) Get(ctx context.Context, id uuid.UUID) (*models.Unit, error) {
-	var unit models.Unit
-
-	err := s.preload(ctx).First(&unit, "id = ?", id).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, ErrUnitNotFound
+	unit, err := getUnit(ctx, s.db, id, "")
+	if err != nil {
+		return nil, err
 	}
 
-	if err != nil {
+	units := []models.Unit{unit}
+	if err := loadRelations(ctx, s.db, units); err != nil {
 		return nil, fmt.Errorf("get unit %s: %w", id, err)
 	}
 
-	return &unit, nil
+	return &units[0], nil
 }
 
 // Create stores a new unit made by by.
 func (s *Service) Create(ctx context.Context, in Input, by *models.User) (*models.Unit, error) {
 	var unit *models.Unit
 
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		var err error
 
-		unit, err = createTx(tx, in, by)
+		unit, err = createTx(ctx, tx, in, by)
 
 		return err
 	})
@@ -179,7 +184,7 @@ func (s *Service) Create(ctx context.Context, in Input, by *models.User) (*model
 }
 
 // createTx creates a unit from in within tx.
-func createTx(tx *gorm.DB, in Input, by *models.User) (*models.Unit, error) {
+func createTx(ctx context.Context, tx pgx.Tx, in Input, by *models.User) (*models.Unit, error) {
 	id, err := uuid.NewV7()
 	if err != nil {
 		return nil, fmt.Errorf("generate unit id: %w", err)
@@ -190,21 +195,25 @@ func createTx(tx *gorm.DB, in Input, by *models.User) (*models.Unit, error) {
 		return nil, err
 	}
 
-	groups, err := findGroups(tx, in.GroupIDs)
+	groups, err := findGroups(ctx, tx, in.GroupIDs)
 	if err != nil {
 		return nil, err
 	}
 
-	if err := tx.Create(unit).Error; err != nil {
+	if err := insertUnit(ctx, tx, unit); err != nil {
 		return nil, mapWriteError(err, "create unit")
 	}
 
-	if err := replaceGroups(tx, unit.ID, groups); err != nil {
+	if err := replaceGroups(ctx, tx, unit.ID, groups); err != nil {
+		return nil, err
+	}
+
+	if err := replaceRequests(ctx, tx, unit.ID, unit.StatusRequests); err != nil {
 		return nil, err
 	}
 
 	unit.Groups = groups
-	if err := recordPosition(tx, unit, by); err != nil {
+	if err := recordPosition(ctx, tx, unit, by); err != nil {
 		return nil, err
 	}
 
@@ -319,10 +328,10 @@ func (s *Service) AcknowledgeRequest(ctx context.Context, id uuid.UUID, code int
 func (s *Service) Patch(ctx context.Context, id uuid.UUID, patch func(*Input), by *models.User) (*models.Unit, []Field, error) {
 	var changed []Field
 
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		var err error
 
-		changed, err = patchTx(tx, id, patch, by)
+		changed, err = patchTx(ctx, tx, id, patch, by)
 
 		return err
 	})
@@ -344,8 +353,8 @@ func (s *Service) Patch(ctx context.Context, id uuid.UUID, patch func(*Input), b
 
 // patchTx applies patch to the unit within tx (see Patch) and returns which
 // fields changed.
-func patchTx(tx *gorm.DB, id uuid.UUID, patch func(*Input), by *models.User) ([]Field, error) {
-	unit, err := lockLocalUnit(tx, id)
+func patchTx(ctx context.Context, tx pgx.Tx, id uuid.UUID, patch func(*Input), by *models.User) ([]Field, error) {
+	unit, err := lockLocalUnit(ctx, tx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -360,7 +369,7 @@ func patchTx(tx *gorm.DB, id uuid.UUID, patch func(*Input), by *models.User) ([]
 	// Only look the groups up when they change: positions are patched
 	// far more often than groups.
 	if !slices.Equal(groupIDs(unit.Groups), normalizeGroupIDs(in.GroupIDs)) {
-		if unit.Groups, err = findGroups(tx, in.GroupIDs); err != nil {
+		if unit.Groups, err = findGroups(ctx, tx, in.GroupIDs); err != nil {
 			return nil, err
 		}
 	}
@@ -373,19 +382,11 @@ func patchTx(tx *gorm.DB, id uuid.UUID, patch func(*Input), by *models.User) ([]
 	}
 
 	unit.UpdatedByID = &by.ID
-	// Select("*") so a cleared position is written as NULLs too.
-	res := tx.Model(&unit).
-		Select("*").Omit("id", "created_at", "created_by_id", clause.Associations).
-		Updates(&unit)
-	if res.Error != nil {
-		return nil, mapWriteError(res.Error, fmt.Sprintf("update unit %s", id))
+	if err := updateUnit(ctx, tx, &unit); err != nil {
+		return nil, mapWriteError(err, fmt.Sprintf("update unit %s", id))
 	}
 
-	if res.RowsAffected == 0 {
-		return nil, ErrUnitNotFound
-	}
-
-	if err := writeChangedAssociations(tx, &before, &unit, changed, by); err != nil {
+	if err := writeChangedAssociations(ctx, tx, &before, &unit, changed, by); err != nil {
 		return nil, err
 	}
 
@@ -395,27 +396,21 @@ func patchTx(tx *gorm.DB, id uuid.UUID, patch func(*Input), by *models.User) ([]
 // lockLocalUnit loads the unit with its groups and requests, locking its row
 // so concurrent updates can't both miss a position change. Mirrored units
 // are refused: only their remote changes them.
-func lockLocalUnit(tx *gorm.DB, id uuid.UUID) (models.Unit, error) {
-	var unit models.Unit
-
-	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&unit, "id = ?", id).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return unit, ErrUnitNotFound
-	}
-
+func lockLocalUnit(ctx context.Context, tx pgx.Tx, id uuid.UUID) (models.Unit, error) {
+	unit, err := getUnit(ctx, tx, id, " FOR UPDATE")
 	if err != nil {
-		return unit, fmt.Errorf("get unit %s: %w", id, err)
+		return unit, err
 	}
 
 	if unit.SyncRemoteID != nil {
 		return unit, ErrUnitSynced
 	}
 
-	if unit.Groups, err = loadGroups(tx, id); err != nil {
+	if unit.Groups, err = loadGroups(ctx, tx, id); err != nil {
 		return unit, err
 	}
 
-	if unit.StatusRequests, err = loadRequests(tx, id); err != nil {
+	if unit.StatusRequests, err = loadRequests(ctx, tx, id); err != nil {
 		return unit, err
 	}
 
@@ -425,15 +420,15 @@ func lockLocalUnit(tx *gorm.DB, id uuid.UUID) (models.Unit, error) {
 // writeChangedAssociations writes what lives outside the units row: the
 // groups and requests when they changed, and a history entry when the
 // position moved.
-func writeChangedAssociations(tx *gorm.DB, before, unit *models.Unit, changed []Field, by *models.User) error {
+func writeChangedAssociations(ctx context.Context, tx pgx.Tx, before, unit *models.Unit, changed []Field, by *models.User) error {
 	if slices.Contains(changed, FieldGroups) {
-		if err := replaceGroups(tx, unit.ID, unit.Groups); err != nil {
+		if err := replaceGroups(ctx, tx, unit.ID, unit.Groups); err != nil {
 			return err
 		}
 	}
 
 	if slices.Contains(changed, FieldStatusRequests) {
-		if err := replaceRequests(tx, unit.ID, unit.StatusRequests); err != nil {
+		if err := replaceRequests(ctx, tx, unit.ID, unit.StatusRequests); err != nil {
 			return err
 		}
 	}
@@ -442,20 +437,19 @@ func writeChangedAssociations(tx *gorm.DB, before, unit *models.Unit, changed []
 		return nil
 	}
 
-	return recordPosition(tx, unit, by)
+	return recordPosition(ctx, tx, unit, by)
 }
 
 // Delete removes the unit and returns it as it was. Units synced from another
 // instance can't be deleted (ErrUnitSynced).
 func (s *Service) Delete(ctx context.Context, id uuid.UUID) (*models.Unit, error) {
-	var unit models.Unit
-
-	res := s.db.WithContext(ctx).Clauses(clause.Returning{}).Where("id = ? AND sync_remote_id IS NULL", id).Delete(&unit)
-	if res.Error != nil {
-		return nil, fmt.Errorf("delete unit %s: %w", id, res.Error)
+	unit, err := database.One[models.Unit](ctx, s.db,
+		`DELETE FROM units WHERE id = $1 AND sync_remote_id IS NULL RETURNING `+unitColumns, id)
+	if err != nil && !errors.Is(err, database.ErrNotFound) {
+		return nil, fmt.Errorf("delete unit %s: %w", id, err)
 	}
 
-	if res.RowsAffected == 0 {
+	if err != nil {
 		if _, err := s.Get(ctx, id); err != nil {
 			return nil, err
 		}
@@ -530,33 +524,32 @@ func (s *Service) History(ctx context.Context, id uuid.UUID, limit int, since, t
 	if limit <= 0 || limit > MaxHistoryLimit {
 		limit = MaxHistoryLimit
 	}
-	// Check the unit exists so an unknown ID isn't reported as an empty history.
-	var count int64
-	if err := s.db.WithContext(ctx).Model(&models.Unit{}).Where("id = ?", id).Count(&count).Error; err != nil {
-		return nil, fmt.Errorf("get unit %s: %w", id, err)
+
+	if err := unitExists(ctx, s.db, id); err != nil {
+		return nil, err
 	}
 
-	if count == 0 {
-		return nil, ErrUnitNotFound
-	}
+	where := timeRange(id, since, to)
 
-	query := s.db.WithContext(ctx).Preload("RecordedBy").Where("unit_id = ?", id)
-	if !since.IsZero() {
-		query = query.Where("timestamp >= ?", since)
-	}
-
-	if !to.IsZero() {
-		query = query.Where("timestamp <= ?", to)
-	}
-
-	var history []models.UnitPosition
-
-	err := query.
-		Order("timestamp DESC").Order("id DESC").
-		Limit(limit).
-		Find(&history).Error
+	history, err := database.All[models.UnitPosition](ctx, s.db,
+		`SELECT `+positionColumns+` FROM unit_positions`+where.SQL()+
+			` ORDER BY "timestamp" DESC, id DESC LIMIT `+strconv.Itoa(limit), where.Args()...)
 	if err != nil {
 		return nil, fmt.Errorf("get position history of unit %s: %w", id, err)
+	}
+
+	ids := make([]uint, 0, len(history))
+	for _, p := range history {
+		ids = append(ids, setIDs(p.RecordedByID)...)
+	}
+
+	users, err := usersByID(ctx, s.db, ids)
+	if err != nil {
+		return nil, fmt.Errorf("get position history of unit %s: %w", id, err)
+	}
+
+	for i := range history {
+		history[i].RecordedBy = users.get(history[i].RecordedByID)
 	}
 
 	return history, nil
@@ -587,23 +580,23 @@ func (s *Service) CleanupHistory(ctx context.Context, retention, interval time.D
 // deleteHistoryBefore deletes the position history entries measured before
 // cutoff, except each unit's newest one, and returns how many it deleted.
 func (s *Service) deleteHistoryBefore(ctx context.Context, cutoff time.Time) (int64, error) {
-	res := s.db.WithContext(ctx).Exec(`
+	tag, err := s.db.Exec(ctx, `
 		DELETE FROM unit_positions
-		WHERE timestamp < ?
+		WHERE "timestamp" < $1
 			AND id NOT IN (
 				SELECT DISTINCT ON (unit_id) id FROM unit_positions
-				ORDER BY unit_id, timestamp DESC, id DESC
+				ORDER BY unit_id, "timestamp" DESC, id DESC
 			)`, cutoff)
-	if res.Error != nil {
-		return 0, fmt.Errorf("delete position history: %w", res.Error)
+	if err != nil {
+		return 0, fmt.Errorf("delete position history: %w", err)
 	}
 
-	return res.RowsAffected, nil
+	return tag.RowsAffected(), nil
 }
 
 // recordPosition appends the unit's current position, if it has one, to its
 // history. by is nil for positions synced from another instance.
-func recordPosition(tx *gorm.DB, unit *models.Unit, by *models.User) error {
+func recordPosition(ctx context.Context, tx pgx.Tx, unit *models.Unit, by *models.User) error {
 	if !unit.HasPosition() {
 		return nil
 	}
@@ -613,18 +606,12 @@ func recordPosition(tx *gorm.DB, unit *models.Unit, by *models.User) error {
 		recordedBy = &by.ID
 	}
 
-	entry := models.UnitPosition{
-		UnitID:       unit.ID,
-		Latitude:     *unit.Latitude,
-		Longitude:    *unit.Longitude,
-		Height:       unit.Height,
-		Accuracy:     unit.Accuracy,
-		Speed:        unit.Speed,
-		Course:       unit.Course,
-		Timestamp:    *unit.PositionTimestamp,
-		RecordedByID: recordedBy,
-	}
-	if err := tx.Create(&entry).Error; err != nil {
+	_, err := tx.Exec(ctx, `
+		INSERT INTO unit_positions (unit_id, latitude, longitude, height, accuracy, speed, course, "timestamp", created_at, recorded_by_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now(), $9)`,
+		unit.ID, *unit.Latitude, *unit.Longitude, unit.Height, unit.Accuracy, unit.Speed, unit.Course,
+		*unit.PositionTimestamp, recordedBy)
+	if err != nil {
 		return fmt.Errorf("record position of unit %s: %w", unit.ID, err)
 	}
 
@@ -703,14 +690,14 @@ func normalizeGroupIDs(ids []uint) []uint {
 
 // findGroups returns the groups with the given IDs by name, or
 // ErrGroupNotFound if one doesn't exist.
-func findGroups(tx *gorm.DB, ids []uint) ([]models.Group, error) {
+func findGroups(ctx context.Context, tx pgx.Tx, ids []uint) ([]models.Group, error) {
 	ids = normalizeGroupIDs(ids)
 	if len(ids) == 0 {
 		return nil, nil
 	}
 
-	var groups []models.Group
-	if err := tx.Where("id IN ?", ids).Order("name").Find(&groups).Error; err != nil {
+	groups, err := database.All[models.Group](ctx, tx, `SELECT `+groupColumns+` FROM groups WHERE id = ANY($1) ORDER BY name`, ids)
+	if err != nil {
 		return nil, fmt.Errorf("find groups: %w", err)
 	}
 
@@ -722,13 +709,11 @@ func findGroups(tx *gorm.DB, ids []uint) ([]models.Group, error) {
 }
 
 // loadGroups returns the groups the unit is assigned to, by name.
-func loadGroups(tx *gorm.DB, id uuid.UUID) ([]models.Group, error) {
-	var groups []models.Group
-
-	err := tx.Joins("JOIN unit_groups ON unit_groups.group_id = groups.id").
-		Where("unit_groups.unit_id = ?", id).
-		Order("groups.name").
-		Find(&groups).Error
+func loadGroups(ctx context.Context, tx pgx.Tx, id uuid.UUID) ([]models.Group, error) {
+	groups, err := database.All[models.Group](ctx, tx, `
+		SELECT g.id, g.name, g.created_at, g.updated_at
+		FROM groups g JOIN unit_groups ug ON ug.group_id = g.id
+		WHERE ug.unit_id = $1 ORDER BY g.name`, id)
 	if err != nil {
 		return nil, fmt.Errorf("get groups of unit %s: %w", id, err)
 	}
@@ -737,8 +722,8 @@ func loadGroups(tx *gorm.DB, id uuid.UUID) ([]models.Group, error) {
 }
 
 // replaceGroups assigns the unit to exactly the given groups.
-func replaceGroups(tx *gorm.DB, id uuid.UUID, groups []models.Group) error {
-	if err := tx.Where("unit_id = ?", id).Delete(&models.UnitGroup{}).Error; err != nil {
+func replaceGroups(ctx context.Context, tx pgx.Tx, id uuid.UUID, groups []models.Group) error {
+	if _, err := tx.Exec(ctx, `DELETE FROM unit_groups WHERE unit_id = $1`, id); err != nil {
 		return fmt.Errorf("clear groups of unit %s: %w", id, err)
 	}
 
@@ -746,12 +731,8 @@ func replaceGroups(tx *gorm.DB, id uuid.UUID, groups []models.Group) error {
 		return nil
 	}
 
-	rows := make([]models.UnitGroup, len(groups))
-	for i, g := range groups {
-		rows[i] = models.UnitGroup{UnitID: id, GroupID: g.ID}
-	}
-
-	if err := tx.Create(&rows).Error; err != nil {
+	_, err := tx.Exec(ctx, `INSERT INTO unit_groups (unit_id, group_id) SELECT $1, unnest($2::bigint[])`, id, groupIDs(groups))
+	if err != nil {
 		return fmt.Errorf("assign groups to unit %s: %w", id, err)
 	}
 
@@ -759,9 +740,10 @@ func replaceGroups(tx *gorm.DB, id uuid.UUID, groups []models.Group) error {
 }
 
 // loadRequests returns the unit's status requests, by code.
-func loadRequests(tx *gorm.DB, id uuid.UUID) ([]models.UnitStatusRequest, error) {
-	var requests []models.UnitStatusRequest
-	if err := tx.Where("unit_id = ?", id).Order("code").Find(&requests).Error; err != nil {
+func loadRequests(ctx context.Context, tx pgx.Tx, id uuid.UUID) ([]models.UnitStatusRequest, error) {
+	requests, err := database.All[models.UnitStatusRequest](ctx, tx,
+		`SELECT `+requestColumns+` FROM unit_status_requests WHERE unit_id = $1 ORDER BY code`, id)
+	if err != nil {
 		return nil, fmt.Errorf("get status requests of unit %s: %w", id, err)
 	}
 
@@ -769,31 +751,38 @@ func loadRequests(tx *gorm.DB, id uuid.UUID) ([]models.UnitStatusRequest, error)
 }
 
 // replaceRequests stores exactly the given requests for the unit.
-func replaceRequests(tx *gorm.DB, id uuid.UUID, requests []models.UnitStatusRequest) error {
-	if err := tx.Where("unit_id = ?", id).Delete(&models.UnitStatusRequest{}).Error; err != nil {
+func replaceRequests(ctx context.Context, tx pgx.Tx, id uuid.UUID, requests []models.UnitStatusRequest) error {
+	if _, err := tx.Exec(ctx, `DELETE FROM unit_status_requests WHERE unit_id = $1`, id); err != nil {
 		return fmt.Errorf("clear status requests of unit %s: %w", id, err)
 	}
 
-	if len(requests) == 0 {
-		return nil
-	}
-
-	rows := slices.Clone(requests)
-	for i := range rows {
-		rows[i].UnitID = id
-	}
-
-	if err := tx.Create(&rows).Error; err != nil {
-		return fmt.Errorf("store status requests of unit %s: %w", id, err)
+	for _, r := range requests {
+		_, err := tx.Exec(ctx, `
+			INSERT INTO unit_status_requests (unit_id, code, "timestamp", acknowledged_at, acknowledged_by)
+			VALUES ($1, $2, $3, $4, $5)`, id, r.Code, r.Timestamp, r.AcknowledgedAt, r.AcknowledgedBy)
+		if err != nil {
+			return fmt.Errorf("store status requests of unit %s: %w", id, err)
+		}
 	}
 
 	return nil
 }
 
-func (s *Service) preload(ctx context.Context) *gorm.DB {
-	return s.db.WithContext(ctx).Preload("CreatedBy").Preload("UpdatedBy").Preload("SyncRemote").
-		Preload("StatusRequests", func(db *gorm.DB) *gorm.DB { return db.Order("code") }).
-		Preload("Groups", func(db *gorm.DB) *gorm.DB { return db.Order("name") })
+// timeRange selects the unit's rows whose timestamp lies between the
+// non-zero ones of since and to.
+func timeRange(id uuid.UUID, since, to time.Time) *database.Where {
+	where := &database.Where{}
+	where.Add("unit_id = ?", id)
+
+	if !since.IsZero() {
+		where.Add(`"timestamp" >= ?`, since)
+	}
+
+	if !to.IsZero() {
+		where.Add(`"timestamp" <= ?`, to)
+	}
+
+	return where
 }
 
 // inputOf returns the unit's editable fields.
@@ -1011,7 +1000,7 @@ func validNonNegative(v *float64) bool {
 }
 
 func mapWriteError(err error, op string) error {
-	if errors.Is(err, gorm.ErrDuplicatedKey) {
+	if database.IsUniqueViolation(err) {
 		return ErrNameTaken
 	}
 
