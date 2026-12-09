@@ -72,7 +72,9 @@ func (s *Service) RecordAlarm(ctx context.Context, unitID uuid.UUID, in AlarmInp
 			}
 		}
 
-		now := time.Now()
+		// PostgreSQL keeps microseconds: the alarm returned here has to match
+		// the one read back later, on systems whose clock has nanoseconds.
+		now := time.Now().Truncate(time.Microsecond)
 
 		if alarm.ID == uuid.Nil {
 			id, err := uuid.NewV7()
