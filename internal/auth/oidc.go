@@ -28,30 +28,30 @@ const OIDCCallbackPath = "/api/auth/oidc/callback"
 
 // OIDCConfig configures the optional OpenID Connect (SSO) login.
 type OIDCConfig struct {
-	IssuerURL    string
-	ClientID     string
-	ClientSecret string
-	RedirectURL  string
+	IssuerURL    string `env:"OIDC_ISSUER_URL"`
+	ClientID     string `env:"OIDC_CLIENT_ID"`
+	ClientSecret string `env:"OIDC_CLIENT_SECRET"`
+	RedirectURL  string `env:"OIDC_REDIRECT_URL"`
 	// ExtraScopes are requested in addition to openid, profile and email,
 	// e.g. "groups" for providers that only send groups when asked.
-	ExtraScopes []string
+	ExtraScopes []string `env:"OIDC_EXTRA_SCOPES" envSeparator:" "`
 	// AdminGroup, when set, makes the provider the source of truth for the
 	// administrator role of SSO accounts: on every sign-in, the account is
 	// an administrator exactly if GroupsClaim lists this group.
-	AdminGroup string
+	AdminGroup string `env:"OIDC_ADMIN_GROUP"`
 	// GroupsClaim names the claim listing the user's groups, which are
 	// copied to the account on every sign-in.
-	GroupsClaim string
+	GroupsClaim string `env:"OIDC_GROUPS_CLAIM" envDefault:"groups"`
 
 	// AccessTokenAudience, if set, lets API clients present a JWT access
 	// token directly as their bearer token, provided its aud claim contains
 	// this value. Tokens are accepted from the login provider above (if
 	// configured) and from AccessTokenIssuers (see NewOIDCAccessTokens).
-	AccessTokenAudience string
+	AccessTokenAudience string `env:"OIDC_ACCESS_TOKEN_AUDIENCE"`
 	// AccessTokenIssuers are additional issuers whose access tokens are
 	// trusted alongside the login provider's. They don't need login to be
 	// configured at all.
-	AccessTokenIssuers []string
+	AccessTokenIssuers []string `env:"OIDC_ACCESS_TOKEN_ISSUERS" envSeparator:","`
 }
 
 // OIDCProvider runs the authorization code flow (with PKCE) against one

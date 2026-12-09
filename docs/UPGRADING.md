@@ -30,3 +30,14 @@ the access tokens carry.
 `GET /api/health`, which still answers but will be removed. `GET /api/status` reports the build and the instance.
 The image's `HEALTHCHECK` (`units healthcheck`) probes `/health`. Point external health checks and the reverse proxy
 at `/health`.
+
+### Configuration
+
+The variables keep their names. Three things are stricter:
+
+- `DATABASE_URL` is required: it no longer falls back to `postgres://app:app@localhost:5432/app?sslmode=disable`.
+  Set it, as the TMD deployment's `compose.yaml` does.
+- `ADDR` must be `host:port` (such as `:8080`), and `SESSION_TTL` must be positive. Both used to fail later or not
+  at all.
+- A `.env` file in the working directory is read on start, for local development; variables set in the environment
+  win. The image has none.

@@ -52,7 +52,7 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	cfg, err := config.Load()
+	cfg, err := config.Load(".env")
 	if err != nil {
 		return err
 	}
@@ -166,7 +166,7 @@ func newProbes(db *gorm.DB, serverUUID uuid.UUID, instanceName string) (*health.
 // newAuthService returns the auth service and makes sure an administrator
 // exists, or explains in the log why none can be created yet.
 func newAuthService(ctx context.Context, cfg *config.Config, db *gorm.DB) (*auth.Service, error) {
-	jwtSecret := cfg.JWTSecret
+	jwtSecret := []byte(cfg.JWTSecret)
 	if len(jwtSecret) == 0 {
 		jwtSecret = make([]byte, auth.MinJWTSecretLength)
 		if _, err := rand.Read(jwtSecret); err != nil {

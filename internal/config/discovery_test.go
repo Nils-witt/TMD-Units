@@ -7,6 +7,8 @@ import (
 )
 
 func TestLoadDiscovery(t *testing.T) {
+	t.Parallel()
+
 	secret := "0123456789abcdef0123456789abcdef"
 
 	tests := []struct {
@@ -27,15 +29,9 @@ func TestLoadDiscovery(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			for _, k := range []string{"AMQP_URL", envDiscoverySecret, envServiceURL, "SERVICE_TOKEN_TTL", "SERVICE_TOKEN_CLIENTS", "SERVICE_ANNOUNCE_INTERVAL"} {
-				t.Setenv(k, "")
-			}
+			t.Parallel()
 
-			for k, v := range tc.env {
-				t.Setenv(k, v)
-			}
-
-			d, err := loadDiscovery()
+			cfg, err := loadWith(tc.env)
 			if (err != nil) != tc.wantErr {
 				t.Fatalf("err = %v, want error %t", err, tc.wantErr)
 			}
@@ -43,6 +39,8 @@ func TestLoadDiscovery(t *testing.T) {
 			if err != nil {
 				return
 			}
+
+			d := cfg.Discovery
 
 			if d.Enabled() != tc.enabled {
 				t.Errorf("Enabled() = %t, want %t", d.Enabled(), tc.enabled)

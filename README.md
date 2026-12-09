@@ -32,7 +32,8 @@ Clients in the TMD stack: the [TMD-API](https://github.com/Nils-witt/TMD-API) re
 ## Quick start
 
 ```sh
-docker compose up -d postgres                       # start Postgres (the DATABASE_URL default)
+cp .env.example .env                                # local settings; go run reads .env
+docker compose up -d postgres                       # start Postgres (the DATABASE_URL in .env.example)
 npm --prefix frontend ci && npm --prefix frontend run build   # build the UI that go:embed picks up
 ADMIN_PASSWORD=change-me go run ./cmd/units         # run on :8080
 ```
@@ -134,7 +135,7 @@ The unit position history is kept forever unless `POSITION_HISTORY_RETENTION` is
 | Variable | Default | Description |
 |---|---|---|
 | `ADDR` | `:8080` | Listen address |
-| `DATABASE_URL` | `postgres://app:app@localhost:5432/app?sslmode=disable` | PostgreSQL connection string |
+| `DATABASE_URL` | required | PostgreSQL connection string, e.g. `postgres://app:app@localhost:5432/app?sslmode=disable` |
 | `SESSION_TTL` | `24h` | How long a sign-in lasts |
 | `JWT_SECRET` | random per start | Signs the sign-in tokens, at least 32 bytes |
 | `COOKIE_SECURE` | `false` | Mark the SSO sign-in cookie HTTPS-only; `true` behind HTTPS |
@@ -144,11 +145,14 @@ The unit position history is kept forever unless `POSITION_HISTORY_RETENTION` is
 | `KEYS_DIR` | `./data/keys` | Server UUID and RSA key pair for sync |
 | `TRUSTED_PROXIES` | empty | IPs/CIDRs of reverse proxies whose `X-Forwarded-For`/`X-Real-IP` name the client |
 | `CORS_ALLOWED_ORIGINS` | empty (same-origin only) | Origins of other web apps allowed to call the API |
-| `AUDIT_LOG_RETENTION` | `0` (forever) | How long audit log entries are kept, e.g. `2160h` |
-| `POSITION_HISTORY_RETENTION` | `0` (forever) | How long positions are kept; each unit's newest one always stays |
+| `AUDIT_LOG_RETENTION` | `0` | How long audit log entries are kept, e.g. `2160h`; `0` keeps them forever |
+| `POSITION_HISTORY_RETENTION` | `0` | How long positions are kept, `0` forever; each unit's newest one always stays |
 | `ADMIN_USERNAME` | `admin` | Local administrator created when nobody is one |
 | `ADMIN_PASSWORD` | empty | Its password; required without SSO when there is no administrator |
-| `OIDC_ISSUER_URL`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_REDIRECT_URL` | empty (SSO off) | SSO; set all four. Redirect URL `<public URL>/api/auth/oidc/callback` |
+| `OIDC_ISSUER_URL` | empty (SSO off) | SSO provider; SSO takes all four `OIDC_ISSUER_URL`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` and `OIDC_REDIRECT_URL` |
+| `OIDC_CLIENT_ID` | empty | Client ID at the provider |
+| `OIDC_CLIENT_SECRET` | empty | Client secret |
+| `OIDC_REDIRECT_URL` | empty | `<public URL>/api/auth/oidc/callback`, registered at the provider |
 | `OIDC_DISPLAY_NAME` | `SSO` | Label of the SSO button |
 | `OIDC_GROUPS_CLAIM` | `groups` | Claim listing the user's groups |
 | `OIDC_ADMIN_GROUP` | empty | Group whose members are administrators (synced at each sign-in) |
@@ -161,7 +165,6 @@ The unit position history is kept forever unless `POSITION_HISTORY_RETENTION` is
 | `SERVICE_TOKEN_CLIENTS` | `api` | Services that get an API token over service discovery |
 | `SERVICE_TOKEN_TTL` | `168h` | Lifetime of those tokens (at least `1h`) |
 | `SERVICE_ANNOUNCE_INTERVAL` | `1m` | How often the server announces itself |
-| `TZ` | system | Time zone |
 
 Behind a reverse proxy, see [docs/REVERSE-PROXY.md](docs/REVERSE-PROXY.md) for `TRUSTED_PROXIES`, `COOKIE_SECURE` and what the proxy must do.
 

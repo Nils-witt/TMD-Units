@@ -2,6 +2,8 @@ package config
 
 import (
 	"log/slog"
+	"maps"
+	"net/netip"
 	"slices"
 	"strings"
 	"testing"
@@ -10,9 +12,99 @@ import (
 	"nilswitt.dev/tmd-kit/logging"
 )
 
+// loadWith loads the configuration from a minimal valid environment plus
+// vars, where an empty value removes the variable.
+func loadWith(vars map[string]string) (*Config, error) {
+	environ := map[string]string{envDatabaseURL: testDSN}
+	maps.Copy(environ, vars)
+	maps.DeleteFunc(environ, func(_, v string) bool { return v == "" })
+
+	return load(environ)
+}
+
+func TestLoadDefaults(t *testing.T) {
+	t.Parallel()
+
+	cfg, err := loadWith(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if cfg.Addr != ":8080" || cfg.DatabaseURL != testDSN || cfg.SessionTTL != 24*time.Hour || cfg.KeysDir != "./data/keys" ||
+		cfg.AdminUsername != "admin" || cfg.OIDCDisplayName != "SSO" || cfg.OIDC.GroupsClaim != "groups" ||
+		cfg.CookieSecure || cfg.AuditLogRetention != 0 || cfg.PositionHistoryRetention != 0 {
+		t.Errorf("defaults = %+v", cfg)
+	}
+
+	if cfg.Log != (logging.Config{Level: slog.LevelInfo, Format: logging.FormatJSON}) {
+		t.Errorf("log = %+v", cfg.Log)
+	}
+
+	if cfg.OIDCEnabled() || cfg.OIDCAccessTokensEnabled() || cfg.Discovery.Enabled() {
+		t.Error("an optional feature is on by default")
+	}
+}
+
+func TestLoadRejects(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]map[string]string{
+		"no database URL":     {envDatabaseURL: ""},
+		"bare port":           {"ADDR": "8080"},
+		"short JWT secret":    {"JWT_SECRET": "short"},
+		"bad boolean":         {"COOKIE_SECURE": "yes"},
+		"bad session TTL":     {"SESSION_TTL": "a day"},
+		"zero session TTL":    {"SESSION_TTL": "0s"},
+		"negative retention":  {"AUDIT_LOG_RETENTION": "-1h"},
+		"bad trusted proxy":   {"TRUSTED_PROXIES": "10.0.0.0/8, proxy"},
+		"bad log level":       {"LOG_LEVEL": "loud"},
+		"bad log format":      {"LOG_FORMAT": "xml"},
+		"partial SSO":         {"OIDC_ISSUER_URL": testIssuer},
+		"wrong redirect path": {"OIDC_ISSUER_URL": testIssuer, "OIDC_CLIENT_ID": "c", "OIDC_CLIENT_SECRET": "s", "OIDC_REDIRECT_URL": "https://app.example/callback"},
+	}
+	for name, vars := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			if _, err := loadWith(vars); err == nil {
+				t.Error("accepted")
+			}
+		})
+	}
+}
+
+func TestLoadTrustedProxies(t *testing.T) {
+	t.Parallel()
+
+	cfg, err := loadWith(map[string]string{"TRUSTED_PROXIES": " 10.0.0.0/8 , 192.168.1.7, ::ffff:172.16.0.1,"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("192.168.1.7/32"), netip.MustParsePrefix("172.16.0.1/32")}
+	if !slices.Equal(cfg.TrustedProxies, want) {
+		t.Errorf("proxies = %v, want %v", cfg.TrustedProxies, want)
+	}
+}
+
+func TestLoadExtraScopes(t *testing.T) {
+	t.Parallel()
+
+	cfg, err := loadWith(map[string]string{"OIDC_EXTRA_SCOPES": "groups,offline_access  roles"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if want := []string{"groups", "offline_access", "roles"}; !slices.Equal(cfg.OIDC.ExtraScopes, want) {
+		t.Errorf("scopes = %q, want %q", cfg.OIDC.ExtraScopes, want)
+	}
+}
+
 func TestLoadOIDCAccessTokens(t *testing.T) {
+	t.Parallel()
+
 	sso := map[string]string{
-		"OIDC_ISSUER_URL":    "https://idp.example",
+		"OIDC_ISSUER_URL":    testIssuer,
 		"OIDC_CLIENT_ID":     "client",
 		"OIDC_CLIENT_SECRET": "secret",
 		"OIDC_REDIRECT_URL":  "https://app.example/api/auth/oidc/callback",
@@ -27,28 +119,25 @@ func TestLoadOIDCAccessTokens(t *testing.T) {
 	}{
 		{"disabled", nil, false, false, ""},
 		{"audience with sso", map[string]string{envAccessTokenAudience: " api "}, true, false, clientAPI},
-		{"audience with extra issuer", map[string]string{envAccessTokenAudience: clientAPI, "OIDC_ACCESS_TOKEN_ISSUERS": "https://idp.example"}, false, false, clientAPI}, //nolint:gosec // G101: variable names, not credentials
+		{"audience with extra issuer", map[string]string{envAccessTokenAudience: clientAPI, "OIDC_ACCESS_TOKEN_ISSUERS": testIssuer}, false, false, clientAPI},
 		{"several audiences", map[string]string{envAccessTokenAudience: "api,client"}, true, true, ""},
 		{"audience without issuer", map[string]string{envAccessTokenAudience: clientAPI}, false, true, ""},
-		{"issuer without audience", map[string]string{"OIDC_ACCESS_TOKEN_ISSUERS": "https://idp.example"}, true, true, ""}, //nolint:gosec // G101: variable names, not credentials
+		{"issuer without audience", map[string]string{"OIDC_ACCESS_TOKEN_ISSUERS": testIssuer}, true, true, ""},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			for _, k := range []string{"OIDC_ISSUER_URL", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET", "OIDC_REDIRECT_URL", envAccessTokenAudience, "OIDC_ACCESS_TOKEN_ISSUERS"} {
-				t.Setenv(k, "")
+			t.Parallel()
+
+			vars := maps.Clone(tc.env)
+			if vars == nil {
+				vars = map[string]string{}
 			}
 
 			if tc.sso {
-				for k, v := range sso {
-					t.Setenv(k, v)
-				}
+				maps.Copy(vars, sso)
 			}
 
-			for k, v := range tc.env {
-				t.Setenv(k, v)
-			}
-
-			cfg, err := Load()
+			cfg, err := loadWith(vars)
 			if (err != nil) != tc.wantErr {
 				t.Fatalf("err = %v, want error %t", err, tc.wantErr)
 			}
@@ -61,20 +150,20 @@ func TestLoadOIDCAccessTokens(t *testing.T) {
 }
 
 func TestLoadAdminPasswordLength(t *testing.T) {
-	t.Setenv("ADMIN_PASSWORD", strings.Repeat("x", 72))
+	t.Parallel()
 
-	if _, err := Load(); err != nil {
+	if _, err := loadWith(map[string]string{"ADMIN_PASSWORD": strings.Repeat("x", 72)}); err != nil {
 		t.Fatalf("72 bytes: err = %v, want nil", err)
 	}
 
-	t.Setenv("ADMIN_PASSWORD", strings.Repeat("x", 73))
-
-	if _, err := Load(); err == nil {
+	if _, err := loadWith(map[string]string{"ADMIN_PASSWORD": strings.Repeat("x", 73)}); err == nil {
 		t.Fatal("73 bytes: err = nil, want error")
 	}
 }
 
 func TestLoadPositionHistoryRetention(t *testing.T) {
+	t.Parallel()
+
 	tests := []struct {
 		value   string
 		want    time.Duration
@@ -87,9 +176,9 @@ func TestLoadPositionHistoryRetention(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.value, func(t *testing.T) {
-			t.Setenv("POSITION_HISTORY_RETENTION", tc.value)
+			t.Parallel()
 
-			cfg, err := Load()
+			cfg, err := loadWith(map[string]string{"POSITION_HISTORY_RETENTION": tc.value})
 			if (err != nil) != tc.wantErr {
 				t.Fatalf("err = %v, want error %t", err, tc.wantErr)
 			}
@@ -102,6 +191,8 @@ func TestLoadPositionHistoryRetention(t *testing.T) {
 }
 
 func TestLoadCORSAllowedOrigins(t *testing.T) {
+	t.Parallel()
+
 	tests := []struct {
 		raw     string
 		want    []string
@@ -119,9 +210,9 @@ func TestLoadCORSAllowedOrigins(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.raw, func(t *testing.T) {
-			t.Setenv("CORS_ALLOWED_ORIGINS", tc.raw)
+			t.Parallel()
 
-			cfg, err := Load()
+			cfg, err := loadWith(map[string]string{"CORS_ALLOWED_ORIGINS": tc.raw})
 			if (err != nil) != tc.wantErr {
 				t.Fatalf("err = %v, want error %t", err, tc.wantErr)
 			}
@@ -134,29 +225,29 @@ func TestLoadCORSAllowedOrigins(t *testing.T) {
 }
 
 func TestLoadLogging(t *testing.T) {
-	tests := []struct {
-		name, level, format string
-		want                logging.Config
-		wantErr             bool
-	}{
-		{"defaults", "", "", logging.Config{Level: slog.LevelInfo, Format: logging.FormatJSON}, false},
-		{"debug text", "debug", "text", logging.Config{Level: slog.LevelDebug, Format: logging.FormatText}, false},
-		{"bad level", "loud", "", logging.Config{}, true},
-		{"bad format", "", "xml", logging.Config{}, true},
+	t.Parallel()
+
+	cfg, err := loadWith(map[string]string{"LOG_LEVEL": "debug", "LOG_FORMAT": "text"})
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv("LOG_LEVEL", tc.level)
-			t.Setenv("LOG_FORMAT", tc.format)
 
-			cfg, err := Load()
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("err = %v, want error %t", err, tc.wantErr)
-			}
+	if want := (logging.Config{Level: slog.LevelDebug, Format: logging.FormatText}); cfg.Log != want {
+		t.Errorf("log = %+v, want %+v", cfg.Log, want)
+	}
+}
 
-			if err == nil && cfg.Log != tc.want {
-				t.Errorf("log = %+v, want %+v", cfg.Log, tc.want)
-			}
-		})
+// An empty variable counts as unset, as before caarlos0/env: compose files
+// pass ${VAR:-} for every optional one.
+func TestLoadEmptyMeansDefault(t *testing.T) {
+	t.Parallel()
+
+	cfg, err := load(map[string]string{envDatabaseURL: testDSN, "ADDR": "", "SESSION_TTL": "", "SERVICE_TOKEN_CLIENTS": "", "OIDC_GROUPS_CLAIM": "", "AUDIT_LOG_RETENTION": "", "COOKIE_SECURE": ""})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if cfg.Addr != ":8080" || cfg.SessionTTL != 24*time.Hour || !slices.Equal(cfg.Discovery.Clients, []string{clientAPI}) || cfg.OIDC.GroupsClaim != "groups" {
+		t.Errorf("empty values did not fall back to the defaults: %+v", cfg)
 	}
 }
