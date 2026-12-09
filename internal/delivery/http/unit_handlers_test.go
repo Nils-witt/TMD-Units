@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"nilswitt.dev/tmd-units/internal/domain"
-	"nilswitt.dev/tmd-units/internal/units"
 
 	"github.com/google/uuid"
 )
@@ -23,10 +22,10 @@ func TestUnitPatchRequest(t *testing.T) {
 
 	height := 12.5
 	ts := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
-	current := func() units.Input {
-		return units.Input{
+	current := func() domain.UnitInput {
+		return domain.UnitInput{
 			Name:         unitAlpha,
-			Position:     &units.Position{Latitude: 1, Longitude: 2, Height: &height, Timestamp: ts},
+			Position:     &domain.Position{Latitude: 1, Longitude: 2, Height: &height, Timestamp: ts},
 			Symbol:       &domain.UnitSymbol{Grundzeichen: "fahrzeug"},
 			TacticalName: &domain.TacticalName{Number: "1"},
 			Attributes:   []domain.UnitAttribute{{Key: "a", Type: "boolean", Value: json.RawMessage("true")}},
@@ -37,9 +36,9 @@ func TestUnitPatchRequest(t *testing.T) {
 	tests := []struct {
 		name  string
 		body  string
-		check func(t *testing.T, in units.Input)
+		check func(t *testing.T, in domain.UnitInput)
 	}{
-		{"empty body changes nothing", `{}`, func(t *testing.T, in units.Input) {
+		{"empty body changes nothing", `{}`, func(t *testing.T, in domain.UnitInput) {
 			t.Helper()
 
 			want := current()
@@ -47,35 +46,35 @@ func TestUnitPatchRequest(t *testing.T) {
 				t.Errorf("got %+v, want unchanged", in)
 			}
 		}},
-		{"name only", `{"name":"Bravo"}`, func(t *testing.T, in units.Input) {
+		{"name only", `{"name":"Bravo"}`, func(t *testing.T, in domain.UnitInput) {
 			t.Helper()
 
 			if in.Name != "Bravo" || in.Position == nil || in.Symbol == nil || in.TacticalName == nil {
 				t.Errorf("got %+v, want only name changed", in)
 			}
 		}},
-		{"null clears", `{"symbol":null,"tacticalName":null,"groupIds":null}`, func(t *testing.T, in units.Input) {
+		{"null clears", `{"symbol":null,"tacticalName":null,"groupIds":null}`, func(t *testing.T, in domain.UnitInput) {
 			t.Helper()
 
 			if in.Name != unitAlpha || in.Position == nil || in.Symbol != nil || in.TacticalName != nil || len(in.GroupIDs) != 0 {
 				t.Errorf("got %+v, want name and position kept and rest cleared", in)
 			}
 		}},
-		{"groups replaced", `{"groupIds":[3]}`, func(t *testing.T, in units.Input) {
+		{"groups replaced", `{"groupIds":[3]}`, func(t *testing.T, in domain.UnitInput) {
 			t.Helper()
 
 			if !slices.Equal(in.GroupIDs, []uint{3}) || in.Symbol == nil || len(in.Attributes) != 1 {
 				t.Errorf("got %+v, want only groups replaced", in)
 			}
 		}},
-		{"attributes replaced", `{"attributes":[{"key":"b","type":"number","value":2}]}`, func(t *testing.T, in units.Input) {
+		{"attributes replaced", `{"attributes":[{"key":"b","type":"number","value":2}]}`, func(t *testing.T, in domain.UnitInput) {
 			t.Helper()
 
 			if len(in.Attributes) != 1 || in.Attributes[0].Key != "b" || string(in.Attributes[0].Value) != "2" || in.Symbol == nil {
 				t.Errorf("got %+v, want only attributes replaced", in)
 			}
 		}},
-		{"null attributes clear", `{"attributes":null}`, func(t *testing.T, in units.Input) {
+		{"null attributes clear", `{"attributes":null}`, func(t *testing.T, in domain.UnitInput) {
 			t.Helper()
 
 			if in.Attributes != nil || in.Name != unitAlpha {
@@ -121,7 +120,7 @@ func TestUnitPatchRequestErrors(t *testing.T) {
 	var req unitPatchRequest
 
 	_ = json.Unmarshal([]byte(`{"name":null}`), &req)
-	if _, err := req.patch(); !errors.Is(err, units.ErrInvalidName) {
+	if _, err := req.patch(); !errors.Is(err, domain.ErrInvalidName) {
 		t.Errorf("null name: got %v, want ErrInvalidName", err)
 	}
 }
@@ -253,13 +252,13 @@ func TestParseHistoryQuery(t *testing.T) {
 		wantTo    time.Time
 		wantErr   bool
 	}{
-		{"", units.MaxHistoryLimit, none, none, false},
+		{"", domain.MaxHistoryLimit, none, none, false},
 		{"limit=10", 10, none, none, false},
-		{"since=2026-09-24T08:00:00Z", units.MaxHistoryLimit, since, none, false},
+		{"since=2026-09-24T08:00:00Z", domain.MaxHistoryLimit, since, none, false},
 		{"since=2026-09-24T10:00:00%2B02:00&limit=5", 5, since, none, false},
-		{"to=2026-09-24T12:00:00Z", units.MaxHistoryLimit, none, to, false},
-		{"since=2026-09-24T08:00:00Z&to=2026-09-24T12:00:00Z", units.MaxHistoryLimit, since, to, false},
-		{"since=2026-09-24T08:00:00Z&to=2026-09-24T08:00:00Z", units.MaxHistoryLimit, since, since, false},
+		{"to=2026-09-24T12:00:00Z", domain.MaxHistoryLimit, none, to, false},
+		{"since=2026-09-24T08:00:00Z&to=2026-09-24T12:00:00Z", domain.MaxHistoryLimit, since, to, false},
+		{"since=2026-09-24T08:00:00Z&to=2026-09-24T08:00:00Z", domain.MaxHistoryLimit, since, since, false},
 		{"limit=0", 0, none, none, true},
 		{"limit=1001", 0, none, none, true},
 		{"since=yesterday", 0, none, none, true},
@@ -349,7 +348,7 @@ func TestWriteUnitErrorAttributes(t *testing.T) {
 	t.Parallel()
 
 	w := httptest.NewRecorder()
-	writeUnitError(w, fmt.Errorf("%w: attribute 1: bad", units.ErrInvalidAttributes))
+	writeUnitError(w, fmt.Errorf("%w: attribute 1: bad", domain.ErrInvalidAttributes))
 
 	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "attribute 1: bad") {
 		t.Errorf("status = %d, body = %s; want 400 with the details", w.Code, w.Body.String())

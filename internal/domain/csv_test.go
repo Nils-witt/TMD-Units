@@ -1,4 +1,4 @@
-package units
+package domain
 
 import (
 	"bytes"
@@ -7,8 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"nilswitt.dev/tmd-units/internal/domain"
-
 	"github.com/google/uuid"
 )
 
@@ -16,12 +14,12 @@ func TestCSVRoundTrip(t *testing.T) {
 	t.Parallel()
 
 	id := uuid.MustParse("01900000-0000-7000-8000-000000000001")
-	list := []domain.Unit{
+	list := []Unit{
 		{
 			ID: id, Name: `Alpha, "1"`,
-			TacticalName: &domain.TacticalName{Organisation: "Rotkreuz", Number: "83-1"},
-			Symbol:       &domain.UnitSymbol{Grundzeichen: symbolVehicle},
-			Groups:       []domain.Group{{Name: "a"}, {Name: "b"}},
+			TacticalName: &TacticalName{Organisation: "Rotkreuz", Number: "83-1"},
+			Symbol:       &UnitSymbol{Grundzeichen: symbolVehicle},
+			Groups:       []Group{{Name: "a"}, {Name: "b"}},
 		},
 		{ID: uuid.New(), Name: unitBravo},
 	}
@@ -70,7 +68,7 @@ func TestWriteCSVWithoutGroups(t *testing.T) {
 	t.Parallel()
 
 	var buf bytes.Buffer
-	if err := WriteCSV(&buf, []domain.Unit{{ID: uuid.New(), Name: "A", Groups: []domain.Group{{Name: "g"}}}}, false); err != nil {
+	if err := WriteCSV(&buf, []Unit{{ID: uuid.New(), Name: "A", Groups: []Group{{Name: "g"}}}}, false); err != nil {
 		t.Fatal(err)
 	}
 
@@ -136,8 +134,8 @@ func TestParseCSV(t *testing.T) {
 func TestCSVAttributes(t *testing.T) {
 	t.Parallel()
 
-	attrs := []domain.UnitAttribute{attr("Kennzeichen", "text", `"B-RK 1, \"x\""`), attr("Sitze", "number", `4`)}
-	list := []domain.Unit{{ID: uuid.New(), Name: "A", Attributes: attrs}, {ID: uuid.New(), Name: "B"}}
+	attrs := []UnitAttribute{attr("Kennzeichen", "text", `"B-RK 1, \"x\""`), attr("Sitze", "number", `4`)}
+	list := []Unit{{ID: uuid.New(), Name: "A", Attributes: attrs}, {ID: uuid.New(), Name: "B"}}
 
 	var buf bytes.Buffer
 	if err := WriteCSV(&buf, list, false); err != nil {

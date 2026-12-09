@@ -15,7 +15,6 @@ import (
 	"nilswitt.dev/tmd-units/internal/auth"
 	"nilswitt.dev/tmd-units/internal/domain"
 	"nilswitt.dev/tmd-units/internal/remotesync"
-	"nilswitt.dev/tmd-units/internal/units"
 
 	"github.com/google/uuid"
 )
@@ -123,13 +122,13 @@ type statusJSON struct {
 
 // status converts st, stamping it with the current time unless it has a
 // timestamp.
-func (st *statusJSON) status() *units.Status {
+func (st *statusJSON) status() *domain.Status {
 	ts := time.Now()
 	if st.Timestamp != nil {
 		ts = *st.Timestamp
 	}
 
-	return &units.Status{Code: *st.Code, Timestamp: ts}
+	return &domain.Status{Code: *st.Code, Timestamp: ts}
 }
 
 type syncRemoteRefResponse struct {
@@ -208,8 +207,8 @@ func toUserRef(u *domain.User) *userRefResponse {
 	return &userRefResponse{ID: u.ID, Username: u.Username}
 }
 
-func (req *unitRequest) input() units.Input {
-	return units.Input{
+func (req *unitRequest) input() domain.UnitInput {
+	return domain.UnitInput{
 		Name: req.Name, Symbol: req.Symbol, TacticalName: req.TacticalName,
 		Attributes: req.Attributes, GroupIDs: req.GroupIDs,
 	}
@@ -233,13 +232,13 @@ func rejectGroups(w http.ResponseWriter, present, isAdmin bool) bool {
 
 // position converts p, stamping it with the current time unless it has a
 // timestamp.
-func (p *positionJSON) position() *units.Position {
+func (p *positionJSON) position() *domain.Position {
 	ts := time.Now()
 	if p.Timestamp != nil {
 		ts = *p.Timestamp
 	}
 
-	return &units.Position{
+	return &domain.Position{
 		Latitude: p.Lat, Longitude: p.Lon, Height: p.Height, Accuracy: p.Accuracy,
 		Speed: p.Speed, Course: p.Course, Timestamp: ts,
 	}
@@ -278,7 +277,7 @@ func rejectStatus(w http.ResponseWriter, status json.RawMessage) bool {
 
 // patch returns the function applying req to a unit's current input, or an
 // error when a field has the wrong type or name is null.
-func (req *unitPatchRequest) patch() (func(*units.Input), error) {
+func (req *unitPatchRequest) patch() (func(*domain.UnitInput), error) {
 	var fields unitRequest
 	for _, f := range []struct {
 		raw json.RawMessage
@@ -300,12 +299,12 @@ func (req *unitPatchRequest) patch() (func(*units.Input), error) {
 	}
 
 	if string(req.Name) == "null" {
-		return nil, units.ErrInvalidName
+		return nil, domain.ErrInvalidName
 	}
 
 	patched := fields.input()
 
-	return func(in *units.Input) {
+	return func(in *domain.UnitInput) {
 		if req.Name != nil {
 			in.Name = patched.Name
 		}
@@ -361,12 +360,12 @@ func (s *Server) handleGetUnit(w http.ResponseWriter, r *http.Request) {
 // parseHistoryQuery reads the optional limit, since and to parameters of the
 // position history. since and to are zero when absent.
 func parseHistoryQuery(q url.Values) (limit int, since, to time.Time, err error) {
-	limit = units.MaxHistoryLimit
+	limit = domain.MaxHistoryLimit
 
 	if v := q.Get("limit"); v != "" {
 		n, err := strconv.Atoi(v)
-		if err != nil || n < 1 || n > units.MaxHistoryLimit {
-			return 0, time.Time{}, time.Time{}, fmt.Errorf("limit must be between 1 and %d", units.MaxHistoryLimit)
+		if err != nil || n < 1 || n > domain.MaxHistoryLimit {
+			return 0, time.Time{}, time.Time{}, fmt.Errorf("limit must be between 1 and %d", domain.MaxHistoryLimit)
 		}
 
 		limit = n
@@ -485,7 +484,7 @@ func (s *Server) handlePatchUnit(w http.ResponseWriter, r *http.Request) {
 	}
 
 	patch, err := req.patch()
-	if errors.Is(err, units.ErrInvalidName) {
+	if errors.Is(err, domain.ErrInvalidName) {
 		writeUnitError(w, err)
 		return
 	}
@@ -535,7 +534,7 @@ func (s *Server) handleClearUnitPosition(w http.ResponseWriter, r *http.Request)
 
 // setUnitPosition sets the unit's position, or clears it when p is nil, and
 // responds with the unit.
-func (s *Server) setUnitPosition(w http.ResponseWriter, r *http.Request, id uuid.UUID, p *units.Position) {
+func (s *Server) setUnitPosition(w http.ResponseWriter, r *http.Request, id uuid.UUID, p *domain.Position) {
 	current := auth.UserFromContext(r.Context())
 
 	unit, err := s.units.SetPosition(r.Context(), id, p, current)
@@ -562,7 +561,7 @@ func (s *Server) handleSetUnitStatus(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.Code == nil {
-		writeUnitError(w, units.ErrInvalidStatus)
+		writeUnitError(w, domain.ErrInvalidStatus)
 		return
 	}
 
@@ -580,7 +579,7 @@ func (s *Server) handleClearUnitStatus(w http.ResponseWriter, r *http.Request) {
 
 // setUnitStatus sets the unit's status, or clears it when st is nil, and
 // responds with the unit.
-func (s *Server) setUnitStatus(w http.ResponseWriter, r *http.Request, id uuid.UUID, st *units.Status) {
+func (s *Server) setUnitStatus(w http.ResponseWriter, r *http.Request, id uuid.UUID, st *domain.Status) {
 	current := auth.UserFromContext(r.Context())
 
 	unit, err := s.units.SetStatus(r.Context(), id, st, current)
@@ -604,15 +603,15 @@ func (s *Server) handleAcknowledgeStatusRequest(w http.ResponseWriter, r *http.R
 	}
 
 	code, err := strconv.Atoi(r.PathValue("code"))
-	if err != nil || !units.IsRequestCode(code) {
-		writeUnitError(w, units.ErrRequestNotFound)
+	if err != nil || !domain.IsRequestCode(code) {
+		writeUnitError(w, domain.ErrRequestNotFound)
 		return
 	}
 
 	current := auth.UserFromContext(r.Context())
 
 	unit, err := s.units.AcknowledgeRequest(r.Context(), id, code, current)
-	if errors.Is(err, units.ErrUnitSynced) {
+	if errors.Is(err, domain.ErrUnitSynced) {
 		s.acknowledgeRemoteRequest(w, r, id, code)
 		return
 	}
@@ -641,7 +640,7 @@ func (s *Server) acknowledgeRemoteRequest(w http.ResponseWriter, r *http.Request
 	}
 
 	if unit.SyncRemoteID == nil || s.sync == nil {
-		writeUnitError(w, units.ErrUnitSynced)
+		writeUnitError(w, domain.ErrUnitSynced)
 		return
 	}
 
@@ -650,7 +649,7 @@ func (s *Server) acknowledgeRemoteRequest(w http.ResponseWriter, r *http.Request
 	var statusErr *remotesync.StatusError
 	switch {
 	case errors.As(err, &statusErr) && statusErr.Status == http.StatusNotFound:
-		writeUnitError(w, units.ErrRequestNotFound)
+		writeUnitError(w, domain.ErrRequestNotFound)
 		return
 	case err != nil:
 		slog.Warn("forward status request acknowledgement", "unit", id, "remote", *unit.SyncRemoteID, "err", err)
@@ -688,7 +687,7 @@ func (s *Server) handleDeleteUnit(w http.ResponseWriter, r *http.Request) {
 // recordUnitUpdate adds an update of unit that changed the given fields to
 // the audit log, unless nothing changed. Position changes never get here: the
 // position history records them.
-func (s *Server) recordUnitUpdate(r *http.Request, unit *domain.Unit, changed []units.Field) {
+func (s *Server) recordUnitUpdate(r *http.Request, unit *domain.Unit, changed []domain.Field) {
 	if len(changed) == 0 {
 		return
 	}
@@ -702,7 +701,7 @@ func (s *Server) recordUnitUpdate(r *http.Request, unit *domain.Unit, changed []
 func unitIDFromPath(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
 	id, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
-		writeError(w, http.StatusNotFound, units.ErrUnitNotFound.Error())
+		writeError(w, http.StatusNotFound, domain.ErrUnitNotFound.Error())
 		return uuid.Nil, false
 	}
 
@@ -713,14 +712,14 @@ func unitIDFromPath(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
 // logged and reported as a generic 500.
 func writeUnitError(w http.ResponseWriter, err error) {
 	switch {
-	case errors.Is(err, units.ErrUnitNotFound), errors.Is(err, units.ErrRequestNotFound):
+	case errors.Is(err, domain.ErrUnitNotFound), errors.Is(err, domain.ErrRequestNotFound):
 		writeError(w, http.StatusNotFound, err.Error())
-	case errors.Is(err, units.ErrNameTaken), errors.Is(err, units.ErrUnitSynced):
+	case errors.Is(err, domain.ErrNameTaken), errors.Is(err, domain.ErrUnitSynced):
 		writeError(w, http.StatusConflict, err.Error())
-	case errors.Is(err, units.ErrInvalidName), errors.Is(err, units.ErrInvalidPosition),
-		errors.Is(err, units.ErrInvalidSymbol), errors.Is(err, units.ErrInvalidTacticalName), errors.Is(err, units.ErrInvalidAttributes),
-		errors.Is(err, units.ErrGroupNotFound), errors.Is(err, units.ErrInvalidStatus),
-		errors.Is(err, units.ErrInvalidRequest), errors.Is(err, units.ErrInvalidCSV), errors.Is(err, units.ErrInvalidAlarm):
+	case errors.Is(err, domain.ErrInvalidName), errors.Is(err, domain.ErrInvalidPosition),
+		errors.Is(err, domain.ErrInvalidSymbol), errors.Is(err, domain.ErrInvalidTacticalName), errors.Is(err, domain.ErrInvalidAttributes),
+		errors.Is(err, domain.ErrGroupNotFound), errors.Is(err, domain.ErrInvalidStatus),
+		errors.Is(err, domain.ErrInvalidRequest), errors.Is(err, domain.ErrInvalidCSV), errors.Is(err, domain.ErrInvalidAlarm):
 		writeError(w, http.StatusBadRequest, err.Error())
 	default:
 		slog.Error("unit management", "err", err)

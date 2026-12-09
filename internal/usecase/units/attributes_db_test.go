@@ -1,7 +1,8 @@
-package units
+package units_test
 
 import (
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"slices"
 	"testing"
@@ -15,12 +16,12 @@ import (
 func TestAttributesRoundTrip(t *testing.T) {
 	t.Parallel()
 
-	s, user := newDBService(t)
+	s, user, _ := newDBService(t)
 	ctx := t.Context()
 
 	attrs := []domain.UnitAttribute{attr("Kennzeichen", "text", `"B-RK 1234"`), attr("Sitze", "number", `4.0`), attr("Allrad", "boolean", `true`)}
 
-	unit, err := s.Create(ctx, Input{Name: rand.Text()[:8] + "-attrs", Attributes: attrs}, user)
+	unit, err := s.Create(ctx, domain.UnitInput{Name: rand.Text()[:8] + "-attrs", Attributes: attrs}, user)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,18 +37,18 @@ func TestAttributesRoundTrip(t *testing.T) {
 	}
 
 	// A patch of another field keeps the attributes and changes only that.
-	_, changed, err := s.Patch(ctx, unit.ID, func(in *Input) { in.Name += "-renamed" }, user)
-	if err != nil || !slices.Equal(changed, []Field{FieldName}) {
+	_, changed, err := s.Patch(ctx, unit.ID, func(in *domain.UnitInput) { in.Name += "-renamed" }, user)
+	if err != nil || !slices.Equal(changed, []domain.Field{domain.FieldName}) {
 		t.Fatalf("rename: changed = %v, err = %v; want [name]", changed, err)
 	}
 	// Setting equal values again changes nothing.
-	_, changed, err = s.Patch(ctx, unit.ID, func(in *Input) { in.Attributes = attrs }, user)
+	_, changed, err = s.Patch(ctx, unit.ID, func(in *domain.UnitInput) { in.Attributes = attrs }, user)
 	if err != nil || len(changed) != 0 {
 		t.Fatalf("same attributes: changed = %v, err = %v; want none", changed, err)
 	}
 
-	updated, changed, err := s.Patch(ctx, unit.ID, func(in *Input) { in.Attributes = in.Attributes[1:] }, user)
-	if err != nil || !slices.Equal(changed, []Field{FieldAttributes}) {
+	updated, changed, err := s.Patch(ctx, unit.ID, func(in *domain.UnitInput) { in.Attributes = in.Attributes[1:] }, user)
+	if err != nil || !slices.Equal(changed, []domain.Field{domain.FieldAttributes}) {
 		t.Fatalf("drop one: changed = %v, err = %v; want [attributes]", changed, err)
 	}
 
@@ -55,12 +56,12 @@ func TestAttributesRoundTrip(t *testing.T) {
 		t.Errorf("attributes = %s, want %s", attrsString(updated.Attributes), attrsString(want[1:]))
 	}
 
-	_, _, err = s.Patch(ctx, unit.ID, func(in *Input) { in.Attributes = []domain.UnitAttribute{attr("x", "date", `"soon"`)} }, user)
-	if !errors.Is(err, ErrInvalidAttributes) {
-		t.Errorf("invalid: err = %v, want ErrInvalidAttributes", err)
+	_, _, err = s.Patch(ctx, unit.ID, func(in *domain.UnitInput) { in.Attributes = []domain.UnitAttribute{attr("x", "date", `"soon"`)} }, user)
+	if !errors.Is(err, domain.ErrInvalidAttributes) {
+		t.Errorf("invalid: err = %v, want domain.ErrInvalidAttributes", err)
 	}
 
-	cleared, _, err := s.Patch(ctx, unit.ID, func(in *Input) { in.Attributes = nil }, user)
+	cleared, _, err := s.Patch(ctx, unit.ID, func(in *domain.UnitInput) { in.Attributes = nil }, user)
 	if err != nil || cleared.Attributes != nil {
 		t.Errorf("clear: attributes = %v, err = %v; want nil", cleared.Attributes, err)
 	}
@@ -69,15 +70,15 @@ func TestAttributesRoundTrip(t *testing.T) {
 func TestUpsertSyncedAttributes(t *testing.T) {
 	t.Parallel()
 
-	s, _ := newDBService(t)
+	s, _, db := newDBService(t)
 	ctx := t.Context()
 
 	remote := domain.SyncRemote{ID: uuid.New(), Name: "remote", BaseURL: "https://remote.example", PollIntervalSec: 60, Enabled: true}
-	postgrestest.CreateSyncRemote(t, s.db, &remote)
+	postgrestest.CreateSyncRemote(t, db, &remote)
 
 	id := uuid.New()
 
-	in := Input{Name: rand.Text()[:8] + "-synced-attrs", Attributes: []domain.UnitAttribute{attr("a", "date", `"2027-01-01"`)}}
+	in := domain.UnitInput{Name: rand.Text()[:8] + "-synced-attrs", Attributes: []domain.UnitAttribute{attr("a", "date", `"2027-01-01"`)}}
 	if changed, err := s.UpsertSynced(ctx, remote.ID, id, in); err != nil || !changed {
 		t.Fatalf("create: changed = %v, err = %v", changed, err)
 	}
@@ -95,4 +96,19 @@ func TestUpsertSyncedAttributes(t *testing.T) {
 	if err != nil || unit.Attributes != nil {
 		t.Errorf("attributes = %v, err = %v; want nil", unit.Attributes, err)
 	}
+}
+
+func attr(key, typ, value string) domain.UnitAttribute {
+	return domain.UnitAttribute{Key: key, Type: typ, Value: json.RawMessage(value)}
+}
+
+func attrsString(attrs []domain.UnitAttribute) string {
+	b, _ := json.Marshal(attrs)
+	return string(b)
+}
+
+// sameAttributes reports whether domain.Changed sees no change between the
+// attributes a and b.
+func sameAttributes(a, b []domain.UnitAttribute) bool {
+	return !slices.Contains(domain.Changed(&domain.Unit{Attributes: a}, &domain.Unit{Attributes: b}), domain.FieldAttributes)
 }

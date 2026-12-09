@@ -8,7 +8,7 @@ import (
 
 	"nilswitt.dev/tmd-units/internal/audit"
 	"nilswitt.dev/tmd-units/internal/auth"
-	"nilswitt.dev/tmd-units/internal/units"
+	"nilswitt.dev/tmd-units/internal/domain"
 )
 
 // maxUnitCSVBytes caps the size of a CSV import.
@@ -21,7 +21,7 @@ type unitImportResponse struct {
 	Unchanged int `json:"unchanged"`
 }
 
-// handleExportUnits serves the local units as CSV (see units.WriteCSV).
+// handleExportUnits serves the local units as CSV (see domain.WriteCSV).
 // Units synced from another instance are left out, since they can't be
 // imported here. The groups column is only included for administrators.
 func (s *Server) handleExportUnits(w http.ResponseWriter, r *http.Request) {
@@ -43,17 +43,17 @@ func (s *Server) handleExportUnits(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="`+filename+`"`)
 
-	if err := units.WriteCSV(w, local, auth.UserFromContext(r.Context()).IsAdmin); err != nil {
+	if err := domain.WriteCSV(w, local, auth.UserFromContext(r.Context()).IsAdmin); err != nil {
 		slog.Error("export units", "err", err)
 	}
 }
 
 // handleImportUnits creates and updates units from a CSV body (see
-// units.ParseCSV and units.Service.Import). It imports all rows or none.
+// domain.ParseCSV and units.Service.Import). It imports all rows or none.
 func (s *Server) handleImportUnits(w http.ResponseWriter, r *http.Request) {
 	current := auth.UserFromContext(r.Context())
 
-	rows, err := units.ParseCSV(http.MaxBytesReader(w, r.Body, maxUnitCSVBytes))
+	rows, err := domain.ParseCSV(http.MaxBytesReader(w, r.Body, maxUnitCSVBytes))
 	if err != nil {
 		if errors.As(err, new(*http.MaxBytesError)) {
 			writeError(w, http.StatusRequestEntityTooLarge, "the CSV file is too large")

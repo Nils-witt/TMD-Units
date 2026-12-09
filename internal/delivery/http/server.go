@@ -19,7 +19,7 @@ import (
 	"nilswitt.dev/tmd-units/internal/config"
 	"nilswitt.dev/tmd-units/internal/remotesync"
 	"nilswitt.dev/tmd-units/internal/settings"
-	"nilswitt.dev/tmd-units/internal/units"
+	"nilswitt.dev/tmd-units/internal/usecase/units"
 )
 
 // Server serves the HTTP API and the SPA.

@@ -27,7 +27,7 @@ import (
 	"nilswitt.dev/tmd-units/internal/infrastructure/postgres"
 	"nilswitt.dev/tmd-units/internal/remotesync"
 	"nilswitt.dev/tmd-units/internal/settings"
-	"nilswitt.dev/tmd-units/internal/units"
+	"nilswitt.dev/tmd-units/internal/usecase/units"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -78,7 +78,7 @@ func run() error {
 	}
 
 	auditService := audit.NewService(db)
-	unitService := units.NewService(db)
+	unitService := units.NewService(postgres.NewUnitStore(db))
 	startCleanups(ctx, cfg, authService, auditService, unitService)
 
 	settingsService, err := settings.NewService(ctx, db)

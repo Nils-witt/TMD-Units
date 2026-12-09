@@ -1,4 +1,4 @@
-package units
+package domain
 
 import (
 	"bytes"
@@ -12,8 +12,6 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
-
-	"nilswitt.dev/tmd-units/internal/domain"
 )
 
 const (
@@ -60,7 +58,7 @@ func attributeError(i int, key, format string, args ...any) error {
 // values re-encoded canonically, so equal values have equal bytes. It returns
 // nil when in is empty and always a new slice otherwise, so the unit's old
 // attributes stay intact for Changed.
-func normalizeAttributes(in []domain.UnitAttribute) ([]domain.UnitAttribute, error) {
+func normalizeAttributes(in []UnitAttribute) ([]UnitAttribute, error) {
 	if len(in) == 0 {
 		return nil, nil
 	}
@@ -69,7 +67,7 @@ func normalizeAttributes(in []domain.UnitAttribute) ([]domain.UnitAttribute, err
 		return nil, fmt.Errorf("%w: a unit can have at most %d attributes", ErrInvalidAttributes, MaxAttributes)
 	}
 
-	out := make([]domain.UnitAttribute, len(in))
+	out := make([]UnitAttribute, len(in))
 
 	seen := make(map[string]bool, len(in))
 	for i, a := range in {
@@ -90,7 +88,7 @@ func normalizeAttributes(in []domain.UnitAttribute) ([]domain.UnitAttribute, err
 			return nil, attributeError(i, key, "%v", err)
 		}
 
-		out[i] = domain.UnitAttribute{Key: key, Type: a.Type, Value: value}
+		out[i] = UnitAttribute{Key: key, Type: a.Type, Value: value}
 	}
 
 	return out, nil
@@ -195,8 +193,8 @@ func parseURLAttribute(raw json.RawMessage) (any, error) {
 
 // sameAttributes reports whether a and b hold the same attributes in the
 // same order. Both must be normalized.
-func sameAttributes(a, b []domain.UnitAttribute) bool {
-	return slices.EqualFunc(a, b, func(x, y domain.UnitAttribute) bool {
+func sameAttributes(a, b []UnitAttribute) bool {
+	return slices.EqualFunc(a, b, func(x, y UnitAttribute) bool {
 		return x.Key == y.Key && x.Type == y.Type && bytes.Equal(x.Value, y.Value)
 	})
 }

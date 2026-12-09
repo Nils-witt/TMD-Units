@@ -1,4 +1,4 @@
-package units
+package domain
 
 import (
 	"errors"
@@ -19,7 +19,7 @@ func TestNormalizeAlarm(t *testing.T) {
 	in := valid()
 
 	in.Address, in.Details, in.ReferenceID = new("  "), new("Zeile 1\nZeile 2\t!"), new(" E-1 ")
-	if err := normalizeAlarm(&in); err != nil {
+	if err := NormalizeAlarm(&in); err != nil {
 		t.Fatal(err)
 	}
 
@@ -51,7 +51,7 @@ func TestNormalizeAlarm(t *testing.T) {
 			in := valid()
 			tt.modify(&in)
 
-			if err := normalizeAlarm(&in); !errors.Is(err, ErrInvalidAlarm) {
+			if err := NormalizeAlarm(&in); !errors.Is(err, ErrInvalidAlarm) {
 				t.Errorf("err = %v, want ErrInvalidAlarm", err)
 			}
 		})

@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"nilswitt.dev/tmd-units/internal/domain"
-	"nilswitt.dev/tmd-units/internal/units"
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
@@ -28,24 +27,24 @@ import (
 // fakeUnits records what a worker mirrors, keyed by unit ID.
 type fakeUnits struct {
 	mu       sync.Mutex
-	mirrored map[uuid.UUID]units.Input
+	mirrored map[uuid.UUID]domain.UnitInput
 	// foreign are IDs taken by units not mirrored from the remote.
 	foreign map[uuid.UUID]bool
 	// changed receives each change as it is applied: the unit's input, or
 	// nil when it was deleted.
-	changed chan *units.Input
+	changed chan *domain.UnitInput
 }
 
 func newFakeUnits() *fakeUnits {
-	return &fakeUnits{mirrored: map[uuid.UUID]units.Input{}, foreign: map[uuid.UUID]bool{}, changed: make(chan *units.Input, 16)}
+	return &fakeUnits{mirrored: map[uuid.UUID]domain.UnitInput{}, foreign: map[uuid.UUID]bool{}, changed: make(chan *domain.UnitInput, 16)}
 }
 
-func (f *fakeUnits) UpsertSynced(_ context.Context, _, id uuid.UUID, in units.Input) (bool, error) {
+func (f *fakeUnits) UpsertSynced(_ context.Context, _, id uuid.UUID, in domain.UnitInput) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
 	if f.foreign[id] {
-		return false, units.ErrNotMirrored
+		return false, domain.ErrNotMirrored
 	}
 
 	f.mirrored[id] = in
@@ -78,7 +77,7 @@ func (f *fakeUnits) SyncedIDs(context.Context, uuid.UUID) ([]uuid.UUID, error) {
 	return ids, nil
 }
 
-func (f *fakeUnits) get(id uuid.UUID) (units.Input, bool) {
+func (f *fakeUnits) get(id uuid.UUID) (domain.UnitInput, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -223,7 +222,7 @@ func TestSyncOnceKeepsUnitsWhenListingFails(t *testing.T) {
 
 	store := newFakeUnits()
 	kept := uuid.New()
-	store.mirrored[kept] = units.Input{Name: "kept"}
+	store.mirrored[kept] = domain.UnitInput{Name: "kept"}
 	w := newTestWorker(t, srv.URL, keyID, key, store)
 
 	err := w.syncOnce(t.Context())
@@ -282,7 +281,7 @@ func TestListenerAppliesEvents(t *testing.T) {
 
 	go w.listen(ctx)
 
-	var applied []*units.Input
+	var applied []*domain.UnitInput
 
 	for i := range 3 {
 		select {

@@ -8,7 +8,6 @@ import (
 	"nilswitt.dev/tmd-units/internal/audit"
 	"nilswitt.dev/tmd-units/internal/auth"
 	"nilswitt.dev/tmd-units/internal/domain"
-	"nilswitt.dev/tmd-units/internal/units"
 
 	"github.com/google/uuid"
 )
@@ -70,7 +69,7 @@ func (s *Server) handleCreateUnitAlarm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	in := units.AlarmInput{
+	in := domain.AlarmInput{
 		Latitude: *req.Lat, Longitude: *req.Lon, Title: *req.Title,
 		Address: req.Address, Details: req.Details, ReferenceID: req.ReferenceID,
 	}

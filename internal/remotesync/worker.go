@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"nilswitt.dev/tmd-units/internal/domain"
-	"nilswitt.dev/tmd-units/internal/units"
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
@@ -24,7 +23,7 @@ const (
 
 // unitStore is what a worker needs of units.Service.
 type unitStore interface {
-	UpsertSynced(ctx context.Context, remoteID, id uuid.UUID, in units.Input) (bool, error)
+	UpsertSynced(ctx context.Context, remoteID, id uuid.UUID, in domain.UnitInput) (bool, error)
 	DeleteSynced(ctx context.Context, remoteID, id uuid.UUID) (bool, error)
 	SyncedIDs(ctx context.Context, remoteID uuid.UUID) ([]uuid.UUID, error)
 }
@@ -129,7 +128,7 @@ func (w *worker) syncOnce(ctx context.Context) error {
 
 		ok, err := w.units.UpsertSynced(ctx, w.remote.ID, u.ID, u.Input())
 		switch {
-		case errors.Is(err, units.ErrNotMirrored):
+		case errors.Is(err, domain.ErrNotMirrored):
 			// The remote lists a unit of ours, or of another remote, e.g.
 			// because it syncs from here too. Not an error.
 		case err != nil:
@@ -236,18 +235,18 @@ func (w *worker) apply(ctx context.Context, ev remoteEvent) {
 	var err error
 
 	switch ev.Type {
-	case units.EventCreated, units.EventUpdated:
+	case domain.EventCreated, domain.EventUpdated:
 		if ev.Unit == nil {
 			return
 		}
 
 		_, err = w.units.UpsertSynced(ctx, w.remote.ID, ev.Unit.ID, ev.Unit.Input())
-		if errors.Is(err, units.ErrNotMirrored) {
+		if errors.Is(err, domain.ErrNotMirrored) {
 			err = nil
 		}
-	case units.EventDeleted:
+	case domain.EventDeleted:
 		_, err = w.units.DeleteSynced(ctx, w.remote.ID, ev.ID)
-	case units.EventAlarm:
+	case domain.EventAlarm:
 		// An alarm leaves the unit unchanged: there is nothing to mirror.
 		return
 	default:

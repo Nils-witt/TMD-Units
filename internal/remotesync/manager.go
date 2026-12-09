@@ -2,7 +2,7 @@
 // into this one. Each enabled remote gets a worker that lists the remote's
 // units on start and every poll interval, and applies the changes the remote
 // pushes on its unit event stream in between. Mirrored units keep the
-// remote's IDs and can only be changed there (see units.ErrUnitSynced).
+// remote's IDs and can only be changed there (see domain.ErrUnitSynced).
 //
 // This server authenticates to every remote with its own persistent key pair
 // (tmd-kit serverkey) and server UUID (tmd-kit serverid): an administrator

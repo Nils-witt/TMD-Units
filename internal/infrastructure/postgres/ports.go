@@ -1,0 +1,6 @@
+package postgres
+
+import "nilswitt.dev/tmd-units/internal/usecase/units"
+
+// The stores implement the ports of the use cases that run on them.
+var _ units.Store = (*UnitStore)(nil)

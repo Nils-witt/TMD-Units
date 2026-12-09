@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"nilswitt.dev/tmd-units/internal/auth"
-	"nilswitt.dev/tmd-units/internal/units"
+	"nilswitt.dev/tmd-units/internal/domain"
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
@@ -26,10 +26,10 @@ const (
 // unitEventMessage is one message on the unit event stream. Unit is set for
 // created and updated, Alarm for alarm, ID (the unit's) for every type.
 type unitEventMessage struct {
-	Type  units.EventType `json:"type"`
-	ID    uuid.UUID       `json:"id"`
-	Unit  *unitResponse   `json:"unit,omitempty"`
-	Alarm *alarmResponse  `json:"alarm,omitempty"`
+	Type  domain.EventType `json:"type"`
+	ID    uuid.UUID        `json:"id"`
+	Unit  *unitResponse    `json:"unit,omitempty"`
+	Alarm *alarmResponse   `json:"alarm,omitempty"`
 }
 
 // handleUnitEvents upgrades to a WebSocket and pushes every unit change until
@@ -84,7 +84,7 @@ type streamEnd struct {
 	err  error
 }
 
-func (s *Server) streamUnitEvents(conn *websocket.Conn, r *http.Request, events <-chan units.Event) streamEnd {
+func (s *Server) streamUnitEvents(conn *websocket.Conn, r *http.Request, events <-chan domain.Event) streamEnd {
 	// ctx ends when the client closes or drops the connection.
 	ctx := conn.CloseRead(r.Context())
 
@@ -135,7 +135,7 @@ func (s *Server) streamUnitEvents(conn *websocket.Conn, r *http.Request, events 
 	}
 }
 
-func (s *Server) writeUnitEvent(ctx context.Context, conn *websocket.Conn, ev units.Event) error {
+func (s *Server) writeUnitEvent(ctx context.Context, conn *websocket.Conn, ev domain.Event) error {
 	msg := unitEventMessage{Type: ev.Type, ID: ev.ID}
 	if ev.Unit != nil {
 		resp := toUnitResponse(ev.Unit)

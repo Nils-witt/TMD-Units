@@ -12,7 +12,6 @@ import (
 
 	"nilswitt.dev/tmd-units/internal/auth"
 	"nilswitt.dev/tmd-units/internal/domain"
-	"nilswitt.dev/tmd-units/internal/units"
 
 	"github.com/coder/websocket"
 	"github.com/google/uuid"
@@ -234,21 +233,21 @@ type RemoteStatus struct {
 }
 
 // Input returns the unit's editable fields.
-func (u *RemoteUnit) Input() units.Input {
-	in := units.Input{Name: u.Name, Symbol: u.Symbol, TacticalName: u.TacticalName, Attributes: u.Attributes}
+func (u *RemoteUnit) Input() domain.UnitInput {
+	in := domain.UnitInput{Name: u.Name, Symbol: u.Symbol, TacticalName: u.TacticalName, Attributes: u.Attributes}
 	if p := u.Position; p != nil && p.Timestamp != nil {
-		in.Position = &units.Position{
+		in.Position = &domain.Position{
 			Latitude: p.Lat, Longitude: p.Lon, Height: p.Height, Accuracy: p.Accuracy,
 			Speed: p.Speed, Course: p.Course, Timestamp: *p.Timestamp,
 		}
 	}
 
 	if st := u.Status; st != nil && st.Code != nil && st.Timestamp != nil {
-		in.Status = &units.Status{Code: *st.Code, Timestamp: *st.Timestamp}
+		in.Status = &domain.Status{Code: *st.Code, Timestamp: *st.Timestamp}
 	}
 
 	for _, r := range u.Requests {
-		in.StatusRequests = append(in.StatusRequests, units.StatusRequest{
+		in.StatusRequests = append(in.StatusRequests, domain.StatusRequest{
 			Code: r.Code, Timestamp: r.Timestamp, AcknowledgedAt: r.AcknowledgedAt, AcknowledgedBy: r.AcknowledgedBy,
 		})
 	}
@@ -258,7 +257,7 @@ func (u *RemoteUnit) Input() units.Input {
 
 // remoteEvent is a message on the remote's unit event stream.
 type remoteEvent struct {
-	Type units.EventType `json:"type"`
-	ID   uuid.UUID       `json:"id"`
-	Unit *RemoteUnit     `json:"unit"`
+	Type domain.EventType `json:"type"`
+	ID   uuid.UUID        `json:"id"`
+	Unit *RemoteUnit      `json:"unit"`
 }

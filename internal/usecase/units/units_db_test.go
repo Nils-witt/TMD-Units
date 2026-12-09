@@ -1,4 +1,4 @@
-package units
+package units_test
 
 import (
 	"crypto/rand"
@@ -8,28 +8,31 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"nilswitt.dev/tmd-units/internal/domain"
+	"nilswitt.dev/tmd-units/internal/infrastructure/postgres"
 	"nilswitt.dev/tmd-units/internal/infrastructure/postgres/postgrestest"
+	"nilswitt.dev/tmd-units/internal/usecase/units"
 )
 
 // newDBService needs a scratch PostgreSQL database in TEST_DATABASE_URL,
 // e.g. postgres://app:app@localhost:5432/app_test?sslmode=disable.
-func newDBService(t *testing.T) (*Service, *domain.User) {
+func newDBService(t *testing.T) (*units.Service, *domain.User, *pgxpool.Pool) {
 	t.Helper()
 
 	db := postgrestest.Open(t)
 
-	return NewService(db), postgrestest.CreateUser(t, db, rand.Text()[:8]+"-units")
+	return units.NewService(postgres.NewUnitStore(db)), postgrestest.CreateUser(t, db, rand.Text()[:8]+"-units"), db
 }
 
 func TestPatchWithoutChangesWritesNothing(t *testing.T) {
 	t.Parallel()
 
-	s, user := newDBService(t)
+	s, user, _ := newDBService(t)
 	ctx := t.Context()
 
 	ts := time.Now().UTC().Truncate(time.Second)
-	in := Input{Name: rand.Text()[:8] + "-noop", Position: &Position{Latitude: 51, Longitude: 10, Timestamp: ts}}
+	in := domain.UnitInput{Name: rand.Text()[:8] + "-noop", Position: &domain.Position{Latitude: 51, Longitude: 10, Timestamp: ts}}
 
 	created, err := s.Create(ctx, in, user)
 	if err != nil {
@@ -79,8 +82,8 @@ func TestPatchWithoutChangesWritesNothing(t *testing.T) {
 
 	select {
 	case ev := <-events:
-		if ev.Type != EventUpdated {
-			t.Errorf("event type = %s, want %s", ev.Type, EventUpdated)
+		if ev.Type != domain.EventUpdated {
+			t.Errorf("event type = %s, want %s", ev.Type, domain.EventUpdated)
 		}
 	default:
 		t.Error("rename published no event")
@@ -90,17 +93,17 @@ func TestPatchWithoutChangesWritesNothing(t *testing.T) {
 func TestSetPosition(t *testing.T) {
 	t.Parallel()
 
-	s, user := newDBService(t)
+	s, user, _ := newDBService(t)
 	ctx := t.Context()
 
 	ts := time.Now().UTC().Truncate(time.Second)
 
-	unit, err := s.Create(ctx, Input{Name: rand.Text()[:8] + "-position"}, user)
+	unit, err := s.Create(ctx, domain.UnitInput{Name: rand.Text()[:8] + "-position"}, user)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	p := &Position{Latitude: 51, Longitude: 10, Timestamp: ts}
+	p := &domain.Position{Latitude: 51, Longitude: 10, Timestamp: ts}
 
 	updated, err := s.SetPosition(ctx, unit.ID, p, user)
 	if err != nil || !updated.HasPosition() || *updated.Latitude != 51 {
@@ -108,13 +111,13 @@ func TestSetPosition(t *testing.T) {
 	}
 
 	// Update leaves the position alone, even when its input has none.
-	updated, _, err = s.Update(ctx, unit.ID, Input{Name: unit.Name + "-renamed"}, user)
+	updated, _, err = s.Update(ctx, unit.ID, domain.UnitInput{Name: unit.Name + "-renamed"}, user)
 	if err != nil || !updated.HasPosition() {
 		t.Fatalf("update: unit = %+v, err = %v; want the position kept", updated, err)
 	}
 
-	if _, err := s.SetPosition(ctx, unit.ID, &Position{Latitude: 91, Longitude: 0, Timestamp: ts}, user); !errors.Is(err, ErrInvalidPosition) {
-		t.Errorf("invalid: err = %v, want ErrInvalidPosition", err)
+	if _, err := s.SetPosition(ctx, unit.ID, &domain.Position{Latitude: 91, Longitude: 0, Timestamp: ts}, user); !errors.Is(err, domain.ErrInvalidPosition) {
+		t.Errorf("invalid: err = %v, want domain.ErrInvalidPosition", err)
 	}
 
 	updated, err = s.SetPosition(ctx, unit.ID, nil, user)
@@ -131,7 +134,7 @@ func TestSetPosition(t *testing.T) {
 func TestSetStatus(t *testing.T) {
 	t.Parallel()
 
-	s, user := newDBService(t)
+	s, user, _ := newDBService(t)
 	ctx := t.Context()
 
 	events, stop := s.Subscribe()
@@ -139,24 +142,24 @@ func TestSetStatus(t *testing.T) {
 
 	ts := time.Now().UTC().Truncate(time.Second)
 
-	unit, err := s.Create(ctx, Input{Name: rand.Text()[:8] + "-status"}, user)
+	unit, err := s.Create(ctx, domain.UnitInput{Name: rand.Text()[:8] + "-status"}, user)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	<-events // created
 
-	updated, err := s.SetStatus(ctx, unit.ID, &Status{Code: 3, Timestamp: ts}, user)
+	updated, err := s.SetStatus(ctx, unit.ID, &domain.Status{Code: 3, Timestamp: ts}, user)
 	if err != nil || updated.Status == nil || *updated.Status != 3 || !updated.StatusTimestamp.Equal(ts) {
 		t.Fatalf("set: unit = %+v, err = %v; want status 3", updated, err)
 	}
 
-	if ev := <-events; ev.Type != EventUpdated || ev.Unit == nil || *ev.Unit.Status != 3 {
+	if ev := <-events; ev.Type != domain.EventUpdated || ev.Unit == nil || *ev.Unit.Status != 3 {
 		t.Fatalf("event = %+v, want an update with status 3", ev)
 	}
 
 	// Reporting the same status again, later, changes nothing.
-	again, err := s.SetStatus(ctx, unit.ID, &Status{Code: 3, Timestamp: ts.Add(time.Minute)}, user)
+	again, err := s.SetStatus(ctx, unit.ID, &domain.Status{Code: 3, Timestamp: ts.Add(time.Minute)}, user)
 	if err != nil || !again.StatusTimestamp.Equal(ts) {
 		t.Fatalf("repeat: unit = %+v, err = %v; want the first timestamp kept", again, err)
 	}
@@ -168,7 +171,7 @@ func TestSetStatus(t *testing.T) {
 	}
 
 	// Update leaves the status alone.
-	updated, _, err = s.Update(ctx, unit.ID, Input{Name: unit.Name + "-renamed"}, user)
+	updated, _, err = s.Update(ctx, unit.ID, domain.UnitInput{Name: unit.Name + "-renamed"}, user)
 	if err != nil || updated.Status == nil {
 		t.Fatalf("update: unit = %+v, err = %v; want the status kept", updated, err)
 	}
@@ -176,8 +179,8 @@ func TestSetStatus(t *testing.T) {
 	<-events
 
 	for _, code := range []int{-1, 10} {
-		if _, err := s.SetStatus(ctx, unit.ID, &Status{Code: code, Timestamp: ts}, user); !errors.Is(err, ErrInvalidStatus) {
-			t.Errorf("code %d: err = %v, want ErrInvalidStatus", code, err)
+		if _, err := s.SetStatus(ctx, unit.ID, &domain.Status{Code: code, Timestamp: ts}, user); !errors.Is(err, domain.ErrInvalidStatus) {
+			t.Errorf("code %d: err = %v, want domain.ErrInvalidStatus", code, err)
 		}
 	}
 
@@ -187,13 +190,13 @@ func TestSetStatus(t *testing.T) {
 	}
 }
 
-//nolint:paralleltest // deleteHistoryBefore prunes every unit's history, so it runs before the parallel tests.
+//nolint:paralleltest // DeleteHistoryBefore prunes every unit's history, so it runs before the parallel tests.
 func TestDeleteHistoryBeforeKeepsNewest(t *testing.T) {
-	s, user := newDBService(t)
+	s, user, db := newDBService(t)
 	ctx := t.Context()
 
 	old := time.Now().UTC().Add(-48 * time.Hour).Truncate(time.Second)
-	in := Input{Name: rand.Text()[:8] + "-history", Position: &Position{Latitude: 1, Longitude: 1, Timestamp: old}}
+	in := domain.UnitInput{Name: rand.Text()[:8] + "-history", Position: &domain.Position{Latitude: 1, Longitude: 1, Timestamp: old}}
 
 	unit, err := s.Create(ctx, in, user)
 	if err != nil {
@@ -201,14 +204,14 @@ func TestDeleteHistoryBeforeKeepsNewest(t *testing.T) {
 	}
 
 	for i := 1; i <= 2; i++ {
-		p := &Position{Latitude: 1, Longitude: float64(1 + i), Timestamp: old.Add(time.Duration(i) * time.Hour)}
+		p := &domain.Position{Latitude: 1, Longitude: float64(1 + i), Timestamp: old.Add(time.Duration(i) * time.Hour)}
 		if _, err := s.SetPosition(ctx, unit.ID, p, user); err != nil {
 			t.Fatal(err)
 		}
 	}
 
 	// All three entries are older than the cutoff; only the newest survives.
-	if _, err := s.deleteHistoryBefore(ctx, time.Now()); err != nil {
+	if _, err := postgres.NewUnitStore(db).DeleteHistoryBefore(ctx, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 
@@ -225,12 +228,12 @@ func TestDeleteHistoryBeforeKeepsNewest(t *testing.T) {
 func TestGroups(t *testing.T) {
 	t.Parallel()
 
-	s, user := newDBService(t)
+	s, user, db := newDBService(t)
 	ctx := t.Context()
 
 	prefix := rand.Text()[:8]
-	a := postgrestest.CreateGroup(t, s.db, prefix+"-a")
-	b := postgrestest.CreateGroup(t, s.db, prefix+"-b")
+	a := postgrestest.CreateGroup(t, db, prefix+"-a")
+	b := postgrestest.CreateGroup(t, db, prefix+"-b")
 
 	names := func(u *domain.Unit) []string {
 		var out []string
@@ -241,7 +244,7 @@ func TestGroups(t *testing.T) {
 		return out
 	}
 
-	unit, err := s.Create(ctx, Input{Name: rand.Text()[:8] + "-groups", GroupIDs: []uint{b.ID, a.ID, a.ID}}, user)
+	unit, err := s.Create(ctx, domain.UnitInput{Name: rand.Text()[:8] + "-groups", GroupIDs: []uint{b.ID, a.ID, a.ID}}, user)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,37 +254,37 @@ func TestGroups(t *testing.T) {
 	}
 
 	// Update keeps the groups when its input has none.
-	updated, changed, err := s.Update(ctx, unit.ID, Input{Name: unit.Name}, user)
+	updated, changed, err := s.Update(ctx, unit.ID, domain.UnitInput{Name: unit.Name}, user)
 	if err != nil || len(changed) != 0 || len(updated.Groups) != 2 {
 		t.Fatalf("update without groups: groups = %v, changed = %v, err = %v; want both kept", names(updated), changed, err)
 	}
 
-	updated, changed, err = s.Update(ctx, unit.ID, Input{Name: unit.Name, GroupIDs: []uint{b.ID}}, user)
-	if err != nil || !slices.Equal(changed, []Field{FieldGroups}) || !slices.Equal(names(updated), []string{b.Name}) {
+	updated, changed, err = s.Update(ctx, unit.ID, domain.UnitInput{Name: unit.Name, GroupIDs: []uint{b.ID}}, user)
+	if err != nil || !slices.Equal(changed, []domain.Field{domain.FieldGroups}) || !slices.Equal(names(updated), []string{b.Name}) {
 		t.Fatalf("update: groups = %v, changed = %v, err = %v; want [%s], [groups]", names(updated), changed, err, b.Name)
 	}
 
-	if _, _, err := s.Update(ctx, unit.ID, Input{Name: unit.Name, GroupIDs: []uint{0}}, user); !errors.Is(err, ErrGroupNotFound) {
-		t.Errorf("unknown group: err = %v, want ErrGroupNotFound", err)
+	if _, _, err := s.Update(ctx, unit.ID, domain.UnitInput{Name: unit.Name, GroupIDs: []uint{0}}, user); !errors.Is(err, domain.ErrGroupNotFound) {
+		t.Errorf("unknown group: err = %v, want domain.ErrGroupNotFound", err)
 	}
 
 	// Setting the position leaves the groups alone.
-	updated, err = s.SetPosition(ctx, unit.ID, &Position{Latitude: 1, Longitude: 1, Timestamp: time.Now()}, user)
+	updated, err = s.SetPosition(ctx, unit.ID, &domain.Position{Latitude: 1, Longitude: 1, Timestamp: time.Now()}, user)
 	if err != nil || !slices.Equal(names(updated), []string{b.Name}) {
 		t.Fatalf("set position: groups = %v, err = %v; want [%s]", names(updated), err, b.Name)
 	}
 
-	updated, changed, err = s.Patch(ctx, unit.ID, func(in *Input) { in.GroupIDs = nil }, user)
-	if err != nil || !slices.Equal(changed, []Field{FieldGroups}) || len(updated.Groups) != 0 {
+	updated, changed, err = s.Patch(ctx, unit.ID, func(in *domain.UnitInput) { in.GroupIDs = nil }, user)
+	if err != nil || !slices.Equal(changed, []domain.Field{domain.FieldGroups}) || len(updated.Groups) != 0 {
 		t.Fatalf("clear: groups = %v, changed = %v, err = %v; want none", names(updated), changed, err)
 	}
 
 	// Deleting a group removes it from its units.
-	if _, _, err := s.Update(ctx, unit.ID, Input{Name: unit.Name, GroupIDs: []uint{a.ID}}, user); err != nil {
+	if _, _, err := s.Update(ctx, unit.ID, domain.UnitInput{Name: unit.Name, GroupIDs: []uint{a.ID}}, user); err != nil {
 		t.Fatal(err)
 	}
 
-	if _, err := s.db.Exec(ctx, `DELETE FROM groups WHERE id = $1`, a.ID); err != nil {
+	if _, err := db.Exec(ctx, `DELETE FROM groups WHERE id = $1`, a.ID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -293,7 +296,7 @@ func TestGroups(t *testing.T) {
 func TestStatusRequests(t *testing.T) {
 	t.Parallel()
 
-	s, user := newDBService(t)
+	s, user, _ := newDBService(t)
 	ctx := t.Context()
 
 	events, stop := s.Subscribe()
@@ -301,21 +304,21 @@ func TestStatusRequests(t *testing.T) {
 
 	ts := time.Now().UTC().Truncate(time.Second)
 
-	unit, err := s.Create(ctx, Input{Name: rand.Text()[:8] + "-requests"}, user)
+	unit, err := s.Create(ctx, domain.UnitInput{Name: rand.Text()[:8] + "-requests"}, user)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	<-events // created
 
-	if _, err := s.SetStatus(ctx, unit.ID, &Status{Code: 3, Timestamp: ts}, user); err != nil {
+	if _, err := s.SetStatus(ctx, unit.ID, &domain.Status{Code: 3, Timestamp: ts}, user); err != nil {
 		t.Fatal(err)
 	}
 
 	<-events
 
 	// A 5 keeps the status and is recorded as a pending request.
-	updated, err := s.SetStatus(ctx, unit.ID, &Status{Code: 5, Timestamp: ts.Add(time.Minute)}, user)
+	updated, err := s.SetStatus(ctx, unit.ID, &domain.Status{Code: 5, Timestamp: ts.Add(time.Minute)}, user)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -328,12 +331,12 @@ func TestStatusRequests(t *testing.T) {
 		t.Fatalf("requests = %+v, want one pending 5", updated.StatusRequests)
 	}
 
-	if ev := <-events; ev.Type != EventUpdated || len(ev.Unit.StatusRequests) != 1 {
+	if ev := <-events; ev.Type != domain.EventUpdated || len(ev.Unit.StatusRequests) != 1 {
 		t.Fatalf("event = %+v, want an update with the request", ev)
 	}
 
 	// The same report again changes nothing; a 0 is a request of its own.
-	if _, err := s.SetStatus(ctx, unit.ID, &Status{Code: 5, Timestamp: ts.Add(time.Minute)}, user); err != nil {
+	if _, err := s.SetStatus(ctx, unit.ID, &domain.Status{Code: 5, Timestamp: ts.Add(time.Minute)}, user); err != nil {
 		t.Fatal(err)
 	}
 
@@ -343,7 +346,7 @@ func TestStatusRequests(t *testing.T) {
 	default:
 	}
 
-	updated, err = s.SetStatus(ctx, unit.ID, &Status{Code: 0, Timestamp: ts.Add(2 * time.Minute)}, user)
+	updated, err = s.SetStatus(ctx, unit.ID, &domain.Status{Code: 0, Timestamp: ts.Add(2 * time.Minute)}, user)
 	if err != nil || len(updated.StatusRequests) != 2 || updated.StatusRequests[0].Code != 0 {
 		t.Fatalf("0: requests = %+v, err = %v; want 0 and 5", updated.StatusRequests, err)
 	}
@@ -370,14 +373,14 @@ func TestStatusRequests(t *testing.T) {
 		t.Errorf("acknowledge again: %v", err)
 	}
 
-	if _, err := s.AcknowledgeRequest(ctx, unit.ID, 9, user); !errors.Is(err, ErrRequestNotFound) {
-		t.Errorf("acknowledge 9: err = %v, want ErrRequestNotFound", err)
+	if _, err := s.AcknowledgeRequest(ctx, unit.ID, 9, user); !errors.Is(err, domain.ErrRequestNotFound) {
+		t.Errorf("acknowledge 9: err = %v, want domain.ErrRequestNotFound", err)
 	}
 
 	// A new 5 replaces the acknowledged one and is pending again.
 	later := ts.Add(3 * time.Minute)
 
-	updated, err = s.SetStatus(ctx, unit.ID, &Status{Code: 5, Timestamp: later}, user)
+	updated, err = s.SetStatus(ctx, unit.ID, &domain.Status{Code: 5, Timestamp: later}, user)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -392,7 +395,7 @@ func TestStatusRequests(t *testing.T) {
 	}
 
 	// Update keeps the requests.
-	updated, _, err = s.Update(ctx, unit.ID, Input{Name: unit.Name + "-renamed"}, user)
+	updated, _, err = s.Update(ctx, unit.ID, domain.UnitInput{Name: unit.Name + "-renamed"}, user)
 	if err != nil || len(updated.StatusRequests) != 2 {
 		t.Fatalf("update: requests = %+v, err = %v; want them kept", updated.StatusRequests, err)
 	}
@@ -401,19 +404,19 @@ func TestStatusRequests(t *testing.T) {
 func TestImport(t *testing.T) {
 	t.Parallel()
 
-	s, user := newDBService(t)
+	s, user, db := newDBService(t)
 	ctx := t.Context()
 
 	prefix := rand.Text()[:8]
 
-	group := postgrestest.CreateGroup(t, s.db, prefix+"-g")
+	group := postgrestest.CreateGroup(t, db, prefix+"-g")
 
-	existing, err := s.Create(ctx, Input{Name: prefix + "-a", Symbol: &domain.UnitSymbol{Grundzeichen: symbolVehicle}}, user)
+	existing, err := s.Create(ctx, domain.UnitInput{Name: prefix + "-a", Symbol: &domain.UnitSymbol{Grundzeichen: symbolVehicle}}, user)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	unchanged, err := s.Create(ctx, Input{Name: prefix + "-c"}, user)
+	unchanged, err := s.Create(ctx, domain.UnitInput{Name: prefix + "-c"}, user)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -423,7 +426,7 @@ func TestImport(t *testing.T) {
 		"," + prefix + "-b,2,\n" +
 		"," + prefix + "-c,,\n"
 
-	rows, err := ParseCSV(strings.NewReader(csv))
+	rows, err := domain.ParseCSV(strings.NewReader(csv))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -459,26 +462,26 @@ func TestImport(t *testing.T) {
 	}
 
 	// A failing row rolls back the whole import and names its line.
-	rows, err = ParseCSV(strings.NewReader("name,groups\n" + prefix + "-d,\n" + prefix + "-e," + prefix + "-missing\n"))
+	rows, err = domain.ParseCSV(strings.NewReader("name,groups\n" + prefix + "-d,\n" + prefix + "-e," + prefix + "-missing\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if _, err := s.Import(ctx, rows, user); !errors.Is(err, ErrGroupNotFound) || !strings.Contains(err.Error(), "line 3") {
-		t.Errorf("unknown group: err = %v, want ErrGroupNotFound on line 3", err)
+	if _, err := s.Import(ctx, rows, user); !errors.Is(err, domain.ErrGroupNotFound) || !strings.Contains(err.Error(), "line 3") {
+		t.Errorf("unknown group: err = %v, want domain.ErrGroupNotFound on line 3", err)
 	}
 
-	rows, err = ParseCSV(strings.NewReader("name\n" + prefix + "-d\n" + prefix + "-d\n"))
+	rows, err = domain.ParseCSV(strings.NewReader("name\n" + prefix + "-d\n" + prefix + "-d\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if _, err := s.Import(ctx, rows, user); !errors.Is(err, ErrInvalidCSV) {
-		t.Errorf("duplicate row: err = %v, want ErrInvalidCSV", err)
+	if _, err := s.Import(ctx, rows, user); !errors.Is(err, domain.ErrInvalidCSV) {
+		t.Errorf("duplicate row: err = %v, want domain.ErrInvalidCSV", err)
 	}
 
 	var count int64
-	if err := s.db.QueryRow(ctx, `SELECT count(*) FROM units WHERE name = $1`, prefix+"-d").Scan(&count); err != nil || count != 0 {
+	if err := db.QueryRow(ctx, `SELECT count(*) FROM units WHERE name = $1`, prefix+"-d").Scan(&count); err != nil || count != 0 {
 		t.Errorf("after failed imports: %d units named %s-d, err = %v; want none", count, prefix, err)
 	}
 }
