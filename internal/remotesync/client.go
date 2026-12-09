@@ -190,7 +190,7 @@ func (c *Client) DialEvents(ctx context.Context) (*websocket.Conn, error) {
 }
 
 // RemoteUnit is a unit as the remote's API serves it (see the unit JSON in
-// internal/server). Who created and changed it on the remote isn't mirrored:
+// internal/delivery/http). Who created and changed it on the remote isn't mirrored:
 // those users don't exist here.
 type RemoteUnit struct {
 	ID           uuid.UUID            `json:"id"`

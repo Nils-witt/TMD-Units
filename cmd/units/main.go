@@ -25,8 +25,8 @@ import (
 	"nilswitt.dev/tmd-units/internal/auth"
 	"nilswitt.dev/tmd-units/internal/config"
 	"nilswitt.dev/tmd-units/internal/database"
+	httpdelivery "nilswitt.dev/tmd-units/internal/delivery/http"
 	"nilswitt.dev/tmd-units/internal/remotesync"
-	"nilswitt.dev/tmd-units/internal/server"
 	"nilswitt.dev/tmd-units/internal/settings"
 	"nilswitt.dev/tmd-units/internal/units"
 
@@ -106,10 +106,10 @@ func run() error {
 		return err
 	}
 
-	app := server.New(cfg, authService, oidcProvider, unitService, auditService, settingsService, syncManager)
+	app := httpdelivery.New(cfg, authService, oidcProvider, unitService, auditService, settingsService, syncManager)
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           app.Handler(frontend.Dist(), server.Probes(ready, status)),
+		Handler:           app.Handler(frontend.Dist(), ready, status),
 		ErrorLog:          slog.NewLogLogger(slog.Default().Handler(), slog.LevelError),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
