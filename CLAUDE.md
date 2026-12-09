@@ -46,10 +46,11 @@ Each directory is its own Git repository with its own `main`. The TMD root does 
 
 ## This repository
 
-- `cmd/units` is the command (module `nilswitt.dev/tmd-units`, binary `units`): `main.go` reads the configuration (`internal/config`, environment variables only), opens the database, runs the sync manager and starts `internal/server`. `discovery.go` wires service discovery (`internal/servicebus`).
+- `cmd/units` is the command (module `nilswitt.dev/tmd-units`, binary `units`): `main.go` reads the configuration (`internal/config`, environment variables only), opens the database, runs the sync manager and starts `internal/server`. `discovery.go` wires service discovery (tmd-kit `servicebus`). Logging (`LOG_LEVEL`, `LOG_FORMAT`), the probes `/health`, `/ready` and `/api/status` and the `units healthcheck` subcommand come from tmd-kit `logging` and `health`; the kit's health handlers are gin handlers, mounted on the ServeMux by `server.Probes`.
 - Build metadata comes from tmd-kit `buildinfo` (`-X nilswitt.dev/tmd-kit/buildinfo.{Version,Commit,BuildTime}`, set by the Makefile, the Dockerfile and GoReleaser); `GET /api/version` serves it.
+- `internal/auth`'s OIDC access tokens are verified by tmd-kit `oidcauth` (one audience); the SSO login still uses go-oidc directly.
 - `internal/server`: HTTP handlers on the standard library `ServeMux` (method patterns such as `GET /api/units`), one file per resource, plus CORS, rate limiting, trusted proxies and the SPA fallback.
-- `internal/database` and `internal/models`: GORM on PostgreSQL. `internal/units` is the unit domain, `internal/auth` password, session, API key and OIDC auth, `internal/remotesync` the sync remotes, `internal/serverid` and `internal/serverkey` the instance's persistent identity in `KEYS_DIR`, `internal/audit` the audit log, `internal/settings` the instance settings.
+- `internal/database` and `internal/models`: GORM on PostgreSQL. `internal/units` is the unit domain, `internal/auth` password, session, API key and OIDC auth, `internal/remotesync` the sync remotes, tmd-kit `serverid` and `serverkey` the instance's persistent identity in `KEYS_DIR`, `internal/audit` the audit log, `internal/settings` the instance settings.
 - `api/openapi.yaml`: the API description. Update it with every API change.
 - `frontend/`: Vite + React + MUI + TanStack Query + i18next + MapLibre. `go build` embeds `frontend/dist`, so build the UI first.
 - Configuration: document each new environment variable in `.env.example` and the Configuration table in `README.md`.

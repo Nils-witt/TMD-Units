@@ -11,9 +11,9 @@ import (
 	"sync"
 	"time"
 
+	"nilswitt.dev/tmd-kit/oidcauth"
 	"nilswitt.dev/tmd-units/internal/models"
 
-	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
 	"gorm.io/gorm"
@@ -41,17 +41,15 @@ var accessTokenAlgorithms = []jose.SignatureAlgorithm{
 
 // OIDCAccessTokens authenticates API requests that present a JWT access
 // token issued by a trusted OIDC provider directly as their bearer token,
-// instead of first exchanging it for a session via the browser sign-in. The
-// token must be issued by one of the trusted issuers, signed with one of
-// that issuer's published keys (its JWKS), unexpired, and carry at least one
-// of the accepted audiences. A nil *OIDCAccessTokens is valid and never
-// handles any token, meaning direct access-token authentication is disabled.
+// instead of first exchanging it for a session via the browser sign-in.
+// tmd-kit oidcauth checks the issuer, signature (against the issuer's JWKS),
+// expiry and audience. A nil *OIDCAccessTokens is valid and never handles
+// any token, meaning direct access-token authentication is disabled.
 type OIDCAccessTokens struct {
-	// verifiers maps each trusted issuer to its token verifier. The
-	// verifiers skip go-oidc's single-audience check; audiences is checked
-	// by hand instead (see verify), since any one of them is acceptable.
-	verifiers   map[string]*oidc.IDTokenVerifier
-	audiences   []string
+	verifier *oidcauth.Verifier
+	// issuers decides which tokens take this path at all (see handles);
+	// the verifier checks the issuer again, against the signature.
+	issuers     map[string]bool
 	groupsClaim string
 	adminGroup  string
 
@@ -65,14 +63,14 @@ type cachedAccessToken struct {
 }
 
 // NewOIDCAccessTokens returns an authenticator for access tokens issued by
-// login's provider (if login is non-nil) or any of cfg.AccessTokenIssuers,
-// and carrying any of cfg.AccessTokenAudiences. Each additional issuer is
-// discovered via its /.well-known/openid-configuration document. It returns
-// nil (and nil error) if no audience is set, meaning direct access-token
-// authentication isn't enabled; audiences without any issuer to trust, or
-// issuers without any audience, is a configuration error.
-func NewOIDCAccessTokens(ctx context.Context, login *OIDCProvider, cfg OIDCConfig) (*OIDCAccessTokens, error) {
-	if len(cfg.AccessTokenAudiences) == 0 {
+// the SSO provider (cfg.IssuerURL, if set) or any of cfg.AccessTokenIssuers,
+// and issued for cfg.AccessTokenAudience. Every issuer is discovered via its
+// /.well-known/openid-configuration document. It returns nil (and nil error)
+// if no audience is set, meaning direct access-token authentication isn't
+// enabled; an audience without any issuer to trust, or issuers without an
+// audience, is a configuration error.
+func NewOIDCAccessTokens(ctx context.Context, cfg OIDCConfig) (*OIDCAccessTokens, error) {
+	if cfg.AccessTokenAudience == "" {
 		if len(cfg.AccessTokenIssuers) > 0 {
 			return nil, errors.New("OIDC_ACCESS_TOKEN_ISSUERS requires OIDC_ACCESS_TOKEN_AUDIENCE to be set")
 		}
@@ -80,33 +78,36 @@ func NewOIDCAccessTokens(ctx context.Context, login *OIDCProvider, cfg OIDCConfi
 		return nil, nil
 	}
 
-	verifierConfig := &oidc.Config{SkipClientIDCheck: true}
-
-	verifiers := make(map[string]*oidc.IDTokenVerifier, len(cfg.AccessTokenIssuers)+1)
-	if login != nil {
-		verifiers[login.issuer] = login.provider.Verifier(verifierConfig)
+	// oidcauth refuses an issuer given twice, which used to be harmless here.
+	var issuers []string
+	for _, iss := range append([]string{cfg.IssuerURL}, cfg.AccessTokenIssuers...) {
+		if iss != "" && !slices.Contains(issuers, iss) {
+			issuers = append(issuers, iss)
+		}
 	}
 
-	for _, issuer := range cfg.AccessTokenIssuers {
-		if _, ok := verifiers[issuer]; ok {
-			continue
-		}
-
-		provider, err := oidc.NewProvider(ctx, issuer)
-		if err != nil {
-			return nil, fmt.Errorf("discover oidc access token issuer %q: %w", issuer, err)
-		}
-
-		verifiers[issuer] = provider.Verifier(verifierConfig)
-	}
-
-	if len(verifiers) == 0 {
+	if len(issuers) == 0 {
 		return nil, errors.New("OIDC_ACCESS_TOKEN_AUDIENCE requires an issuer to trust: configure SSO (OIDC_ISSUER_URL, ...) or set OIDC_ACCESS_TOKEN_ISSUERS")
 	}
 
+	verifier, err := oidcauth.New(ctx, oidcauth.Options{
+		Issuer:         issuers[0],
+		Audience:       cfg.AccessTokenAudience,
+		GroupsClaim:    cfg.GroupsClaim,
+		TrustedIssuers: issuers[1:],
+	})
+	if err != nil {
+		return nil, fmt.Errorf("init oidc access tokens: %w", err)
+	}
+
+	trusted := make(map[string]bool, len(issuers))
+	for _, iss := range issuers {
+		trusted[iss] = true
+	}
+
 	return &OIDCAccessTokens{
-		verifiers:   verifiers,
-		audiences:   cfg.AccessTokenAudiences,
+		verifier:    verifier,
+		issuers:     trusted,
 		groupsClaim: cfg.GroupsClaim,
 		adminGroup:  cfg.AdminGroup,
 		cache:       make(map[[sha256.Size]byte]cachedAccessToken),
@@ -129,8 +130,7 @@ func (s *Service) userForAccessToken(ctx context.Context, raw string) (user *mod
 		return nil, false, nil
 	}
 
-	verifier := a.verifierFor(raw)
-	if verifier == nil {
+	if !a.handles(raw) {
 		return nil, false, nil
 	}
 
@@ -152,7 +152,7 @@ func (s *Service) userForAccessToken(ctx context.Context, raw string) (user *mod
 		return &cached, true, nil
 	}
 
-	id, expiry, hasGroups, err := a.verify(ctx, verifier, raw)
+	id, expiry, hasGroups, err := a.verify(ctx, raw)
 	if err != nil {
 		slog.Debug("oidc access token rejected", "err", err)
 		return nil, true, ErrInvalidSession
@@ -176,50 +176,41 @@ func (s *Service) userForAccessToken(ctx context.Context, raw string) (user *mod
 	return user, true, nil
 }
 
-// verify checks raw's signature, issuer and expiry via verifier, that it
-// carries one of the accepted audiences, and that it isn't an ID token. It
-// returns the identity the token asserts, its expiry, and whether it carries
-// the groups claim.
-func (a *OIDCAccessTokens) verify(ctx context.Context, verifier *oidc.IDTokenVerifier, raw string) (OIDCIdentity, time.Time, bool, error) {
-	token, err := verifier.Verify(ctx, raw)
+// verify checks raw with the oidcauth verifier and that it isn't an ID
+// token. It returns the identity the token asserts, its expiry, and whether
+// it carries the groups claim.
+func (a *OIDCAccessTokens) verify(ctx context.Context, raw string) (OIDCIdentity, time.Time, bool, error) {
+	p, err := a.verifier.Verify(ctx, raw)
 	if err != nil {
 		return OIDCIdentity{}, time.Time{}, false, fmt.Errorf("verify oidc access token: %w", err)
 	}
 
-	if !slices.ContainsFunc(token.Audience, func(aud string) bool { return slices.Contains(a.audiences, aud) }) {
-		return OIDCIdentity{}, time.Time{}, false, errors.New("oidc access token audience not accepted")
-	}
-
-	var (
-		claims struct {
-			PreferredUsername string `json:"preferred_username"`
-			Email             string `json:"email"`
-			// Typ is Keycloak's token type claim ("Bearer" for access tokens,
-			// "ID" for ID tokens).
-			Typ string `json:"typ"`
-		}
-		all map[string]json.RawMessage
-	)
-	if err := errors.Join(token.Claims(&claims), token.Claims(&all)); err != nil {
-		return OIDCIdentity{}, time.Time{}, false, fmt.Errorf("decode oidc access token claims: %w", err)
-	}
 	// An ID token isn't a bearer credential for an API, even if its
-	// audience happens to match (e.g. when an accepted audience is the
-	// client id); rule out the ones that say what they are.
-	if claims.Typ == "ID" || token.Nonce != "" {
+	// audience happens to match (e.g. when the accepted audience is the
+	// client id); rule out the ones that say what they are: Keycloak's
+	// "typ" claim, or a nonce, which only ID tokens carry.
+	if typ, _ := p.Claims["typ"].(string); typ == "ID" || p.Claims["nonce"] != nil {
 		return OIDCIdentity{}, time.Time{}, false, errors.New("id tokens are not accepted as access tokens")
 	}
 
 	id := OIDCIdentity{
-		Issuer:            token.Issuer,
-		Subject:           token.Subject,
-		PreferredUsername: claims.PreferredUsername,
-		Email:             claims.Email,
+		Issuer:            p.Issuer,
+		Subject:           p.Subject,
+		PreferredUsername: p.Username,
+		Email:             p.Email,
 		Groups:            []string{},
 	}
 
-	rawGroups, hasGroups := all[a.groupsClaim]
+	// The claim is read again rather than taken from p.Groups, so a string
+	// claim stays one group and a malformed one is still refused, as for
+	// the ID tokens of the SSO sign-in.
+	claim, hasGroups := p.Claims[a.groupsClaim]
 	if hasGroups {
+		rawGroups, err := json.Marshal(claim)
+		if err != nil {
+			return OIDCIdentity{}, time.Time{}, false, fmt.Errorf("encode groups claim: %w", err)
+		}
+
 		if id.Groups, err = parseGroups(rawGroups); err != nil {
 			return OIDCIdentity{}, time.Time{}, false, err
 		}
@@ -230,25 +221,25 @@ func (a *OIDCAccessTokens) verify(ctx context.Context, verifier *oidc.IDTokenVer
 		}
 	}
 
-	return id, token.Expiry, hasGroups, nil
+	return id, p.ExpiresAt, hasGroups, nil
 }
 
-// verifierFor returns the verifier for raw's (not yet verified) iss claim,
-// or nil if raw isn't a JWT signed with a provider's algorithm or names an
-// issuer that isn't trusted. It only decides which verification path a
-// token takes; Verify checks the issuer again, against the signature.
-func (a *OIDCAccessTokens) verifierFor(raw string) *oidc.IDTokenVerifier {
+// handles reports whether raw is a JWT signed with a provider's algorithm
+// whose (not yet verified) iss claim names a trusted issuer. It only decides
+// which verification path a token takes: this app's own HS256 tokens and
+// anything that isn't a JWT go to the session lookup.
+func (a *OIDCAccessTokens) handles(raw string) bool {
 	parsed, err := jwt.ParseSigned(raw, accessTokenAlgorithms)
 	if err != nil {
-		return nil
+		return false
 	}
 
 	var claims jwt.Claims
 	if err := parsed.UnsafeClaimsWithoutVerification(&claims); err != nil {
-		return nil
+		return false
 	}
 
-	return a.verifiers[claims.Issuer]
+	return a.issuers[claims.Issuer]
 }
 
 func (a *OIDCAccessTokens) cached(key [sha256.Size]byte) (uint, bool) {

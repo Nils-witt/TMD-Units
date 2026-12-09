@@ -4,6 +4,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/netip"
 	"net/url"
 	"os"
@@ -11,11 +12,15 @@ import (
 	"strings"
 	"time"
 
+	"nilswitt.dev/tmd-kit/logging"
 	"nilswitt.dev/tmd-units/internal/auth"
 )
 
 // Config is the server configuration.
 type Config struct {
+	// Log sets the level (LOG_LEVEL) and format (LOG_FORMAT) of the log.
+	Log logging.Config
+
 	Addr        string
 	DatabaseURL string
 	SessionTTL  time.Duration
@@ -114,7 +119,13 @@ func Load() (*Config, error) {
 		return nil, err
 	}
 
+	log, err := loadLogging()
+	if err != nil {
+		return nil, err
+	}
+
 	cfg := &Config{
+		Log:                      log,
 		Discovery:                discovery,
 		Addr:                     getEnv("ADDR", ":8080"),
 		DatabaseURL:              getEnv("DATABASE_URL", "postgres://app:app@localhost:5432/app?sslmode=disable"),
@@ -138,8 +149,8 @@ func Load() (*Config, error) {
 			AdminGroup:   strings.TrimSpace(os.Getenv("OIDC_ADMIN_GROUP")),
 			GroupsClaim:  getEnv("OIDC_GROUPS_CLAIM", "groups"),
 
-			AccessTokenAudiences: splitList(os.Getenv("OIDC_ACCESS_TOKEN_AUDIENCE")),
-			AccessTokenIssuers:   splitList(os.Getenv("OIDC_ACCESS_TOKEN_ISSUERS")),
+			AccessTokenAudience: strings.TrimSpace(os.Getenv("OIDC_ACCESS_TOKEN_AUDIENCE")),
+			AccessTokenIssuers:  splitList(os.Getenv("OIDC_ACCESS_TOKEN_ISSUERS")),
 		},
 		OIDCDisplayName: getEnv("OIDC_DISPLAY_NAME", "SSO"),
 	}
@@ -159,11 +170,16 @@ func validateOIDC(o auth.OIDCConfig) error {
 		return err
 	}
 
-	if len(o.AccessTokenAudiences) == 0 && len(o.AccessTokenIssuers) > 0 {
+	// tmd-kit oidcauth checks one audience; a list used to mean any of them.
+	if strings.Contains(o.AccessTokenAudience, ",") {
+		return errors.New("OIDC_ACCESS_TOKEN_AUDIENCE takes a single audience")
+	}
+
+	if o.AccessTokenAudience == "" && len(o.AccessTokenIssuers) > 0 {
 		return errors.New("OIDC_ACCESS_TOKEN_ISSUERS requires OIDC_ACCESS_TOKEN_AUDIENCE to be set")
 	}
 
-	if len(o.AccessTokenAudiences) > 0 && !sso && len(o.AccessTokenIssuers) == 0 {
+	if o.AccessTokenAudience != "" && !sso && len(o.AccessTokenIssuers) == 0 {
 		return errors.New("OIDC_ACCESS_TOKEN_AUDIENCE requires an issuer to trust: configure SSO (OIDC_ISSUER_URL, ...) or set OIDC_ACCESS_TOKEN_ISSUERS")
 	}
 
@@ -204,7 +220,7 @@ func (c *Config) OIDCEnabled() bool { return c.OIDC.IssuerURL != "" }
 
 // OIDCAccessTokensEnabled reports whether OIDC access tokens are accepted
 // directly as API bearer tokens.
-func (c *Config) OIDCAccessTokensEnabled() bool { return len(c.OIDC.AccessTokenAudiences) > 0 }
+func (c *Config) OIDCAccessTokensEnabled() bool { return c.OIDC.AccessTokenAudience != "" }
 
 // splitList splits a comma-separated list, trimming whitespace around each
 // entry and skipping blank ones.
@@ -272,6 +288,26 @@ func parsePrefixes(list string) ([]netip.Prefix, error) {
 	}
 
 	return prefixes, nil
+}
+
+// loadLogging reads LOG_LEVEL and LOG_FORMAT, which default to info and
+// json as in every TMD service.
+func loadLogging() (logging.Config, error) {
+	c := logging.Config{Level: slog.LevelInfo, Format: logging.FormatJSON}
+
+	if v := os.Getenv("LOG_LEVEL"); v != "" {
+		if err := c.Level.UnmarshalText([]byte(v)); err != nil {
+			return logging.Config{}, fmt.Errorf("invalid LOG_LEVEL: %w", err)
+		}
+	}
+
+	if v := os.Getenv("LOG_FORMAT"); v != "" {
+		if err := c.Format.UnmarshalText([]byte(v)); err != nil {
+			return logging.Config{}, fmt.Errorf("invalid LOG_FORMAT: %w", err)
+		}
+	}
+
+	return c, nil
 }
 
 // parseRetention reads the environment variable key as a non-negative

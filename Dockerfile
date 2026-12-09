@@ -35,7 +35,7 @@ COPY --from=backend /units /units
 COPY --from=backend --chown=nonroot:nonroot /out/data /data
 EXPOSE 8080
 USER nonroot:nonroot
-# The image has no shell or curl, so the binary probes /api/health itself.
+# The image has no shell or curl, so the binary probes /health itself.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
     CMD ["/units", "healthcheck"]
 ENTRYPOINT ["/units"]

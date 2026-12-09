@@ -12,10 +12,10 @@ import (
 	"time"
 
 	"nilswitt.dev/tmd-kit/buildinfo"
+	"nilswitt.dev/tmd-kit/servicebus"
 	"nilswitt.dev/tmd-units/internal/audit"
 	"nilswitt.dev/tmd-units/internal/config"
 	"nilswitt.dev/tmd-units/internal/models"
-	"nilswitt.dev/tmd-units/internal/servicebus"
 )
 
 // discoveryServiceName is what this server announces itself as.

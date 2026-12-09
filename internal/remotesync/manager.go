@@ -5,7 +5,7 @@
 // remote's IDs and can only be changed there (see units.ErrUnitSynced).
 //
 // This server authenticates to every remote with its own persistent key pair
-// (internal/serverkey) and server UUID (internal/serverid): an administrator
+// (tmd-kit serverkey) and server UUID (tmd-kit serverid): an administrator
 // of the remote registers the public key as an API key under that UUID for a
 // user allowed to read units.
 package remotesync
@@ -22,8 +22,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"nilswitt.dev/tmd-kit/serverkey"
 	"nilswitt.dev/tmd-units/internal/models"
-	"nilswitt.dev/tmd-units/internal/serverkey"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"

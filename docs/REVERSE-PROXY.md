@@ -29,7 +29,9 @@ the browser.
 
 - Send `Strict-Transport-Security`; the server sets its own
   Content-Security-Policy but no HSTS.
-- Use `GET /api/health` as the health check.
+- Use `GET /health` as the health check, and `GET /ready` to decide whether
+  to send requests (503 while the database is unreachable or the server is
+  stopping). `GET /api/health` still answers but is deprecated.
 - Not cache `/api/`. The UI's hashed assets may be cached.
 
 ## Rate limiting

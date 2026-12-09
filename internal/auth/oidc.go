@@ -43,12 +43,11 @@ type OIDCConfig struct {
 	// copied to the account on every sign-in.
 	GroupsClaim string
 
-	// AccessTokenAudiences, if non-empty, lets API clients present a JWT
-	// access token directly as their bearer token, provided its aud claim
-	// contains at least one of these values. Tokens are accepted from the
-	// login provider above (if configured) and from AccessTokenIssuers (see
-	// NewOIDCAccessTokens).
-	AccessTokenAudiences []string
+	// AccessTokenAudience, if set, lets API clients present a JWT access
+	// token directly as their bearer token, provided its aud claim contains
+	// this value. Tokens are accepted from the login provider above (if
+	// configured) and from AccessTokenIssuers (see NewOIDCAccessTokens).
+	AccessTokenAudience string
 	// AccessTokenIssuers are additional issuers whose access tokens are
 	// trusted alongside the login provider's. They don't need login to be
 	// configured at all.

@@ -53,7 +53,7 @@ To manage administrators at the provider too, set `OIDC_ADMIN_GROUP` to a group 
 
 ### Using OIDC access tokens with the API
 
-Set `OIDC_ACCESS_TOKEN_AUDIENCE` to let API clients send a JWT access token from the provider directly as `Authorization: Bearer <access token>` (or as the WebSocket subprotocol token), without signing in through the browser first. It takes a comma-separated list; a token is accepted if its `aud` contains at least one of them — e.g. the client id, or a dedicated API audience configured at the provider (for Keycloak, add an "Audience" mapper to the client scope).
+Set `OIDC_ACCESS_TOKEN_AUDIENCE` to let API clients send a JWT access token from the provider directly as `Authorization: Bearer <access token>` (or as the WebSocket subprotocol token), without signing in through the browser first. It takes a single audience, which the token's `aud` must contain — e.g. the client id, or a dedicated API audience configured at the provider (for Keycloak, add an "Audience" mapper to the client scope).
 
 Tokens are trusted from the SSO provider above (if configured) and from every issuer listed in `OIDC_ACCESS_TOKEN_ISSUERS` (comma-separated issuer URLs, each discovered at startup via its `/.well-known/openid-configuration`). Additional issuers work without SSO sign-in being configured at all. A token must name one of these issuers in `iss`, be signed with one of that issuer's published keys (its JWKS), and be unexpired; ID tokens are rejected, and so are opaque (non-JWT) access tokens.
 
@@ -63,7 +63,7 @@ The token's subject resolves to an account the same way an SSO sign-in does, cre
 
 An instance can mirror the units of other instances ("sync remotes"), the same way [TMD-Tiles](https://github.com/Nils-witt/TMD-Tiles) mirrors maps. Mirrored units keep their IDs, show which instance they come from, and can only be changed there: editing, moving or deleting one locally is refused with `409 Conflict`. Their position history is recorded locally as positions arrive. Their status requests (FMS 0, 5 and 9, which wait to be acknowledged instead of changing the status) are mirrored with them; acknowledging one on the mirror acknowledges it on the instance it comes from, as the user the mirror syncs as, and the change comes back through sync.
 
-Each instance has a persistent identity in `KEYS_DIR` (default `./data/keys`), created on first start: a server UUID (`server.uuid`) and a 4096-bit RSA key pair (`server.key`, `server.pub`). Keep this directory on persistent storage (in Docker, mount a volume and set `KEYS_DIR`, e.g. `/data/keys`): a new identity has to be registered again on every remote.
+Each instance has a persistent identity in `KEYS_DIR` (default `./data/keys`), created on first start: a server UUID (`server.uuid`, a UUIDv7; an older random UUID is replaced on start, see [Upgrading](docs/UPGRADING.md)) and a 4096-bit RSA key pair (`server.key`, `server.pub`). Keep this directory on persistent storage (in Docker, mount a volume and set `KEYS_DIR`, e.g. `/data/keys`): a new identity has to be registered again on every remote.
 
 To let instance B sync from instance A:
 
@@ -139,6 +139,8 @@ The unit position history is kept forever unless `POSITION_HISTORY_RETENTION` is
 | `JWT_SECRET` | random per start | Signs the sign-in tokens, at least 32 bytes |
 | `COOKIE_SECURE` | `false` | Mark the SSO sign-in cookie HTTPS-only; `true` behind HTTPS |
 | `INSTANCE_NAME` | empty | Deployment name in the title, header and login page |
+| `LOG_LEVEL` | `info` | Minimum log level: `debug`, `info`, `warn` or `error` |
+| `LOG_FORMAT` | `json` | Log output format: `json` or `text` |
 | `KEYS_DIR` | `./data/keys` | Server UUID and RSA key pair for sync |
 | `TRUSTED_PROXIES` | empty | IPs/CIDRs of reverse proxies whose `X-Forwarded-For`/`X-Real-IP` name the client |
 | `CORS_ALLOWED_ORIGINS` | empty (same-origin only) | Origins of other web apps allowed to call the API |
@@ -151,7 +153,7 @@ The unit position history is kept forever unless `POSITION_HISTORY_RETENTION` is
 | `OIDC_GROUPS_CLAIM` | `groups` | Claim listing the user's groups |
 | `OIDC_ADMIN_GROUP` | empty | Group whose members are administrators (synced at each sign-in) |
 | `OIDC_EXTRA_SCOPES` | empty | Extra scopes to request, e.g. `groups` for Dex |
-| `OIDC_ACCESS_TOKEN_AUDIENCE` | empty (off) | Accept OIDC access tokens whose `aud` holds one of these (comma-separated) |
+| `OIDC_ACCESS_TOKEN_AUDIENCE` | empty (off) | Accept OIDC access tokens whose `aud` holds this audience (a single one) |
 | `OIDC_ACCESS_TOKEN_ISSUERS` | empty | Further issuers whose access tokens are accepted |
 | `AMQP_URL` | empty (off) | RabbitMQ for service discovery |
 | `SERVICE_DISCOVERY_SECRET` | empty (off) | Secret shared by the TMD services, at least 32 bytes |
@@ -165,7 +167,7 @@ Behind a reverse proxy, see [docs/REVERSE-PROXY.md](docs/REVERSE-PROXY.md) for `
 
 ### Service discovery
 
-With `AMQP_URL` and `SERVICE_DISCOVERY_SECRET` (shared by the TMD services, at least 32 bytes) set, the server announces itself at `SERVICE_URL` (e.g. `http://units:8080`) on the RabbitMQ topic exchange `tmd.services` every `SERVICE_ANNOUNCE_INTERVAL` (default `1m`), and hands API tokens to the services listed in `SERVICE_TOKEN_CLIENTS` (default `api`): the TMD API finds the units server this way, without a hand-made token. Requests and replies are signed with the secret, and the token travels encrypted. Each token acts as the account `service:<client>` (created on first use; not an administrator, no password, so nobody can sign in as it), lasts `SERVICE_TOKEN_TTL` (default `168h`) and replaces the token that instance of the service had before. Issued tokens appear in the audit log. Deleting the account ends its tokens; the service gets a new one on its next 401. `internal/servicebus` is a verbatim copy of the tile server's package (also in address-serv and the API); keep all copies identical.
+With `AMQP_URL` and `SERVICE_DISCOVERY_SECRET` (shared by the TMD services, at least 32 bytes) set, the server announces itself at `SERVICE_URL` (e.g. `http://units:8080`) on the RabbitMQ topic exchange `tmd.services` every `SERVICE_ANNOUNCE_INTERVAL` (default `1m`), and hands API tokens to the services listed in `SERVICE_TOKEN_CLIENTS` (default `api`): the TMD API finds the units server this way, without a hand-made token. Requests and replies are signed with the secret, and the token travels encrypted. Each token acts as the account `service:<client>` (created on first use; not an administrator, no password, so nobody can sign in as it), lasts `SERVICE_TOKEN_TTL` (default `168h`) and replaces the token that instance of the service had before. Issued tokens appear in the audit log. Deleting the account ends its tokens; the service gets a new one on its next 401. The protocol comes from tmd-kit's `servicebus`, shared with the other TMD services.
 
 ### Alarms
 
@@ -230,7 +232,10 @@ The full API is described in [`api/openapi.yaml`](api/openapi.yaml) (OpenAPI 3.1
 | DELETE | `/api/units/{id}`  | Delete unit                          |
 | GET    | `/api/version`     | Build info (tmd-kit buildinfo: `version`, `commit`, `commit_time`, `build_time`, `modified`, `go_version`) |
 | GET    | `/api/instance`    | `{name?}`: instance name             |
-| GET    | `/api/health`      | Health check                         |
+| GET    | `/api/status`      | Build info and the instance (tmd-kit): `instance` is the server UUID, `instance_name` the `INSTANCE_NAME` |
+| GET    | `/health`          | Liveness: the process serves HTTP (no dependency checked) |
+| GET    | `/ready`           | Readiness: the database answers; `503` while shutting down |
+| GET    | `/api/health`      | Deprecated liveness check; use `/health` |
 
 ## License
 

@@ -1,10 +1,13 @@
 package config
 
 import (
+	"log/slog"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"nilswitt.dev/tmd-kit/logging"
 )
 
 func TestLoadOIDCAccessTokens(t *testing.T) {
@@ -16,17 +19,18 @@ func TestLoadOIDCAccessTokens(t *testing.T) {
 	}
 
 	tests := []struct {
-		name          string
-		env           map[string]string
-		sso           bool
-		wantErr       bool
-		wantAudiences []string
+		name         string
+		env          map[string]string
+		sso          bool
+		wantErr      bool
+		wantAudience string
 	}{
-		{"disabled", nil, false, false, nil},
-		{"audience with sso", map[string]string{envAccessTokenAudience: " api , ,client"}, true, false, []string{clientAPI, "client"}},                                              //nolint:gosec // G101: variable names, not credentials
-		{"audience with extra issuer", map[string]string{envAccessTokenAudience: clientAPI, "OIDC_ACCESS_TOKEN_ISSUERS": "https://idp.example"}, false, false, []string{clientAPI}}, //nolint:gosec // G101: variable names, not credentials
-		{"audience without issuer", map[string]string{envAccessTokenAudience: clientAPI}, false, true, nil},
-		{"issuer without audience", map[string]string{"OIDC_ACCESS_TOKEN_ISSUERS": "https://idp.example"}, true, true, nil}, //nolint:gosec // G101: variable names, not credentials
+		{"disabled", nil, false, false, ""},
+		{"audience with sso", map[string]string{envAccessTokenAudience: " api "}, true, false, clientAPI},
+		{"audience with extra issuer", map[string]string{envAccessTokenAudience: clientAPI, "OIDC_ACCESS_TOKEN_ISSUERS": "https://idp.example"}, false, false, clientAPI}, //nolint:gosec // G101: variable names, not credentials
+		{"several audiences", map[string]string{envAccessTokenAudience: "api,client"}, true, true, ""},
+		{"audience without issuer", map[string]string{envAccessTokenAudience: clientAPI}, false, true, ""},
+		{"issuer without audience", map[string]string{"OIDC_ACCESS_TOKEN_ISSUERS": "https://idp.example"}, true, true, ""}, //nolint:gosec // G101: variable names, not credentials
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -49,8 +53,8 @@ func TestLoadOIDCAccessTokens(t *testing.T) {
 				t.Fatalf("err = %v, want error %t", err, tc.wantErr)
 			}
 
-			if err == nil && !slices.Equal(cfg.OIDC.AccessTokenAudiences, tc.wantAudiences) {
-				t.Errorf("audiences = %q, want %q", cfg.OIDC.AccessTokenAudiences, tc.wantAudiences)
+			if err == nil && cfg.OIDC.AccessTokenAudience != tc.wantAudience {
+				t.Errorf("audience = %q, want %q", cfg.OIDC.AccessTokenAudience, tc.wantAudience)
 			}
 		})
 	}
@@ -124,6 +128,34 @@ func TestLoadCORSAllowedOrigins(t *testing.T) {
 
 			if err == nil && !slices.Equal(cfg.CORSAllowedOrigins, tc.want) {
 				t.Errorf("origins = %q, want %q", cfg.CORSAllowedOrigins, tc.want)
+			}
+		})
+	}
+}
+
+func TestLoadLogging(t *testing.T) {
+	tests := []struct {
+		name, level, format string
+		want                logging.Config
+		wantErr             bool
+	}{
+		{"defaults", "", "", logging.Config{Level: slog.LevelInfo, Format: logging.FormatJSON}, false},
+		{"debug text", "debug", "text", logging.Config{Level: slog.LevelDebug, Format: logging.FormatText}, false},
+		{"bad level", "loud", "", logging.Config{}, true},
+		{"bad format", "", "xml", logging.Config{}, true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("LOG_LEVEL", tc.level)
+			t.Setenv("LOG_FORMAT", tc.format)
+
+			cfg, err := Load()
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("err = %v, want error %t", err, tc.wantErr)
+			}
+
+			if err == nil && cfg.Log != tc.want {
+				t.Errorf("log = %+v, want %+v", cfg.Log, tc.want)
 			}
 		})
 	}

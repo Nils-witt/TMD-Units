@@ -16,17 +16,17 @@ import (
 )
 
 // newTestAccessTokens returns an authenticator trusting a fake provider for
-// the audiences, and a function minting access tokens from it: issued for
-// "api" and expiring in a minute unless claims say otherwise.
-func newTestAccessTokens(t *testing.T, adminGroup string, audiences ...string) (*OIDCAccessTokens, string, func(claims map[string]any) string) {
+// "api", and a function minting access tokens from it: issued for "api" and
+// expiring in a minute unless claims say otherwise.
+func newTestAccessTokens(t *testing.T, adminGroup string) (*OIDCAccessTokens, string, func(claims map[string]any) string) {
 	t.Helper()
 	op, sign := newSigningFakeOP(t, nil, nil)
 
-	a, err := NewOIDCAccessTokens(t.Context(), nil, OIDCConfig{
-		AccessTokenAudiences: audiences,
-		AccessTokenIssuers:   []string{op.URL},
-		GroupsClaim:          claimGroups,
-		AdminGroup:           adminGroup,
+	a, err := NewOIDCAccessTokens(t.Context(), OIDCConfig{
+		AccessTokenAudience: testAud,
+		AccessTokenIssuers:  []string{op.URL},
+		GroupsClaim:         claimGroups,
+		AdminGroup:          adminGroup,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -34,7 +34,7 @@ func newTestAccessTokens(t *testing.T, adminGroup string, audiences ...string) (
 
 	mint := func(claims map[string]any) string {
 		all := map[string]any{
-			"iss": op.URL, claimSub: testSubject, claimAud: "api",
+			"iss": op.URL, claimSub: testSubject, claimAud: testAud,
 			"iat": time.Now().Unix(), claimExp: time.Now().Add(time.Minute).Unix(),
 		}
 		maps.Copy(all, claims)
@@ -48,7 +48,7 @@ func newTestAccessTokens(t *testing.T, adminGroup string, audiences ...string) (
 func TestAccessTokenVerify(t *testing.T) {
 	t.Parallel()
 
-	a, issuer, mint := newTestAccessTokens(t, groupAdmins, "api", "other")
+	a, issuer, mint := newTestAccessTokens(t, groupAdmins)
 
 	tests := []struct {
 		name       string
@@ -58,7 +58,8 @@ func TestAccessTokenVerify(t *testing.T) {
 		wantAdmin  *bool
 	}{
 		{"valid", map[string]any{"preferred_username": "jane"}, false, nil, nil},
-		{"one of several audiences", map[string]any{claimAud: []string{"x", "other"}}, false, nil, nil},
+		{"among several audiences", map[string]any{claimAud: []string{"x", testAud}}, false, nil, nil},
+		{"group as a string", map[string]any{claimGroups: "staff team"}, false, []string{"staff team"}, new(false)},
 		{"groups and admin role", map[string]any{claimGroups: []string{groupStaff, groupAdmins}}, false, []string{groupAdmins, groupStaff}, new(true)},
 		{"groups without admin group", map[string]any{claimGroups: []string{groupStaff}}, false, []string{groupStaff}, new(false)},
 		{"wrong audience", map[string]any{claimAud: "client"}, true, nil, nil},
@@ -73,12 +74,11 @@ func TestAccessTokenVerify(t *testing.T) {
 
 			raw := mint(tc.claims)
 
-			verifier := a.verifierFor(raw)
-			if verifier == nil {
+			if !a.handles(raw) {
 				t.Fatal("token from trusted issuer not handled")
 			}
 
-			id, expiry, hasGroups, err := a.verify(t.Context(), verifier, raw)
+			id, expiry, hasGroups, err := a.verify(t.Context(), raw)
 			if (err != nil) != tc.wantErr {
 				t.Fatalf("err = %v, want error %t", err, tc.wantErr)
 			}
@@ -107,7 +107,7 @@ func TestAccessTokenVerify(t *testing.T) {
 		raw := mint(nil)
 
 		raw = raw[:len(raw)-4] + strings.Repeat("A", 4)
-		if _, _, _, err := a.verify(t.Context(), a.verifierFor(raw), raw); err == nil {
+		if _, _, _, err := a.verify(t.Context(), raw); err == nil {
 			t.Fatal("tampered token verified")
 		}
 	})
@@ -116,7 +116,7 @@ func TestAccessTokenVerify(t *testing.T) {
 func TestAccessTokenNotHandled(t *testing.T) {
 	t.Parallel()
 
-	a, _, mint := newTestAccessTokens(t, "", "api")
+	a, _, mint := newTestAccessTokens(t, "")
 
 	signer, err := newTokenSigner([]byte(strings.Repeat("k", MinJWTSecretLength)))
 	if err != nil {
@@ -133,7 +133,7 @@ func TestAccessTokenNotHandled(t *testing.T) {
 		"untrusted issuer":  mint(map[string]any{"iss": "https://evil.example"}),
 		"not a jwt":         "opaque-token",
 	} {
-		if a.verifierFor(raw) != nil {
+		if a.handles(raw) {
 			t.Errorf("%s: handled", name)
 		}
 	}
@@ -148,17 +148,24 @@ func TestAccessTokenNotHandled(t *testing.T) {
 func TestNewOIDCAccessTokensConfig(t *testing.T) {
 	t.Parallel()
 
-	a, err := NewOIDCAccessTokens(t.Context(), nil, OIDCConfig{})
+	a, err := NewOIDCAccessTokens(t.Context(), OIDCConfig{})
 	if a != nil || err != nil {
 		t.Errorf("no audience: %v, %v; want disabled", a, err)
 	}
 
-	if _, err := NewOIDCAccessTokens(t.Context(), nil, OIDCConfig{AccessTokenIssuers: []string{"https://idp.example"}}); err == nil {
+	if _, err := NewOIDCAccessTokens(t.Context(), OIDCConfig{AccessTokenIssuers: []string{"https://idp.example"}}); err == nil {
 		t.Error("issuers without audience accepted")
 	}
 
-	if _, err := NewOIDCAccessTokens(t.Context(), nil, OIDCConfig{AccessTokenAudiences: []string{"api"}}); err == nil {
+	if _, err := NewOIDCAccessTokens(t.Context(), OIDCConfig{AccessTokenAudience: testAud}); err == nil {
 		t.Error("audience without issuer accepted")
+	}
+
+	// The SSO issuer listed again among the extra issuers is trusted once,
+	// not refused as a duplicate.
+	op, _ := newSigningFakeOP(t, nil, nil)
+	if _, err := NewOIDCAccessTokens(t.Context(), OIDCConfig{IssuerURL: op.URL, AccessTokenAudience: testAud, AccessTokenIssuers: []string{op.URL}}); err != nil {
+		t.Errorf("repeated issuer: %v", err)
 	}
 }
 
@@ -203,7 +210,7 @@ func TestUserForAccessToken(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	a, _, mint := newTestAccessTokens(t, "", "api")
+	a, _, mint := newTestAccessTokens(t, "")
 	s.SetOIDCAccessTokens(a)
 
 	ctx := t.Context()

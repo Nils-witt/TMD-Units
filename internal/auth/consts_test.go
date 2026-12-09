@@ -10,4 +10,5 @@ const (
 	testEmail   = "j@example.com"
 	testSubject = "sub-1"
 	claimSub    = "sub"
+	testAud     = "api"
 )

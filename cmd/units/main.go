@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -17,6 +16,10 @@ import (
 	"time"
 
 	"nilswitt.dev/tmd-kit/buildinfo"
+	"nilswitt.dev/tmd-kit/health"
+	"nilswitt.dev/tmd-kit/logging"
+	"nilswitt.dev/tmd-kit/serverid"
+	"nilswitt.dev/tmd-kit/serverkey"
 	"nilswitt.dev/tmd-units/frontend"
 	"nilswitt.dev/tmd-units/internal/audit"
 	"nilswitt.dev/tmd-units/internal/auth"
@@ -24,8 +27,6 @@ import (
 	"nilswitt.dev/tmd-units/internal/database"
 	"nilswitt.dev/tmd-units/internal/remotesync"
 	"nilswitt.dev/tmd-units/internal/server"
-	"nilswitt.dev/tmd-units/internal/serverid"
-	"nilswitt.dev/tmd-units/internal/serverkey"
 	"nilswitt.dev/tmd-units/internal/settings"
 	"nilswitt.dev/tmd-units/internal/units"
 
@@ -37,60 +38,14 @@ import (
 func main() {
 	// "units healthcheck" probes a running instance; the distroless image
 	// has no curl or wget for Docker's HEALTHCHECK to use.
-	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
-		if err := healthcheck(); err != nil {
-			fmt.Fprintln(os.Stderr, "unhealthy:", err)
-			os.Exit(1)
-		}
-
-		return
+	if len(os.Args) > 1 && os.Args[1] == health.CommandName {
+		os.Exit(health.Command(os.Stderr, "ADDR", ":8080"))
 	}
 
 	if err := run(); err != nil {
 		slog.Error("fatal", "err", err)
 		os.Exit(1)
 	}
-}
-
-// healthcheck calls /api/health on the local server. It reads ADDR itself
-// rather than through config.Load, which would also demand settings (such as
-// the database URL) the probe has no use for.
-func healthcheck() error {
-	addr := os.Getenv("ADDR")
-	if addr == "" {
-		addr = ":8080"
-	}
-
-	host, port, err := net.SplitHostPort(addr)
-	if err != nil {
-		return fmt.Errorf("parse ADDR %q: %w", addr, err)
-	}
-
-	if ip := net.ParseIP(host); host == "" || (ip != nil && ip.IsUnspecified()) {
-		host = "127.0.0.1"
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-
-	// G704: the probe calls this server's own listen address, from its own ADDR.
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+net.JoinHostPort(host, port)+"/api/health", nil) //nolint:gosec // see above
-	if err != nil {
-		return err
-	}
-
-	resp, err := http.DefaultClient.Do(req) //nolint:gosec // see above
-	if err != nil {
-		return err
-	}
-
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("status %s", resp.Status)
-	}
-
-	return nil
 }
 
 func run() error {
@@ -101,6 +56,8 @@ func run() error {
 	if err != nil {
 		return err
 	}
+
+	slog.SetDefault(logging.New(os.Stderr, cfg.Log))
 
 	db, err := database.Connect(cfg.DatabaseURL)
 	if err != nil {
@@ -144,10 +101,16 @@ func run() error {
 		syncManager.Run(ctx)
 	}()
 
+	ready, status, err := newProbes(db, serverUUID, cfg.InstanceName)
+	if err != nil {
+		return err
+	}
+
 	app := server.New(cfg, authService, oidcProvider, unitService, auditService, settingsService, syncManager)
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           app.Handler(frontend.Dist()),
+		Handler:           app.Handler(frontend.Dist(), server.Probes(ready, status)),
+		ErrorLog:          slog.NewLogLogger(slog.Default().Handler(), slog.LevelError),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}
@@ -172,6 +135,7 @@ func run() error {
 	}
 
 	slog.Info("shutting down")
+	ready.Drain()
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -181,6 +145,22 @@ func run() error {
 	<-syncDone
 
 	return err
+}
+
+// newProbes returns the readiness probe, ready while the database answers,
+// and the status, both naming the instance by its server UUID as the tile
+// server does.
+func newProbes(db *gorm.DB, serverUUID uuid.UUID, instanceName string) (*health.Readiness, *health.Status, error) {
+	sqlDB, err := db.DB()
+	if err != nil {
+		return nil, nil, fmt.Errorf("database handle: %w", err)
+	}
+
+	ready := health.NewReadiness(serverUUID.String(), health.Check{Name: "database", Check: sqlDB.PingContext})
+	status := health.NewStatus(buildinfo.Get(), serverUUID.String()).
+		With("instance_name", func(context.Context) any { return instanceName })
+
+	return ready, status, nil
 }
 
 // newAuthService returns the auth service and makes sure an administrator
@@ -243,16 +223,16 @@ func setupOIDC(ctx context.Context, cfg *config.Config, authService *auth.Servic
 
 	if cfg.OIDCAccessTokensEnabled() {
 		discoverCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-		accessTokens, err := auth.NewOIDCAccessTokens(discoverCtx, oidcProvider, cfg.OIDC)
+		accessTokens, err := auth.NewOIDCAccessTokens(discoverCtx, cfg.OIDC)
 
 		cancel()
 
 		if err != nil {
-			return nil, fmt.Errorf("init oidc access tokens: %w", err)
+			return nil, err
 		}
 
 		authService.SetOIDCAccessTokens(accessTokens)
-		slog.Info("oidc access tokens accepted", "audiences", cfg.OIDC.AccessTokenAudiences, "extraIssuers", cfg.OIDC.AccessTokenIssuers)
+		slog.Info("oidc access tokens accepted", "audience", cfg.OIDC.AccessTokenAudience, "extraIssuers", cfg.OIDC.AccessTokenIssuers)
 	}
 
 	return oidcProvider, nil
@@ -280,9 +260,16 @@ func loadIdentity(keysDir string) (*rsa.PrivateKey, uuid.UUID, error) {
 		return nil, uuid.Nil, err
 	}
 
-	serverUUID, err := serverid.EnsureServerUUID(keysDir)
+	serverUUID, replaced, err := serverid.EnsureServerUUID(keysDir)
 	if err != nil {
 		return nil, uuid.Nil, err
+	}
+
+	// Every sync remote still knows this instance by the old UUID and
+	// rejects its tokens until the key is registered under the new one.
+	if replaced != uuid.Nil {
+		slog.Warn("replaced legacy server uuid with a UUIDv7; on every remote this server syncs from, re-register its public key as an API key under the new id",
+			"old_server_uuid", replaced, "server_uuid", serverUUID)
 	}
 
 	slog.Info("server identity", "uuid", serverUUID, "keysDir", keysDir)

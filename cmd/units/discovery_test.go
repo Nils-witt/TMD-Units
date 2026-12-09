@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"nilswitt.dev/tmd-kit/servicebus"
 	"nilswitt.dev/tmd-units/internal/audit"
 	"nilswitt.dev/tmd-units/internal/models"
-	"nilswitt.dev/tmd-units/internal/servicebus"
 )
 
 type fakeTokens struct {

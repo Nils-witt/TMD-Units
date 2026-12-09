@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"nilswitt.dev/tmd-kit/health"
 	"nilswitt.dev/tmd-units/internal/audit"
 	"nilswitt.dev/tmd-units/internal/auth"
 	"nilswitt.dev/tmd-units/internal/config"
@@ -72,9 +73,15 @@ func (s *Server) CloseStreams(ctx context.Context) error {
 	}
 }
 
-// Handler builds the HTTP routes: the JSON API under /api and the embedded
-// single-page app for everything else.
-func (s *Server) Handler(frontend fs.FS) http.Handler {
+// legacyHealthPath is the liveness probe from before tmd-kit's /health. It
+// is deprecated and stays until the runtime interface changes (phase 9 of
+// the TMD unification).
+const legacyHealthPath = "/api/health"
+
+// Handler builds the HTTP routes: the JSON API under /api, the probes (see
+// Probes), which need no token, and the embedded single-page app for
+// everything else.
+func (s *Server) Handler(frontend fs.FS, probes http.Handler) http.Handler {
 	mux := http.NewServeMux()
 	authed := func(h http.HandlerFunc) http.Handler { return s.auth.RequireAuth(h) }
 	admin := func(h http.HandlerFunc) http.Handler { return s.auth.RequireAuth(auth.RequireAdmin(h)) }
@@ -132,7 +139,12 @@ func (s *Server) Handler(frontend fs.FS) http.Handler {
 
 	mux.HandleFunc("GET /api/version", s.handleVersion)
 	mux.HandleFunc("GET /api/instance", s.handleInstance)
-	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, _ *http.Request) {
+
+	for _, path := range []string{health.LivePath, health.ReadyPath, health.StatusPath} {
+		mux.Handle("GET "+path, probes)
+	}
+
+	mux.HandleFunc("GET "+legacyHealthPath, func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
@@ -227,10 +239,9 @@ func logRequests(next http.Handler) http.Handler {
 		start := time.Now()
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(rec, r)
-		// Health checks come from probes every few seconds; they would drown
-		// out everything else.
+
 		level := slog.LevelInfo
-		if r.URL.Path == "/api/health" {
+		if isProbe(r.URL.Path) {
 			level = slog.LevelDebug
 		}
 

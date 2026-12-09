@@ -1438,10 +1438,65 @@ paths:
               schema:
                 $ref: "#/components/schemas/Instance"
 
+  /health:
+    get:
+      tags: [system]
+      summary: Liveness check
+      description: The process is up and serving HTTP. No dependency is checked (tmd-kit).
+      operationId: getLive
+      security: []
+      responses:
+        "200":
+          description: The server is up.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+
+  /ready:
+    get:
+      tags: [system]
+      summary: Readiness check
+      description: >-
+        Whether this instance should get requests: its database answers. A
+        stopping instance answers 503 (tmd-kit).
+      operationId: getReady
+      security: []
+      responses:
+        "200":
+          description: The instance is ready.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Ready"
+        "503":
+          description: The instance is shutting down or its database is unreachable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+
+  /api/status:
+    get:
+      tags: [system]
+      summary: Build and instance
+      description: The build of the running binary and the instance answering, as every TMD service reports it (tmd-kit).
+      operationId: getStatus
+      security: []
+      responses:
+        "200":
+          description: Build information and the instance.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Status"
+
   /api/health:
     get:
       tags: [system]
-      summary: Health check
+      summary: Health check (deprecated)
+      description: Use `GET /health`. Removed when the TMD services share their runtime interface.
+      deprecated: true
       operationId: getHealth
       security: []
       responses:
@@ -2559,6 +2614,61 @@ components:
             must be served from there too.
           example: https://sgx.geodatenzentrum.de/gdz_basemapde_vektor/styles/bm_web_col.json
 
+    Health:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          const: ok
+    Ready:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          const: ready
+        instance:
+          type: string
+          description: The server UUID of the answering instance.
+    Status:
+      type: object
+      required: [version, commit, instance]
+      properties:
+        version:
+          type: string
+          description: The release tag, or "dev".
+        commit:
+          type: string
+        commit_time:
+          type: string
+        build_time:
+          type: string
+        modified:
+          type: boolean
+        go_version:
+          type: string
+        instance:
+          type: string
+          description: The server UUID of the answering instance.
+        instance_name:
+          type: string
+          description: The INSTANCE_NAME shown in the UI; empty when not configured.
+    Problem:
+      type: object
+      description: RFC 9457 problem details.
+      required: [type, title, status]
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
     Instance:
       type: object
       properties:

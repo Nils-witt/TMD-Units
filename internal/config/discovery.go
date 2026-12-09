@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"nilswitt.dev/tmd-units/internal/servicebus"
+	"nilswitt.dev/tmd-kit/servicebus"
 )
 
 // Discovery lets this server announce itself on the message broker
