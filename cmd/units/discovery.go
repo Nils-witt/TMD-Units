@@ -13,9 +13,9 @@ import (
 
 	"nilswitt.dev/tmd-kit/buildinfo"
 	"nilswitt.dev/tmd-kit/servicebus"
-	"nilswitt.dev/tmd-units/internal/audit"
 	"nilswitt.dev/tmd-units/internal/config"
 	"nilswitt.dev/tmd-units/internal/domain"
+	"nilswitt.dev/tmd-units/internal/usecase/audit"
 )
 
 // discoveryServiceName is what this server announces itself as.

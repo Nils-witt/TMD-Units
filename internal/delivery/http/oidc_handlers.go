@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"nilswitt.dev/tmd-units/internal/audit"
 	"nilswitt.dev/tmd-units/internal/auth"
+	"nilswitt.dev/tmd-units/internal/usecase/audit"
 )
 
 const (

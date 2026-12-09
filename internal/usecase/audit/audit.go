@@ -6,13 +6,9 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"strconv"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
-
 	"nilswitt.dev/tmd-units/internal/domain"
-	"nilswitt.dev/tmd-units/internal/infrastructure/postgres"
 )
 
 // Action names what an entry records.
@@ -92,90 +88,50 @@ type Filter struct {
 	Since, To  time.Time
 }
 
-// Service records and lists audit entries.
-type Service struct {
-	db *pgxpool.Pool
+// Store keeps the audit log.
+type Store interface {
+	// Insert stores e, made now.
+	Insert(ctx context.Context, e Entry) error
+	// List returns up to f.Limit entries matching f, newest first.
+	List(ctx context.Context, f Filter) ([]domain.AuditLog, error)
+	// DeleteBefore deletes the entries made before cutoff and returns how
+	// many it deleted.
+	DeleteBefore(ctx context.Context, cutoff time.Time) (int64, error)
 }
 
-// NewService returns a Service on db.
-func NewService(db *pgxpool.Pool) *Service {
-	return &Service{db: db}
+// Service records and lists audit entries.
+type Service struct {
+	store Store
+}
+
+// NewService returns a Service on store.
+func NewService(store Store) *Service {
+	return &Service{store: store}
 }
 
 // Record stores e. It runs after the action has succeeded, so a failure is
 // only logged instead of failing a request whose change is already made.
 func (s *Service) Record(ctx context.Context, e Entry) {
-	var actorID *uint
-
-	actorName := e.ActorName
-	if e.Actor != nil {
-		actorID, actorName = &e.Actor.ID, e.Actor.Username
-	}
 	// The request may already be canceled once the client has its response;
 	// the entry must be stored anyway.
-	ctx = context.WithoutCancel(ctx)
-
-	_, err := s.db.Exec(ctx, `
-		INSERT INTO audit_logs (created_at, actor_id, actor_name, action, target_type, target_id, target_name, details, remote_addr)
-		VALUES (now(), $1, $2, $3, $4, $5, $6, $7, $8)`,
-		actorID, actorName, string(e.Action), e.TargetType, e.TargetID, e.TargetName, postgres.JSONOrNull(e.Details), e.RemoteAddr)
-	if err != nil {
+	if err := s.store.Insert(context.WithoutCancel(ctx), e); err != nil {
 		slog.Error("record audit log entry", "action", e.Action, "err", err)
 	}
 }
 
-// List returns the entries matching f, newest first.
+// List returns the entries matching f, newest first. A Limit that is not
+// positive or above MaxLimit is DefaultLimit.
 func (s *Service) List(ctx context.Context, f Filter) ([]domain.AuditLog, error) {
 	if f.Limit <= 0 || f.Limit > MaxLimit {
 		f.Limit = DefaultLimit
 	}
 
-	where := filterWhere(f)
-	// IDs grow with time, so ordering by them alone is newest first and
-	// makes BeforeID a stable cursor.
-	entries, err := postgres.All[domain.AuditLog](ctx, s.db,
-		`SELECT `+columns+` FROM audit_logs`+where.SQL()+
-			` ORDER BY id DESC LIMIT `+strconv.Itoa(f.Limit), where.Args()...)
+	entries, err := s.store.List(ctx, f)
 	if err != nil {
 		return nil, fmt.Errorf("list audit log: %w", err)
 	}
 
 	return entries, nil
-}
-
-const columns = `id, created_at, actor_id, actor_name, action, target_type, target_id, target_name, details, remote_addr`
-
-func filterWhere(f Filter) *postgres.Where {
-	where := &postgres.Where{}
-	if f.BeforeID != 0 {
-		where.Add("id < ?", f.BeforeID)
-	}
-
-	if f.Action != "" {
-		where.Add("action = ?", string(f.Action))
-	}
-
-	if f.ActorID != 0 {
-		where.Add("actor_id = ?", f.ActorID)
-	}
-
-	if f.TargetType != "" {
-		where.Add("target_type = ?", f.TargetType)
-	}
-
-	if f.TargetID != "" {
-		where.Add("target_id = ?", f.TargetID)
-	}
-
-	if !f.Since.IsZero() {
-		where.Add("created_at >= ?", f.Since)
-	}
-
-	if !f.To.IsZero() {
-		where.Add("created_at <= ?", f.To)
-	}
-
-	return where
 }
 
 // Cleanup periodically deletes entries older than retention until ctx is
@@ -189,11 +145,11 @@ func (s *Service) Cleanup(ctx context.Context, retention, interval time.Duration
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			tag, err := s.db.Exec(ctx, `DELETE FROM audit_logs WHERE created_at < $1`, time.Now().Add(-retention))
+			deleted, err := s.store.DeleteBefore(ctx, time.Now().Add(-retention))
 			if err != nil {
 				slog.Error("cleanup audit log", "err", err)
-			} else if tag.RowsAffected() > 0 {
-				slog.Info("cleaned up audit log", "deleted", tag.RowsAffected())
+			} else if deleted > 0 {
+				slog.Info("cleaned up audit log", "deleted", deleted)
 			}
 		}
 	}

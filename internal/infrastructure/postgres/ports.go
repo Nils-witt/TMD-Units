@@ -1,6 +1,7 @@
 package postgres
 
 import (
+	"nilswitt.dev/tmd-units/internal/usecase/audit"
 	"nilswitt.dev/tmd-units/internal/usecase/settings"
 	"nilswitt.dev/tmd-units/internal/usecase/units"
 )
@@ -9,4 +10,5 @@ import (
 var (
 	_ units.Store    = (*UnitStore)(nil)
 	_ settings.Store = (*SettingsStore)(nil)
+	_ audit.Store    = (*AuditStore)(nil)
 )

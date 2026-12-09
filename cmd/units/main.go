@@ -20,12 +20,12 @@ import (
 	"nilswitt.dev/tmd-kit/serverid"
 	"nilswitt.dev/tmd-kit/serverkey"
 	"nilswitt.dev/tmd-units/frontend"
-	"nilswitt.dev/tmd-units/internal/audit"
 	"nilswitt.dev/tmd-units/internal/auth"
 	"nilswitt.dev/tmd-units/internal/config"
 	httpdelivery "nilswitt.dev/tmd-units/internal/delivery/http"
 	"nilswitt.dev/tmd-units/internal/infrastructure/postgres"
 	"nilswitt.dev/tmd-units/internal/remotesync"
+	"nilswitt.dev/tmd-units/internal/usecase/audit"
 	"nilswitt.dev/tmd-units/internal/usecase/settings"
 	"nilswitt.dev/tmd-units/internal/usecase/units"
 
@@ -77,7 +77,7 @@ func run() error {
 		return err
 	}
 
-	auditService := audit.NewService(db)
+	auditService := audit.NewService(postgres.NewAuditStore(db))
 	unitService := units.NewService(postgres.NewUnitStore(db))
 	startCleanups(ctx, cfg, authService, auditService, unitService)
 

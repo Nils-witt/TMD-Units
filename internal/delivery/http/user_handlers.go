@@ -7,9 +7,9 @@ import (
 	"strconv"
 	"time"
 
-	"nilswitt.dev/tmd-units/internal/audit"
 	"nilswitt.dev/tmd-units/internal/auth"
 	"nilswitt.dev/tmd-units/internal/domain"
+	"nilswitt.dev/tmd-units/internal/usecase/audit"
 )
 
 // detailUserID is the audit detail key that names the user an action is about.

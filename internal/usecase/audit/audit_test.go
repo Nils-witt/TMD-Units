@@ -1,10 +1,12 @@
-package audit
+package audit_test
 
 import (
 	"crypto/rand"
 	"testing"
 
+	"nilswitt.dev/tmd-units/internal/infrastructure/postgres"
 	"nilswitt.dev/tmd-units/internal/infrastructure/postgres/postgrestest"
+	"nilswitt.dev/tmd-units/internal/usecase/audit"
 )
 
 // TestRecordAndList needs a scratch PostgreSQL database in
@@ -14,7 +16,7 @@ func TestRecordAndList(t *testing.T) {
 
 	db := postgrestest.Open(t)
 
-	s := NewService(db)
+	s := audit.NewService(postgres.NewAuditStore(db))
 	ctx := t.Context()
 
 	// A unique target keeps reruns against the same database independent.
@@ -22,16 +24,16 @@ func TestRecordAndList(t *testing.T) {
 
 	actor := postgrestest.CreateUser(t, db, "audit-"+target)
 
-	s.Record(ctx, Entry{Action: ActionUnitCreate, Actor: actor, TargetType: TargetUnit, TargetID: target, TargetName: "Alpha"})
-	s.Record(ctx, Entry{Action: ActionUnitUpdate, Actor: actor, TargetType: TargetUnit, TargetID: target, TargetName: "Alpha", Details: map[string]any{"changed": []string{"name"}}})
-	s.Record(ctx, Entry{Action: ActionUnitDelete, Actor: actor, TargetType: TargetUnit, TargetID: target, TargetName: "Alpha", RemoteAddr: "192.0.2.1"})
+	s.Record(ctx, audit.Entry{Action: audit.ActionUnitCreate, Actor: actor, TargetType: audit.TargetUnit, TargetID: target, TargetName: "Alpha"})
+	s.Record(ctx, audit.Entry{Action: audit.ActionUnitUpdate, Actor: actor, TargetType: audit.TargetUnit, TargetID: target, TargetName: "Alpha", Details: map[string]any{"changed": []string{"name"}}})
+	s.Record(ctx, audit.Entry{Action: audit.ActionUnitDelete, Actor: actor, TargetType: audit.TargetUnit, TargetID: target, TargetName: "Alpha", RemoteAddr: "192.0.2.1"})
 
-	all, err := s.List(ctx, Filter{TargetType: TargetUnit, TargetID: target})
+	all, err := s.List(ctx, audit.Filter{TargetType: audit.TargetUnit, TargetID: target})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if len(all) != 3 || all[0].Action != string(ActionUnitDelete) || all[2].Action != string(ActionUnitCreate) {
+	if len(all) != 3 || all[0].Action != string(audit.ActionUnitDelete) || all[2].Action != string(audit.ActionUnitCreate) {
 		t.Fatalf("got %+v, want delete, update, create", all)
 	}
 
@@ -43,7 +45,7 @@ func TestRecordAndList(t *testing.T) {
 		t.Errorf("got details %v, want changed [name]", all[1].Details)
 	}
 
-	page, err := s.List(ctx, Filter{TargetID: target, Limit: 1, BeforeID: all[0].ID})
+	page, err := s.List(ctx, audit.Filter{TargetID: target, Limit: 1, BeforeID: all[0].ID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +54,7 @@ func TestRecordAndList(t *testing.T) {
 		t.Errorf("got %+v, want only the update", page)
 	}
 
-	byAction, err := s.List(ctx, Filter{TargetID: target, Action: ActionUnitCreate, ActorID: actor.ID})
+	byAction, err := s.List(ctx, audit.Filter{TargetID: target, Action: audit.ActionUnitCreate, ActorID: actor.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +68,7 @@ func TestRecordAndList(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	all, err = s.List(ctx, Filter{TargetID: target})
+	all, err = s.List(ctx, audit.Filter{TargetID: target})
 	if err != nil {
 		t.Fatal(err)
 	}

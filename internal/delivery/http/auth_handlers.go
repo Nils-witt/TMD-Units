@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"nilswitt.dev/tmd-units/internal/audit"
 	"nilswitt.dev/tmd-units/internal/auth"
 	"nilswitt.dev/tmd-units/internal/domain"
+	"nilswitt.dev/tmd-units/internal/usecase/audit"
 )
 
 // userResponse is the JSON shape of a user; it never includes the password

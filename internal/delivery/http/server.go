@@ -14,10 +14,10 @@ import (
 	"sync"
 	"time"
 
-	"nilswitt.dev/tmd-units/internal/audit"
 	"nilswitt.dev/tmd-units/internal/auth"
 	"nilswitt.dev/tmd-units/internal/config"
 	"nilswitt.dev/tmd-units/internal/remotesync"
+	"nilswitt.dev/tmd-units/internal/usecase/audit"
 	"nilswitt.dev/tmd-units/internal/usecase/settings"
 	"nilswitt.dev/tmd-units/internal/usecase/units"
 )

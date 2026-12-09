@@ -5,9 +5,9 @@ import (
 	"net/http"
 	"time"
 
-	"nilswitt.dev/tmd-units/internal/audit"
 	"nilswitt.dev/tmd-units/internal/auth"
 	"nilswitt.dev/tmd-units/internal/domain"
+	"nilswitt.dev/tmd-units/internal/usecase/audit"
 
 	"github.com/google/uuid"
 )

@@ -12,9 +12,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"nilswitt.dev/tmd-units/internal/audit"
 	"nilswitt.dev/tmd-units/internal/auth"
 	"nilswitt.dev/tmd-units/internal/domain"
+	"nilswitt.dev/tmd-units/internal/usecase/audit"
 )
 
 type auditLogResponse struct {

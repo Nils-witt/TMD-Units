@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"nilswitt.dev/tmd-units/internal/audit"
+	"nilswitt.dev/tmd-units/internal/usecase/audit"
 )
 
 func TestParseAuditFilter(t *testing.T) {

@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"nilswitt.dev/tmd-kit/servicebus"
-	"nilswitt.dev/tmd-units/internal/audit"
 	"nilswitt.dev/tmd-units/internal/domain"
+	"nilswitt.dev/tmd-units/internal/usecase/audit"
 )
 
 type fakeTokens struct {
