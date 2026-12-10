@@ -1,6 +1,6 @@
 # TMD-Units (tmd-units)
 
-The TMD units server (module `nilswitt.dev/tmd-units`, binary `units`): a Go web server (net/http + pgx + PostgreSQL, migrated with goose) where everyone signs in at an OpenID Connect provider: the web UI does so itself (oidc-client-ts) and sends the provider's access tokens as `Authorization: Bearer` tokens. The UI in `frontend/` (Vite + React, MUI, React Router, TanStack Query, i18next with English and German) follows the structure of [TMD-Tiles](https://github.com/Nils-witt/TMD-Tiles)'s frontend and is built and embedded into the Go binary.
+The TMD units server (module `nilswitt.dev/tmd-units`, binary `units`): a Go web server (net/http + pgx + PostgreSQL, migrated with goose) where everyone signs in at an OpenID Connect provider: the web UI does so itself (oidc-client-ts) and sends the provider's access tokens as `Authorization: Bearer` tokens. The UI in `frontend/` (Vite + React, MUI, React Router, TanStack Query, MapLibre; see [`frontend/README.md`](frontend/README.md)) uses the TMD SPA's tooling and is built and embedded into the Go binary.
 
 In the TMD stack it is the units server of Universam: the [TMD-API](https://github.com/Nils-witt/TMD-API) follows its units' FMS statuses and positions, and dispatch systems alarm units through it. To run it behind a reverse proxy (TLS, forwarded headers, WebSockets, rate limiting), see [docs/REVERSE-PROXY.md](docs/REVERSE-PROXY.md).
 
@@ -15,7 +15,7 @@ In the TMD stack it is the units server of Universam: the [TMD-API](https://gith
 - **Users** from an OpenID Connect provider, with group sync and an admin group; API tokens (for users and service accounts) and RS256 API keys for API clients, and the access tokens of other trusted applications.
 - **Service discovery** over RabbitMQ: hands the TMD API its token automatically.
 - **Audit log** of changes, with optional retention.
-- **Web UI** embedded in the binary, in English and German.
+- **Web UI** embedded in the binary, in English.
 
 ## Dependencies
 
@@ -124,13 +124,13 @@ make hooks             # enable the git pre-commit hook (once per clone)
 | Hygiene | trailing whitespace and conflict markers, missing final newline, files over 1 MiB, YAML syntax (`tools/yamlcheck`) |
 | Secrets | rejects `.env*` (except `.env.example`) and key files. Uses [gitleaks](https://github.com/gitleaks/gitleaks) if installed, otherwise built-in patterns |
 | Go (only when Go files changed) | `go mod tidy -diff`, `golangci-lint fmt --diff`, `golangci-lint run`, `go test -short ./...` |
-| UI (only when `frontend/` changed) | oxlint, and Prettier on the staged UI files |
+| UI (only when `frontend/` changed) | oxlint, Prettier on the staged UI files, `tsc -b` and vitest |
 
 Run the checks without committing via `./.githooks/pre-commit`, and skip them once with `git commit --no-verify`.
 
 ## CI
 
-`.github/workflows/ci.yaml` runs on pushes to `main` and on pull requests: `go mod verify`, a `go mod tidy` check, the build, `go test -race -shuffle=on` with the database tests against a PostgreSQL service, golangci-lint, govulncheck, the UI's format check, lint and build, and a check that the shared section of `CLAUDE.md` matches the TMD root's copy (read with the Actions secret `TMD_ROOT_TOKEN`; Dependabot runs skip it). CodeQL scans the Go and TypeScript code. The Docker workflow builds the image on pull requests too and scans it with Trivy; fixable HIGH and CRITICAL findings fail it. Dependabot (`.github/dependabot.yaml`) opens daily updates for Go modules, npm packages, GitHub Actions and the Docker base images.
+`.github/workflows/ci.yaml` runs on pushes to `main` and on pull requests: `go mod verify`, a `go mod tidy` check, the build, `go test -race -shuffle=on` with the database tests against a PostgreSQL service, golangci-lint, govulncheck, the UI's format check, lint, tests and build, and a check that the shared section of `CLAUDE.md` matches the TMD root's copy (read with the Actions secret `TMD_ROOT_TOKEN`; Dependabot runs skip it). CodeQL scans the Go and TypeScript code. The Docker workflow builds the image on pull requests too and scans it with Trivy; fixable HIGH and CRITICAL findings fail it. Dependabot (`.github/dependabot.yaml`) opens daily updates for Go modules, npm packages, GitHub Actions and the Docker base images.
 
 ## Releasing
 
