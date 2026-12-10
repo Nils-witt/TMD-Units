@@ -1,13 +1,14 @@
 # Upgrading
 
-The sections below go from the newest release to the oldest; read every one between your release and the new one.
+The sections below go from the newest change to the oldest. The first tags are v1.0.0, the last GORM release, and
+v2.0.0, the first release after the TMD unification: every section below ships in v2.0.0.
 
 ## Checklist
 
-Upgrading from the last release before the TMD unification (the last one whose schema GORM built) changes all of the
+Upgrading from v1.0.0 (or an older build), the last release whose schema GORM built, to v2.0.0 changes all of the
 following at once. Do them in one maintenance window:
 
-1. **Start the last GORM release once** against the database, if it hasn't run there
+1. **Start v1.0.0, the last GORM release, once** against the database, if it hasn't run there
    ([goose migrations](#to-the-goose-migrations-release)).
 2. **Rename the variables**: `ADDR` → `HTTP_ADDR`, the `OIDC_*` names and `ADMIN_GROUP`; remove `JWT_SECRET`,
    `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `SESSION_TTL` and `COOKIE_SECURE`; set `DATABASE_URL`
@@ -111,7 +112,8 @@ The first migration is a baseline of the schema the last GORM release left: it a
 changing it, and creates the schema in an empty one. It no longer runs the one-time conversions the GORM releases
 ran on every start (the first entry of each unit's position history, and moving the statuses 0, 5 and 9 into
 status requests). A database that hasn't been started with the last GORM release since those conversions arrived
-must first be: start the last GORM build (`main` before this release) once against it, then this one.
+must first be: start v1.0.0 (`ghcr.io/nils-witt/tmd-units:1.0.0`), the last GORM build, once against it, then this
+one.
 
 Rolling back to a GORM build works: the schema is the same, and GORM ignores `goose_db_version`.
 
