@@ -56,6 +56,7 @@ Each directory is its own Git repository with its own `main`. The TMD root does 
 - `api/openapi.yaml`: the API description. Update it with every API change.
 - `frontend/`: Vite + React 19 + MUI + TanStack Query + react-router 8 + MapLibre, English only (no i18n library), icons from material-symbols through `SymbolIcon` (`src/components/symbols/iconNames.ts` lists them), tests with vitest. Its conventions are in `frontend/README.md`. `go build` embeds `frontend/dist`, so build the UI first.
 - Configuration: a new environment variable is a tagged field of `config.Config`; document it in `.env.example` and the Configuration table in `README.md` (one row each, with the tag's default or `required`). `internal/config/example_test.go` fails when they drift.
+- Docs: the README keeps the standard sections of every TMD repository (Features, Dependencies, Quick start, Configuration, Development, Releasing, License). Sign-in and tokens are in `docs/AUTH.md`; sync, alarms, the audit log and the route table in `docs/DOMAIN.md`; the reverse proxy in `docs/REVERSE-PROXY.md`. A change an operator has to act on (a renamed variable, a removed route, new tokens) goes into `docs/UPGRADING.md`, newest release first.
 
 ## Commands
 

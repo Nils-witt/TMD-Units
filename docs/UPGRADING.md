@@ -1,5 +1,33 @@
 # Upgrading
 
+The sections below go from the newest release to the oldest; read every one between your release and the new one.
+
+## Checklist
+
+Upgrading from the last release before the TMD unification (the last one whose schema GORM built) changes all of the
+following at once. Do them in one maintenance window:
+
+1. **Start the last GORM release once** against the database, if it hasn't run there
+   ([goose migrations](#to-the-goose-migrations-release)).
+2. **Rename the variables**: `ADDR` → `HTTP_ADDR`, the `OIDC_*` names and `ADMIN_GROUP`; remove `JWT_SECRET`,
+   `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `SESSION_TTL` and `COOKIE_SECURE`; set `DATABASE_URL`
+   ([OIDC-only](#the-provider-is-required), [runtime interface](#to-the-runtime-interface-release),
+   [configuration](#configuration)).
+3. **Make the provider's client public** and register `/callback`, `/login` and the back-channel logout URI
+   ([OIDC-only](#the-provider-is-required)).
+4. **Move probes from `/api/health` to `/health` and `/ready`** ([health checks](#health-checks)).
+5. **Update the reverse proxy**: its rate limits and probes ([rate limiting](#rate-limiting),
+   [REVERSE-PROXY.md](REVERSE-PROXY.md)).
+6. **Issue new API tokens** to users, scripts and service accounts, and to the TMD API if it holds one in
+   `UNITS_TOKEN` by hand ([tmd-kit tokens](#to-the-tmd-kit-tokens-release)).
+7. **Register the new server UUID on every sync remote**, if `server.uuid` was a random UUID
+   ([server UUID](#the-server-uuid-is-replaced)).
+
+## To the English UI release
+
+The web UI is in English only: the German translation and the language switcher are gone. Dates still follow the
+browser's locale. Nothing changes for the server or its configuration.
+
 ## To the runtime interface release
 
 The units server now shares the TMD services' runtime interface:
