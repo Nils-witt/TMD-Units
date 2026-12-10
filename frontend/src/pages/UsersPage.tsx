@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
 import { Box, Button, TextField } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import type { TokenOwner, User } from '../api/types';
 import ErrorBanner from '../components/ErrorBanner';
 import TokenDialog from '../components/tokens/TokenDialog';
@@ -18,7 +17,6 @@ import { filterUsers, sortUsers, type UserSortKey } from './users-page/userSort'
 import './users-page/UsersToolbar.scss';
 
 export default function UsersPage() {
-  const { t } = useTranslation();
   const api = useApi();
   const confirm = useConfirm();
   const { users, loading, error: loadError, reloadUsers } = useUsers();
@@ -83,9 +81,9 @@ export default function UsersPage() {
 
   const onDelete = async (u: User) => {
     const ok = await confirm({
-      title: t('users.deleteUserTitle'),
-      message: t('users.deleteUserMessage', { username: u.username }),
-      confirmLabel: t('common.delete'),
+      title: 'Delete user',
+      message: `Delete user "${u.username}"? Their sessions end immediately.`,
+      confirmLabel: 'Delete',
       destructive: true,
     });
     if (!ok) return;
@@ -102,13 +100,13 @@ export default function UsersPage() {
     <Box>
       <div className="users-toolbar">
         <TextField
-          label={t('users.searchLabel')}
+          label="Search users"
           size="small"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
         <Button variant="outlined" onClick={() => setServiceDialogOpen(true)}>
-          {t('users.newServiceAccount')}
+          New service account
         </Button>
       </div>
       <ErrorBanner message={error ?? loadError} />

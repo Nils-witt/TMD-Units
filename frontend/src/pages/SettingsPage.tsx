@@ -1,6 +1,5 @@
 import { type FormEvent, useState } from 'react';
 import { Button, Paper, TextField, Typography } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import ErrorBanner from '../components/ErrorBanner';
 import { useSettings } from '../hooks/useSettings';
 import { errorMessage } from '../lib/errors';
@@ -8,7 +7,6 @@ import './settings-page/SettingsPage.scss';
 
 /** Instance-wide settings, stored on the server and applied for everyone. */
 export default function SettingsPage() {
-  const { t } = useTranslation();
   const { settings, loading, error: loadError, saveSettings } = useSettings();
   // Null until edited, so the field shows the stored value once it loads.
   const [draft, setDraft] = useState<string | null>(null);
@@ -39,13 +37,13 @@ export default function SettingsPage() {
   return (
     <Paper component="form" className="settings-page" onSubmit={submit}>
       <Typography variant="h6" component="h1">
-        {t('settings.mapSection')}
+        Map
       </Typography>
       <ErrorBanner message={error ?? loadError} />
       <TextField
-        label={t('settings.mapStyleUrl')}
+        label="Map style URL"
         placeholder="https://example.com/style.json"
-        helperText={t('settings.mapStyleUrlHelp')}
+        helperText="URL of a MapLibre style JSON, used by everyone. Its tiles, sprites and fonts must be served from the same host. Leave empty to use OpenStreetMap."
         type="url"
         fullWidth
         disabled={loading}
@@ -54,14 +52,14 @@ export default function SettingsPage() {
       />
       <div className="settings-page__actions">
         <Button disabled={loading || saving || mapStyleUrl === ''} onClick={() => edit('')}>
-          {t('settings.useDefault')}
+          Use OpenStreetMap
         </Button>
         <Button
           type="submit"
           variant="contained"
           disabled={loading || saving || mapStyleUrl.trim() === settings.mapStyleUrl}
         >
-          {t('common.save')}
+          Save
         </Button>
       </div>
     </Paper>

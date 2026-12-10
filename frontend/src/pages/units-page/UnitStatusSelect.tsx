@@ -1,17 +1,15 @@
 import { MenuItem, TextField, Typography } from '@mui/material';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import type { Unit } from '../../api/types';
 import { useApi } from '../../hooks/useApi';
 import { errorMessage } from '../../lib/errors';
-import { fmsStatusCodes } from '../../lib/fmsStatus';
+import { fmsStatusCodes, fmsStatusLabels } from '../../lib/fmsStatus';
 
 const none = 'none';
 
 /** Sets a unit's FMS status right away. The unit event stream brings the
  * change into the list, so nothing is reloaded here. */
 export default function UnitStatusSelect({ unit, disabled }: { unit: Unit; disabled: boolean }) {
-  const { t } = useTranslation();
   const api = useApi();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -37,13 +35,13 @@ export default function UnitStatusSelect({ unit, disabled }: { unit: Unit; disab
         value={unit.status ? String(unit.status.code) : none}
         onChange={(e) => void onChange(e.target.value)}
         disabled={disabled || saving}
-        slotProps={{ htmlInput: { 'aria-label': t('unitStatus.setAria', { name: unit.name }) } }}
+        slotProps={{ htmlInput: { 'aria-label': `FMS status of ${unit.name}` } }}
         sx={{ minWidth: 200 }}
       >
-        <MenuItem value={none}>{t('unitStatus.none')}</MenuItem>
+        <MenuItem value={none}>No status</MenuItem>
         {fmsStatusCodes.map((code) => (
           <MenuItem key={code} value={String(code)}>
-            {code} – {t(`unitStatus.codes.${code}`)}
+            {code} – {fmsStatusLabels[code]}
           </MenuItem>
         ))}
       </TextField>

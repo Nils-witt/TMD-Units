@@ -1,5 +1,4 @@
 .login-page {
-  position: relative;
   display: flex;
   flex-direction: column;
   min-height: 100vh;
@@ -9,12 +8,6 @@
   padding-right: 16px;
   background-color: var(--mui-palette-background-default);
   color: var(--mui-palette-text-primary);
-
-  &__language-switcher {
-    position: absolute;
-    top: 16px;
-    right: 16px;
-  }
 
   .MuiAlert-root {
     margin-top: 16px;

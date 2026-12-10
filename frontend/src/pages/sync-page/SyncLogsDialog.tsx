@@ -9,7 +9,6 @@ import {
   TableRow,
   Typography,
 } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import type { SyncRemote } from '../../api/types';
 import ErrorBanner from '../../components/ErrorBanner';
 import Modal from '../../components/Modal';
@@ -18,29 +17,26 @@ import { fmtDate } from '../../lib/format';
 
 /** The remote's recent sync activity, newest first. */
 function SyncLogs({ remote }: { remote: SyncRemote }) {
-  const { t, i18n } = useTranslation();
   const { data: logs, loading, error, reload } = useSyncRemoteLogs(remote.id);
   const newestFirst = [...logs].reverse();
   return (
     <Stack spacing={2}>
       <Typography variant="body2" color="text.secondary">
-        {t('syncLogs.notice')}
+        Recent activity, newest first. Kept in memory only, so it starts empty after a restart.
       </Typography>
       <ErrorBanner message={error} />
       <TableContainer>
         <Table size="small">
           <TableHead>
             <TableRow>
-              <TableCell>{t('syncLogs.time')}</TableCell>
-              <TableCell>{t('syncLogs.message')}</TableCell>
+              <TableCell>Time</TableCell>
+              <TableCell>Message</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
             {newestFirst.map((entry, i) => (
               <TableRow key={`${entry.time}-${i}`}>
-                <TableCell className="sync-page__nowrap">
-                  {fmtDate(entry.time, i18n.language)}
-                </TableCell>
+                <TableCell className="sync-page__nowrap">{fmtDate(entry.time)}</TableCell>
                 <TableCell>
                   <Typography
                     variant="body2"
@@ -55,7 +51,7 @@ function SyncLogs({ remote }: { remote: SyncRemote }) {
             {logs.length === 0 && (
               <TableRow>
                 <TableCell colSpan={2} align="center">
-                  {loading ? t('common.loading') : t('syncLogs.empty')}
+                  {loading ? 'Loading…' : 'No activity yet'}
                 </TableCell>
               </TableRow>
             )}
@@ -63,7 +59,7 @@ function SyncLogs({ remote }: { remote: SyncRemote }) {
         </Table>
       </TableContainer>
       <Stack direction="row" className="sync-page__form-actions">
-        <Button onClick={() => void reload()}>{t('syncPage.refresh')}</Button>
+        <Button onClick={() => void reload()}>Refresh</Button>
       </Stack>
     </Stack>
   );
@@ -78,9 +74,8 @@ export default function SyncLogsDialog({
   remote: SyncRemote | null;
   onClose: () => void;
 }) {
-  const { t } = useTranslation();
   return (
-    <Modal open={open} title={t('syncLogs.title', { name: remote?.name ?? '' })} onClose={onClose}>
+    <Modal open={open} title={`Sync log of ${remote?.name ?? ''}`} onClose={onClose}>
       {open && remote && <SyncLogs remote={remote} />}
     </Modal>
   );

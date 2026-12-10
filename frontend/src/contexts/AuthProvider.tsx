@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { useTranslation } from 'react-i18next';
 import { ErrorResponse, type User as OidcUser, type UserManager } from 'oidc-client-ts';
 import { Alert, Box, Button, Stack } from '@mui/material';
 import { ApiClient, fetchUIConfig } from '../api/ApiClient.ts';
@@ -33,12 +32,11 @@ const RETRY_MAX_MS = 5 * 60_000;
 const MAX_TIMEOUT_MS = 2 ** 31 - 1;
 
 function ErrorScreen({ message, onRetry }: { message: string; onRetry: () => void }) {
-  const { t } = useTranslation();
   return (
     <Box className="route-fallback">
       <Stack spacing={2}>
         <Alert severity="error">{message}</Alert>
-        <Button onClick={onRetry}>{t('common.retry')}</Button>
+        <Button onClick={onRetry}>Try again</Button>
       </Stack>
     </Box>
   );
@@ -47,7 +45,6 @@ function ErrorScreen({ message, onRetry }: { message: string; onRetry: () => voi
 /** Loads the server's OIDC settings, then provides the session (see
  * AuthState). */
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const { t } = useTranslation();
   const [manager, setManager] = useState<UserManager | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -59,12 +56,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (!cancelled) setManager(createUserManager(config));
       })
       .catch((err: unknown) => {
-        if (!cancelled) setError(t('auth.configFailed', { error: errorMessage(err) }));
+        if (!cancelled) setError(`The sign-in settings could not be loaded: ${errorMessage(err)}`);
       });
     return () => {
       cancelled = true;
     };
-  }, [attempt, t]);
+  }, [attempt]);
 
   const retry = () => {
     setError(null);
@@ -77,7 +74,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 }
 
 function SessionProvider({ manager, children }: { manager: UserManager; children: ReactNode }) {
-  const { t } = useTranslation();
   const queryClient = useQueryClient();
   // undefined until the stored user has been read.
   const [oidcUser, setOidcUserState] = useState<OidcUser | null | undefined>(undefined);
@@ -156,8 +152,8 @@ function SessionProvider({ manager, children }: { manager: UserManager; children
     // or a previous expiry) must not announce an expiry that didn't happen.
     if (!oidcUserRef.current) return;
     void endSession();
-    setSessionMessage(t('auth.sessionExpired'));
-  }, [endSession, t]);
+    setSessionMessage('Your session has expired. Please sign in again.');
+  }, [endSession]);
 
   // An expired token is still a session if it can be renewed: the first
   // request gets a 401 and renews it.
@@ -180,15 +176,17 @@ function SessionProvider({ manager, children }: { manager: UserManager; children
           return;
         }
         void endSession();
-        setSessionMessage(t('auth.rejected'));
+        setSessionMessage(
+          'This server did not accept your sign-in. Please contact an administrator.',
+        );
       })
       .catch((err: unknown) => {
-        if (!cancelled) setAccountError(t('auth.accountFailed', { error: errorMessage(err) }));
+        if (!cancelled) setAccountError(`Your account could not be loaded: ${errorMessage(err)}`);
       });
     return () => {
       cancelled = true;
     };
-  }, [sub, accountAttempt, getToken, refreshSession, endSession, t]);
+  }, [sub, accountAttempt, getToken, refreshSession, endSession]);
 
   // Background refresh: renew shortly before the access token expires, so
   // requests rarely hit a 401 and an idle tab keeps its session. Failed

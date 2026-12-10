@@ -1,6 +1,5 @@
 import { type FormEvent, useState } from 'react';
 import { Alert, Button, Stack, TextField } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import Modal from '../../components/Modal';
 import { SERVICE_NAME_PATTERN } from './serviceAccount';
 import './ServiceAccountDialog.scss';
@@ -16,7 +15,6 @@ export default function ServiceAccountDialog({
   onClose: () => void;
   onSubmit: (name: string) => void;
 }) {
-  const { t } = useTranslation();
   const [name, setName] = useState('');
   const trimmed = name.trim();
   const invalid = trimmed !== '' && !SERVICE_NAME_PATTERN.test(trimmed);
@@ -29,28 +27,31 @@ export default function ServiceAccountDialog({
   };
 
   return (
-    <Modal open={open} title={t('serviceAccount.title')} onClose={onClose}>
+    <Modal open={open} title="New service account" onClose={onClose}>
       <Stack
         component="form"
         spacing={2}
         onSubmit={handleSubmit}
         className="service-account-dialog__content"
       >
-        <Alert severity="info">{t('serviceAccount.info')}</Alert>
+        <Alert severity="info">
+          A service account is a program (another service or a script) that calls this server with
+          its own API tokens. Its account is created when one of its tokens is first used.
+        </Alert>
         <TextField
-          label={t('serviceAccount.nameLabel')}
+          label="Name"
           size="small"
           required
           autoFocus
           error={invalid}
-          helperText={t('serviceAccount.nameHint')}
+          helperText="A lowercase letter, then lowercase letters, digits and dashes (at most 63); the account is service:<name>"
           value={name}
           onChange={(e) => setName(e.target.value)}
           slotProps={{ htmlInput: { spellCheck: false, autoCapitalize: 'none' } }}
         />
         <Stack direction="row" className="service-account-dialog__actions">
           <Button type="submit" variant="contained" disabled={trimmed === '' || invalid}>
-            {t('common.next')}
+            Next
           </Button>
         </Stack>
       </Stack>

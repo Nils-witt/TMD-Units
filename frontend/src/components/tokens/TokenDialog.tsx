@@ -16,7 +16,6 @@ import {
   Typography,
 } from '@mui/material';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
-import { useTranslation } from 'react-i18next';
 import type { ApiToken, CreatedApiToken, TokenOwner } from '../../api/types';
 import ErrorBanner from '../ErrorBanner';
 import Modal from '../Modal';
@@ -36,7 +35,6 @@ const MAX_TTL_SECONDS = 10 * 365 * 86400;
 
 /** Shows a just-created token's secret, which the server won't return again. */
 function CreatedToken({ created }: { created: CreatedApiToken }) {
-  const { t, i18n } = useTranslation();
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -45,30 +43,28 @@ function CreatedToken({ created }: { created: CreatedApiToken }) {
       await navigator.clipboard.writeText(created.token);
       setCopied(true);
     } catch {
-      setError(t('tokenDialog.copyFailed'));
+      setError('Could not copy to the clipboard. Select the token and copy it manually.');
     }
   };
 
   return (
     <Stack spacing={2}>
       <ErrorBanner message={error} />
-      <Alert severity="warning">{t('tokenDialog.shownOnce', { name: created.name })}</Alert>
+      <Alert severity="warning">{`Token "${created.name}" was created. Copy it now; it is not shown again.`}</Alert>
       <Stack direction="row" spacing={1} className="token-dialog__token">
         <TextField
-          label={t('tokenDialog.tokenLabel')}
+          label="Token"
           size="small"
           fullWidth
           value={created.token}
           helperText={
-            created.expires_at
-              ? t('tokenDialog.expiresAt', { date: fmtDate(created.expires_at, i18n.language) })
-              : t('tokenDialog.neverExpires')
+            created.expires_at ? `Expires ${fmtDate(created.expires_at)}` : 'Never expires'
           }
           slotProps={{ htmlInput: { readOnly: true, className: 'token-dialog__token-input' } }}
           onFocus={(e) => e.target.select()}
         />
-        <Tooltip title={copied ? t('tokenDialog.copied') : t('tokenDialog.copy')}>
-          <IconButton aria-label={t('tokenDialog.copy')} onClick={() => void copy()}>
+        <Tooltip title={copied ? 'Copied' : 'Copy token'}>
+          <IconButton aria-label="Copy token" onClick={() => void copy()}>
             <ContentCopyIcon fontSize="small" />
           </IconButton>
         </Tooltip>
@@ -86,19 +82,18 @@ function TokensTable({
   loading: boolean;
   onRevoke: (token: ApiToken) => void;
 }) {
-  const { t, i18n } = useTranslation();
-  const date = (d: string | null, none: string) => (d ? fmtDate(d, i18n.language) : none);
+  const date = (d: string | null, none: string) => (d ? fmtDate(d) : none);
   return (
     <TableContainer>
       <Table size="small">
         <TableHead>
           <TableRow>
-            <TableCell>{t('tokenDialog.nameLabel')}</TableCell>
-            <TableCell>{t('tokenDialog.hint')}</TableCell>
-            <TableCell>{t('tokenDialog.created')}</TableCell>
-            <TableCell>{t('tokenDialog.expires')}</TableCell>
-            <TableCell>{t('tokenDialog.lastUsed')}</TableCell>
-            <TableCell>{t('common.actions')}</TableCell>
+            <TableCell>Name</TableCell>
+            <TableCell>Token</TableCell>
+            <TableCell>Created</TableCell>
+            <TableCell>Expires</TableCell>
+            <TableCell>Last used</TableCell>
+            <TableCell>Actions</TableCell>
           </TableRow>
         </TableHead>
         <TableBody>
@@ -106,17 +101,17 @@ function TokensTable({
             <TableRow key={tok.id} hover>
               <TableCell>{tok.name}</TableCell>
               <TableCell className="token-dialog__hint">{tok.hint}</TableCell>
-              <TableCell>{fmtDate(tok.created_at, i18n.language)}</TableCell>
-              <TableCell>{date(tok.expires_at, t('tokenDialog.never'))}</TableCell>
-              <TableCell>{date(tok.last_used_at, t('tokenDialog.notUsed'))}</TableCell>
+              <TableCell>{fmtDate(tok.created_at)}</TableCell>
+              <TableCell>{date(tok.expires_at, 'Never')}</TableCell>
+              <TableCell>{date(tok.last_used_at, 'Never used')}</TableCell>
               <TableCell>
                 <Button
                   size="small"
                   color="error"
-                  aria-label={t('tokenDialog.revokeAria', { name: tok.name })}
+                  aria-label={`Revoke token ${tok.name}`}
                   onClick={() => onRevoke(tok)}
                 >
-                  {t('tokenDialog.revoke')}
+                  Revoke
                 </Button>
               </TableCell>
             </TableRow>
@@ -124,7 +119,7 @@ function TokensTable({
           {tokens.length === 0 && (
             <TableRow>
               <TableCell colSpan={6} align="center">
-                {loading ? t('common.loading') : t('tokenDialog.empty')}
+                {loading ? 'Loading…' : 'No API tokens'}
               </TableCell>
             </TableRow>
           )}
@@ -139,7 +134,6 @@ function CreateTokenForm({
 }: {
   onCreate: (name: string, expiresAt: string | null) => Promise<void>;
 }) {
-  const { t } = useTranslation();
   const [name, setName] = useState('');
   const [amount, setAmount] = useState('30');
   const [unit, setUnit] = useState<TtlUnit>('days');
@@ -172,27 +166,27 @@ function CreateTokenForm({
 
   return (
     <Stack component="form" spacing={2} onSubmit={handleSubmit}>
-      <Typography variant="subtitle2">{t('tokenDialog.newToken')}</Typography>
+      <Typography variant="subtitle2">New token</Typography>
       <ErrorBanner message={error} />
       <Stack direction="row" spacing={2} useFlexGap className="token-dialog__fields">
         <TextField
-          label={t('tokenDialog.nameLabel')}
+          label="Name"
           size="small"
           required
           autoFocus
-          helperText={t('tokenDialog.nameHint')}
+          helperText="E.g. the device or program using it"
           value={name}
           onChange={(e) => setName(e.target.value)}
           slotProps={{ htmlInput: { maxLength: MAX_NAME_LENGTH } }}
         />
         <TextField
-          label={t('tokenDialog.ttlLabel')}
+          label="Valid for"
           type="number"
           size="small"
           required={unit !== 'never'}
           disabled={unit === 'never'}
           error={ttlInvalid}
-          helperText={t('tokenDialog.ttlHint')}
+          helperText="Up to 10 years"
           value={amount}
           onChange={(e) => setAmount(e.target.value)}
           slotProps={{ htmlInput: { min: 1, step: 1 } }}
@@ -200,15 +194,15 @@ function CreateTokenForm({
         />
         <TextField
           select
-          label={t('tokenDialog.unitLabel')}
+          label="Unit"
           size="small"
           value={unit}
           onChange={(e) => setUnit(e.target.value as TtlUnit)}
           className="token-dialog__unit"
         >
-          <MenuItem value="hours">{t('tokenDialog.hours')}</MenuItem>
-          <MenuItem value="days">{t('tokenDialog.days')}</MenuItem>
-          <MenuItem value="never">{t('tokenDialog.never')}</MenuItem>
+          <MenuItem value="hours">Hours</MenuItem>
+          <MenuItem value="days">Days</MenuItem>
+          <MenuItem value="never">Never</MenuItem>
         </TextField>
       </Stack>
       <Stack direction="row" className="token-dialog__actions">
@@ -217,7 +211,7 @@ function CreateTokenForm({
           variant="contained"
           disabled={submitting || ttlInvalid || !name.trim()}
         >
-          {t('common.create')}
+          Create
         </Button>
       </Stack>
     </Stack>
@@ -226,7 +220,6 @@ function CreateTokenForm({
 
 /** Mounted by the modal only while it is open, so it starts fresh each time. */
 function TokenManager({ owner }: { owner: TokenOwner }) {
-  const { t } = useTranslation();
   const api = useApi();
   const confirm = useConfirm();
   const { data: tokens, loading, error: loadError, reload } = useTokens(owner);
@@ -240,9 +233,9 @@ function TokenManager({ owner }: { owner: TokenOwner }) {
 
   const onRevoke = async (token: ApiToken) => {
     const ok = await confirm({
-      title: t('tokenDialog.revokeTitle'),
-      message: t('tokenDialog.revokeMessage', { name: token.name }),
-      confirmLabel: t('tokenDialog.revoke'),
+      title: 'Revoke token',
+      message: `Revoke token "${token.name}"? It stops working immediately.`,
+      confirmLabel: 'Revoke',
       destructive: true,
     });
     if (!ok) return;
@@ -260,8 +253,8 @@ function TokenManager({ owner }: { owner: TokenOwner }) {
     <Stack spacing={3} className="token-dialog__content">
       <Alert severity="info">
         {owner.kind === 'self'
-          ? t('tokenDialog.infoSelf')
-          : t('tokenDialog.infoService', { name: owner.name })}
+          ? 'An API token acts as you, with your rights, until it expires or is revoked. It stops working when your account is deleted or disabled in the directory. Tokens can only be managed after signing in, not with a token.'
+          : `These tokens act as the service account service:${owner.name}, which has no administrator rights. Managing them requires membership of the administrator group (ADMIN_GROUP) at the identity provider.`}
       </Alert>
       {created && <CreatedToken key={created.id} created={created} />}
       <ErrorBanner message={error ?? loadError} />
@@ -282,11 +275,7 @@ export default function TokenDialog({
   owner: TokenOwner | null;
   onClose: () => void;
 }) {
-  const { t } = useTranslation();
-  const title =
-    owner?.kind === 'service'
-      ? t('tokenDialog.titleService', { name: owner.name })
-      : t('tokenDialog.titleSelf');
+  const title = owner?.kind === 'service' ? `API tokens of service:${owner.name}` : 'My API tokens';
   return (
     <Modal open={open} title={title} onClose={onClose}>
       {owner && <TokenManager owner={owner} />}

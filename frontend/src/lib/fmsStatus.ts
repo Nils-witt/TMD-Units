@@ -22,3 +22,17 @@ export function fmsStatusColor(code: number): 'success' | 'warning' | 'error' | 
       return 'info';
   }
 }
+
+/** What each FMS status code means. */
+export const fmsStatusLabels: Record<number, string> = {
+  0: 'Urgent request to talk',
+  1: 'Available on radio',
+  2: 'Available at station',
+  3: 'Assignment accepted',
+  4: 'On scene',
+  5: 'Request to talk',
+  6: 'Not available',
+  7: 'Patient loaded',
+  8: 'At destination',
+  9: 'Foreign registration',
+};

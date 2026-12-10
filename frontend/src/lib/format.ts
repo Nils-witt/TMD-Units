@@ -1,8 +1,9 @@
-export function fmtDate(iso: string, locale?: string): string {
+/** A timestamp in the browser's locale; the text around it is English. */
+export function fmtDate(iso: string): string {
   const d = new Date(iso);
   return Number.isNaN(d.getTime())
     ? iso
-    : d.toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' });
+    : d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 }
 
 /** The API reports speed in m/s; the UI shows and takes km/h. */

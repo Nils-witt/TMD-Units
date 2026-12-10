@@ -1,6 +1,5 @@
 import { type FormEvent, useState } from 'react';
 import { Button, FormControlLabel, Stack, Switch } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import type { User } from '../../api/types';
 import ErrorBanner from '../../components/ErrorBanner';
 import Modal from '../../components/Modal';
@@ -23,7 +22,6 @@ function UserForm({
   onClose: () => void;
   onSubmit: (values: UserFormValues) => Promise<void>;
 }) {
-  const { t } = useTranslation();
   const [isAdmin, setIsAdmin] = useState(user.isAdmin);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -56,18 +54,18 @@ function UserForm({
         }
         label={
           adminManaged
-            ? t('userDialog.isAdminManaged')
+            ? 'Administrator (managed by SSO groups)'
             : self
-              ? t('userDialog.isAdminSelf')
-              : t('userDialog.isAdmin')
+              ? "Administrator (you can't remove your own role)"
+              : 'Administrator'
         }
       />
       <Stack direction="row" spacing={1} className="user-dialog__actions">
         <Button onClick={onClose} disabled={submitting}>
-          {t('common.cancel')}
+          Cancel
         </Button>
         <Button type="submit" variant="contained" disabled={submitting}>
-          {t('common.save')}
+          Save
         </Button>
       </Stack>
     </Stack>
@@ -89,11 +87,10 @@ export default function UserDialog({
   onClose: () => void;
   onSubmit: (values: UserFormValues) => Promise<void>;
 }) {
-  const { t } = useTranslation();
   return (
     <Modal
       open={open && user != null}
-      title={user ? t('userDialog.editTitle', { name: user.username }) : ''}
+      title={user ? `Edit ${user.username}` : ''}
       onClose={onClose}
     >
       {user && <UserForm user={user} self={self} onClose={onClose} onSubmit={onSubmit} />}

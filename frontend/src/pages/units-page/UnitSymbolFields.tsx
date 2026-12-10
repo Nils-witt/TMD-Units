@@ -8,7 +8,6 @@ import {
   symbole,
   verwaltungsstufen,
 } from '@taktische-zeichen/core';
-import { useTranslation } from 'react-i18next';
 import type { TacticalName, UnitSymbol } from '../../api/types';
 import UnitSymbolIcon from '../../components/UnitSymbolIcon';
 import { acceptsComponent, cleanSymbol, type SymbolComponent } from '../../lib/unitSymbol';
@@ -20,13 +19,13 @@ interface Option {
   deprecated?: boolean | string;
 }
 
-const components: { key: SymbolComponent; options: Option[] }[] = [
-  { key: 'organisation', options: organisationen },
-  { key: 'fachaufgabe', options: fachaufgaben },
-  { key: 'einheit', options: einheiten },
-  { key: 'verwaltungsstufe', options: verwaltungsstufen },
-  { key: 'funktion', options: funktionen },
-  { key: 'symbol', options: symbole },
+const components: { key: SymbolComponent; label: string; options: Option[] }[] = [
+  { key: 'organisation', label: 'Organization', options: organisationen },
+  { key: 'fachaufgabe', label: 'Task', options: fachaufgaben },
+  { key: 'einheit', label: 'Unit size', options: einheiten },
+  { key: 'verwaltungsstufe', label: 'Administrative level', options: verwaltungsstufen },
+  { key: 'funktion', label: 'Function', options: funktionen },
+  { key: 'symbol', label: 'Symbol', options: symbole },
 ];
 
 /** Library labels are German; deprecated entries are only kept while selected. */
@@ -41,7 +40,6 @@ function OptionSelect({
   options: Option[];
   onChange: (value: string | undefined) => void;
 }) {
-  const { t } = useTranslation();
   return (
     <TextField
       select
@@ -52,7 +50,7 @@ function OptionSelect({
       className="unit-symbol-fields__select"
     >
       <MenuItem value="">
-        <em>{t('unitSymbol.none')}</em>
+        <em>None</em>
       </MenuItem>
       {options
         .filter((o) => !o.deprecated || o.id === value)
@@ -74,24 +72,23 @@ export default function UnitSymbolFields({
   onChange: (value: UnitSymbol) => void;
   tacticalName: TacticalName | null;
 }) {
-  const { t } = useTranslation();
   const set = (key: keyof UnitSymbol, v: string | undefined) => onChange({ ...value, [key]: v });
   return (
     <Stack direction="row" spacing={2} useFlexGap className="unit-symbol-fields">
       <UnitSymbolIcon symbol={cleanSymbol(value)} tacticalName={tacticalName} size="large" />
       <Stack direction="row" spacing={2} useFlexGap className="unit-symbol-fields__selects">
         <OptionSelect
-          label={t('unitSymbol.grundzeichen')}
+          label="Base symbol"
           value={value.grundzeichen}
           options={grundzeichen}
           onChange={(v) => set('grundzeichen', v)}
         />
         {components
           .filter(({ key }) => acceptsComponent(value.grundzeichen, key))
-          .map(({ key, options }) => (
+          .map(({ key, label, options }) => (
             <OptionSelect
               key={key}
-              label={t(`unitSymbol.${key}`)}
+              label={label}
               value={value[key]}
               options={options}
               onChange={(v) => set(key, v)}

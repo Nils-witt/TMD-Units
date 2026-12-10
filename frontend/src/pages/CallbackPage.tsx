@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Alert, Box, Button, Stack } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import RouteFallback from '../components/RouteFallback';
 import { useAuth } from '../hooks/useAuth';
 import { errorMessage } from '../lib/errors';
@@ -10,7 +9,6 @@ import { ROUTES } from '../routes';
 /** Where the OpenID provider sends the user back to: trades the
  * authorization code for tokens, then continues where they started. */
 export default function CallbackPage() {
-  const { t } = useTranslation();
   const { completeLogin } = useAuth();
   const navigate = useNavigate();
   const [error, setError] = useState<string | null>(null);
@@ -29,9 +27,9 @@ export default function CallbackPage() {
   return (
     <Box className="route-fallback">
       <Stack spacing={2}>
-        <Alert severity="error">{t('callback.failed', { error })}</Alert>
+        <Alert severity="error">{`Sign-in could not be completed: ${error}`}</Alert>
         <Button component={Link} to={ROUTES.login} replace>
-          {t('callback.backToLogin')}
+          Back to sign-in
         </Button>
       </Stack>
     </Box>

@@ -1,5 +1,4 @@
 import { Button, Chip, Stack, TableCell, TableRow } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import type { User } from '../../api/types';
 import { fmtDate } from '../../lib/format';
 import { serviceAccountName } from './serviceAccount';
@@ -20,25 +19,20 @@ export default function UserRow({
   onApiKeys: () => void;
   onDelete: () => void;
 }) {
-  const { t, i18n } = useTranslation();
   const serviceName = serviceAccountName(u);
   return (
     <TableRow hover>
       <TableCell>
         {u.username}
-        {self ? ` (${t('userRow.you')})` : ''}
+        {self ? ' (you)' : ''}
       </TableCell>
       <TableCell>
         <Stack direction="row" spacing={0.5} useFlexGap className="user-row__chips">
-          {u.sso && <Chip size="small" color="info" variant="outlined" label={t('userRow.sso')} />}
+          {u.sso && <Chip size="small" color="info" variant="outlined" label="SSO" />}
         </Stack>
       </TableCell>
       <TableCell>
-        {u.isAdmin ? (
-          <Chip size="small" color="primary" label={t('userRow.admin')} />
-        ) : (
-          t('userRow.user')
-        )}
+        {u.isAdmin ? <Chip size="small" color="primary" label="Administrator" /> : 'User'}
       </TableCell>
       <TableCell>
         <Stack direction="row" spacing={0.5} useFlexGap className="user-row__chips">
@@ -47,41 +41,33 @@ export default function UserRow({
           ))}
         </Stack>
       </TableCell>
-      <TableCell>{fmtDate(u.createdAt, i18n.language)}</TableCell>
+      <TableCell>{fmtDate(u.createdAt)}</TableCell>
       <TableCell className="user-row__actions">
         <Stack direction="row" spacing={1} useFlexGap className="user-row__action-buttons">
-          <Button
-            size="small"
-            onClick={onEdit}
-            aria-label={t('userRow.editAria', { name: u.username })}
-          >
-            {t('common.edit')}
+          <Button size="small" onClick={onEdit} aria-label={`Edit ${u.username}`}>
+            Edit
           </Button>
           {serviceName != null && (
             <Button
               size="small"
               onClick={() => onTokens(serviceName)}
-              aria-label={t('userRow.createTokenAria', { name: u.username })}
+              aria-label={`Manage API tokens of ${u.username}`}
             >
-              {t('userRow.createToken')}
+              API tokens
             </Button>
           )}
-          <Button
-            size="small"
-            onClick={onApiKeys}
-            aria-label={t('userRow.apiKeysAria', { name: u.username })}
-          >
-            {t('userRow.apiKeys')}
+          <Button size="small" onClick={onApiKeys} aria-label={`Manage API keys of ${u.username}`}>
+            API keys
           </Button>
           <Button
             size="small"
             color="error"
             disabled={self}
-            title={self ? t('userRow.cantDeleteSelf') : undefined}
-            aria-label={t('userRow.deleteAria', { name: u.username })}
+            title={self ? "You can't delete your own account" : undefined}
+            aria-label={`Delete ${u.username}`}
             onClick={onDelete}
           >
-            {t('common.delete')}
+            Delete
           </Button>
         </Stack>
       </TableCell>

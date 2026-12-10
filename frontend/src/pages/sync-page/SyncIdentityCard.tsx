@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { IconButton, Paper, Stack, TextField, Tooltip, Typography } from '@mui/material';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
-import { useTranslation } from 'react-i18next';
 import ErrorBanner from '../../components/ErrorBanner';
 import { useSyncIdentity } from '../../hooks/useSync';
 
@@ -14,7 +13,6 @@ function CopyField({
   value: string;
   multiline?: boolean;
 }) {
-  const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -24,7 +22,7 @@ function CopyField({
       setCopied(true);
       setError(null);
     } catch {
-      setError(t('syncPage.copyFailed'));
+      setError('Could not copy to the clipboard. Select the text and copy it manually.');
     }
   };
 
@@ -41,13 +39,9 @@ function CopyField({
           slotProps={{ htmlInput: { readOnly: true, className: 'sync-page__mono' } }}
           onFocus={(e) => e.target.select()}
         />
-        <Tooltip title={copied ? t('syncPage.copied') : t('syncPage.copy')}>
+        <Tooltip title={copied ? 'Copied' : 'Copy'}>
           <span>
-            <IconButton
-              aria-label={t('syncPage.copyAria', { label })}
-              disabled={!value}
-              onClick={() => void copy()}
-            >
+            <IconButton aria-label={`Copy ${label}`} disabled={!value} onClick={() => void copy()}>
               <ContentCopyIcon fontSize="small" />
             </IconButton>
           </span>
@@ -60,19 +54,20 @@ function CopyField({
 /** This instance's server UUID and public key, which other instances register
  * as an API key to let it sync from them. */
 export default function SyncIdentityCard() {
-  const { t } = useTranslation();
   const { data: identity, error } = useSyncIdentity();
   return (
     <Paper className="sync-page__identity">
       <Typography variant="h6" component="h2">
-        {t('syncPage.identityTitle')}
+        This instance
       </Typography>
       <Typography variant="body2" color="text.secondary">
-        {t('syncPage.identityHelp')}
+        {
+          'To sync units from another instance, an administrator there registers this server UUID and public key as an API key (Users → API keys) for a user who may read units. Then add that instance below.'
+        }
       </Typography>
       <ErrorBanner message={error} />
-      <CopyField label={t('syncPage.serverUuid')} value={identity.serverUuid} />
-      <CopyField label={t('syncPage.publicKey')} value={identity.publicKeyPem.trim()} multiline />
+      <CopyField label="Server UUID" value={identity.serverUuid} />
+      <CopyField label="Public key" value={identity.publicKeyPem.trim()} multiline />
     </Paper>
   );
 }

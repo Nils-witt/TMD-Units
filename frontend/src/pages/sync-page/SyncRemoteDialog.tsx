@@ -1,6 +1,5 @@
 import { type FormEvent, useState } from 'react';
 import { Button, FormControlLabel, Stack, Switch, TextField } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import type { SyncRemote, SyncRemoteInput } from '../../api/types';
 import ErrorBanner from '../../components/ErrorBanner';
 import Modal from '../../components/Modal';
@@ -22,7 +21,6 @@ function SyncRemoteForm({
   onClose: () => void;
   onSubmit: (input: SyncRemoteInput) => Promise<void>;
 }) {
-  const { t } = useTranslation();
   const [name, setName] = useState(remote?.name ?? '');
   const [baseUrl, setBaseUrl] = useState(remote?.baseUrl ?? '');
   const [intervalText, setIntervalText] = useState(
@@ -58,7 +56,7 @@ function SyncRemoteForm({
     <Stack component="form" spacing={3} className="sync-page__form" onSubmit={handleSubmit}>
       <ErrorBanner message={error} />
       <TextField
-        label={t('syncRemoteDialog.nameLabel')}
+        label="Name"
         size="small"
         required
         autoFocus
@@ -67,9 +65,9 @@ function SyncRemoteForm({
         slotProps={{ htmlInput: { maxLength: MAX_NAME_LENGTH } }}
       />
       <TextField
-        label={t('syncRemoteDialog.baseUrlLabel')}
+        label="URL of the instance"
         placeholder="https://units.example.com"
-        helperText={t('syncRemoteDialog.baseUrlHint')}
+        helperText="The address its web UI is served at, without /api"
         type="url"
         size="small"
         required
@@ -77,8 +75,8 @@ function SyncRemoteForm({
         onChange={(e) => setBaseUrl(e.target.value)}
       />
       <TextField
-        label={t('syncRemoteDialog.intervalLabel')}
-        helperText={t('syncRemoteDialog.intervalHint')}
+        label="Full sync every (seconds)"
+        helperText="10 to 86400. Changes arrive live in between."
         type="number"
         size="small"
         required
@@ -89,18 +87,18 @@ function SyncRemoteForm({
       />
       <FormControlLabel
         control={<Switch checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />}
-        label={t('syncRemoteDialog.enabled')}
+        label="Enabled"
       />
       <Stack direction="row" spacing={1} className="sync-page__form-actions">
         <Button onClick={onClose} disabled={submitting}>
-          {t('common.cancel')}
+          Cancel
         </Button>
         <Button
           type="submit"
           variant="contained"
           disabled={submitting || intervalInvalid || !name.trim() || !baseUrl.trim()}
         >
-          {remote ? t('common.save') : t('common.create')}
+          {remote ? 'Save' : 'Create'}
         </Button>
       </Stack>
     </Stack>
@@ -119,17 +117,8 @@ export default function SyncRemoteDialog({
   onClose: () => void;
   onSubmit: (input: SyncRemoteInput) => Promise<void>;
 }) {
-  const { t } = useTranslation();
   return (
-    <Modal
-      open={open}
-      title={
-        remote
-          ? t('syncRemoteDialog.editTitle', { name: remote.name })
-          : t('syncRemoteDialog.newTitle')
-      }
-      onClose={onClose}
-    >
+    <Modal open={open} title={remote ? `Edit ${remote.name}` : 'Add sync remote'} onClose={onClose}>
       <SyncRemoteForm remote={remote} onClose={onClose} onSubmit={onSubmit} />
     </Modal>
   );

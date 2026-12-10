@@ -8,7 +8,6 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import type { GroupRef, PositionInput, Unit, UnitInput } from '../../api/types';
 import ErrorBanner from '../../components/ErrorBanner';
 import Modal from '../../components/Modal';
@@ -56,7 +55,6 @@ function UnitForm({
   onClose: () => void;
   onSubmit: (submission: UnitSubmission) => Promise<void>;
 }) {
-  const { t } = useTranslation();
   // Only administrators may list groups and assign units to them.
   const isAdmin = useAuth().user?.isAdmin ?? false;
   const { groups: allGroups, loading: groupsLoading } = useGroups(isAdmin);
@@ -169,7 +167,7 @@ function UnitForm({
     <Stack component="form" spacing={3} className="unit-dialog__form" onSubmit={handleSubmit}>
       <ErrorBanner message={error} />
       <TextField
-        label={t('unitDialog.nameLabel')}
+        label="Name"
         size="small"
         required
         autoFocus
@@ -177,15 +175,15 @@ function UnitForm({
         onChange={(e) => setName(e.target.value)}
       />
       <Stack spacing={1.5}>
-        <Typography variant="subtitle2">{t('tacticalName.title')}</Typography>
+        <Typography variant="subtitle2">Tactical name</Typography>
         <TacticalNameFields value={tacticalName} onChange={setTacticalName} />
       </Stack>
       <Stack spacing={1.5}>
-        <Typography variant="subtitle2">{t('unitSymbol.title')}</Typography>
+        <Typography variant="subtitle2">Tactical symbol</Typography>
         <UnitSymbolFields value={symbol} tacticalName={tacticalName} onChange={setSymbol} />
       </Stack>
       <Stack spacing={1.5}>
-        <Typography variant="subtitle2">{t('unitAttributes.title')}</Typography>
+        <Typography variant="subtitle2">Attributes</Typography>
         <UnitAttributesFields
           value={attributes}
           errors={attributeErrors}
@@ -202,13 +200,9 @@ function UnitForm({
           onChange={(_, value) => setGroups(value)}
           getOptionLabel={(g) => g.name}
           isOptionEqualToValue={(a, b) => a.id === b.id}
-          noOptionsText={t('unitDialog.noGroups')}
+          noOptionsText="No groups"
           renderInput={(params) => (
-            <TextField
-              {...params}
-              label={t('unitDialog.groupsLabel')}
-              helperText={t('unitDialog.groupsHint')}
-            />
+            <TextField {...params} label="Groups" helperText="Groups the unit is assigned to" />
           )}
         />
       )}
@@ -216,63 +210,63 @@ function UnitForm({
         control={
           <Switch checked={hasPosition} onChange={(e) => setHasPosition(e.target.checked)} />
         }
-        label={t('unitDialog.hasPosition')}
+        label="Position known"
       />
       {hasPosition && (
         <Stack direction="row" spacing={2} useFlexGap className="unit-dialog__coordinates">
           <TextField
-            label={t('unitDialog.latLabel')}
+            label="Latitude"
             size="small"
             required
             slotProps={{ htmlInput: { inputMode: 'decimal' } }}
             error={latInvalid}
-            helperText={t('unitDialog.latHint')}
+            helperText="−90 to 90°"
             value={lat}
             onChange={(e) => setLat(e.target.value)}
           />
           <TextField
-            label={t('unitDialog.lonLabel')}
+            label="Longitude"
             size="small"
             required
             slotProps={{ htmlInput: { inputMode: 'decimal' } }}
             error={lonInvalid}
-            helperText={t('unitDialog.lonHint')}
+            helperText="−180 to 180°"
             value={lon}
             onChange={(e) => setLon(e.target.value)}
           />
           <TextField
-            label={t('unitDialog.heightLabel')}
+            label="Height"
             size="small"
             slotProps={{ htmlInput: { inputMode: 'decimal' } }}
             error={heightInvalid}
-            helperText={t('unitDialog.heightHint')}
+            helperText="Meters, optional"
             value={height}
             onChange={(e) => setHeight(e.target.value)}
           />
           <TextField
-            label={t('unitDialog.accuracyLabel')}
+            label="Accuracy"
             size="small"
             slotProps={{ htmlInput: { inputMode: 'decimal' } }}
             error={accuracyInvalid}
-            helperText={t('unitDialog.accuracyHint')}
+            helperText="Meters, optional"
             value={accuracy}
             onChange={(e) => setAccuracy(e.target.value)}
           />
           <TextField
-            label={t('unitDialog.speedLabel')}
+            label="Speed"
             size="small"
             slotProps={{ htmlInput: { inputMode: 'decimal' } }}
             error={speedInvalid}
-            helperText={t('unitDialog.speedHint')}
+            helperText="km/h, optional"
             value={speed}
             onChange={(e) => setSpeed(e.target.value)}
           />
           <TextField
-            label={t('unitDialog.courseLabel')}
+            label="Course"
             size="small"
             slotProps={{ htmlInput: { inputMode: 'decimal' } }}
             error={courseInvalid}
-            helperText={t('unitDialog.courseHint')}
+            helperText="Degrees from north, optional"
             value={course}
             onChange={(e) => setCourse(e.target.value)}
           />
@@ -280,14 +274,14 @@ function UnitForm({
       )}
       <Stack direction="row" spacing={1} className="unit-dialog__actions">
         <Button onClick={onClose} disabled={submitting}>
-          {t('common.cancel')}
+          Cancel
         </Button>
         <Button
           type="submit"
           variant="contained"
           disabled={submitting || !name.trim() || positionIncomplete || attributesInvalid}
         >
-          {editing ? t('common.save') : t('common.create')}
+          {editing ? 'Save' : 'Create'}
         </Button>
       </Stack>
     </Stack>
@@ -306,13 +300,8 @@ export default function UnitDialog({
   onClose: () => void;
   onSubmit: (submission: UnitSubmission) => Promise<void>;
 }) {
-  const { t } = useTranslation();
   return (
-    <Modal
-      open={open}
-      title={unit ? t('unitDialog.editTitle', { name: unit.name }) : t('unitDialog.newTitle')}
-      onClose={onClose}
-    >
+    <Modal open={open} title={unit ? `Edit ${unit.name}` : 'New unit'} onClose={onClose}>
       <UnitForm unit={unit} onClose={onClose} onSubmit={onSubmit} />
     </Modal>
   );
