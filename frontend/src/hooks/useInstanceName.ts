@@ -2,6 +2,7 @@ import { useApi } from './useApi';
 import { queryKeys } from '../api/queryKeys';
 import { useApiQuery } from './useApiQuery';
 import type { InstanceInfo } from '../api/types';
+import { APP_NAME } from '../lib/appName';
 
 const NO_INSTANCE: InstanceInfo = {};
 
@@ -13,5 +14,5 @@ export function useInstanceName(): string {
     { queryKey: queryKeys.instance, queryFn: () => api.getInstance() },
     NO_INSTANCE,
   );
-  return data.name || 'Unit Management';
+  return data.name || APP_NAME;
 }
