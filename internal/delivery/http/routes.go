@@ -4,16 +4,9 @@ import (
 	"io/fs"
 	"net/http"
 
-	"github.com/gin-gonic/gin"
-
 	"nilswitt.dev/tmd-kit/health"
 	"nilswitt.dev/tmd-units/internal/delivery/http/auth"
 )
-
-// legacyHealthPath is the liveness probe from before tmd-kit's /health. It
-// is deprecated and stays until the runtime interface changes (phase 9 of
-// the TMD unification).
-const legacyHealthPath = "/api/health"
 
 // Handler builds the HTTP routes on one Gin engine: the JSON API under /api,
 // tmd-kit's probes (/health, /ready, /api/status), which need no token, and
@@ -36,20 +29,10 @@ func (s *Server) Handler(frontend fs.FS, ready *health.Readiness, status *health
 	public.get("/api/instance", s.handleInstance)
 	public.get(uiConfigPath, s.handleUIConfig)
 
-	registerProbes(engine, ready, status)
+	health.Register(engine, ready, status)
 	engine.NoRoute(apiNotFoundOrSPA(spaHandler(frontend)))
 
 	return realIP(s.cfg.TrustedProxies, logRequests(securityHeaders(s.mapOrigin, s.providerOrigins, s.cors(engine))))
-}
-
-// registerProbes serves tmd-kit's /health, /ready and /api/status, and the
-// deprecated /api/health.
-func registerProbes(engine *gin.Engine, ready *health.Readiness, status *health.Status) {
-	health.Register(engine, ready, status)
-
-	routeGroup{engine}.get(legacyHealthPath, func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
-	})
 }
 
 func (s *Server) registerAuthRoutes(public, authed routeGroup) {

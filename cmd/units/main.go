@@ -37,7 +37,7 @@ func main() {
 	// "units healthcheck" probes a running instance; the distroless image
 	// has no curl or wget for Docker's HEALTHCHECK to use.
 	if len(os.Args) > 1 && os.Args[1] == health.CommandName {
-		os.Exit(health.Command(os.Stderr, "ADDR", ":8080"))
+		os.Exit(health.Command(os.Stderr, "HTTP_ADDR", ":8080"))
 	}
 
 	if err := run(); err != nil {

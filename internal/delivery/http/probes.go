@@ -6,7 +6,7 @@ import "nilswitt.dev/tmd-kit/health"
 // seconds, which would drown out every other line of the request log.
 func isProbe(path string) bool {
 	switch path {
-	case health.LivePath, health.ReadyPath, legacyHealthPath:
+	case health.LivePath, health.ReadyPath:
 		return true
 	default:
 		return false

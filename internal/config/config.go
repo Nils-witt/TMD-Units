@@ -27,7 +27,7 @@ type Config struct {
 
 	// Addr is the listen address, host:port; an empty host listens on every
 	// interface.
-	Addr        string `env:"ADDR"         envDefault:":8080"`
+	Addr        string `env:"HTTP_ADDR"    envDefault:":8080"`
 	DatabaseURL string `env:"DATABASE_URL,required,notEmpty"`
 
 	// InstanceName labels this deployment in the UI (page title, header,
@@ -110,6 +110,7 @@ type Logout struct {
 // them. Most are optional, so a deployment that still sets one would
 // otherwise run without them and without a word.
 var renamedVars = map[string]string{ //nolint:gosec // G101: variable names, not credentials
+	"ADDR":                       "HTTP_ADDR",
 	"OIDC_ISSUER_URL":            "OIDC_ISSUER",
 	"OIDC_ACCESS_TOKEN_AUDIENCE": "OIDC_AUDIENCE",
 	"OIDC_ACCESS_TOKEN_ISSUERS":  "OIDC_TRUSTED_ISSUERS or OIDC_READONLY_ISSUERS",
@@ -186,7 +187,7 @@ func (c *Config) normalize() {
 // origins.
 func (c *Config) Validate() error {
 	if _, _, err := net.SplitHostPort(c.Addr); err != nil {
-		return fmt.Errorf("ADDR %q must be host:port, e.g. :8080: %w", c.Addr, err)
+		return fmt.Errorf("HTTP_ADDR %q must be host:port, e.g. :8080: %w", c.Addr, err)
 	}
 
 	for name, d := range map[string]time.Duration{"AUDIT_LOG_RETENTION": c.AuditLogRetention, "POSITION_HISTORY_RETENTION": c.PositionHistoryRetention} {

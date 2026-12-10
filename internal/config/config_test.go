@@ -55,7 +55,7 @@ func TestLoadRejects(t *testing.T) {
 
 	tests := map[string]map[string]string{
 		"no database URL":        {envDatabaseURL: ""},
-		"bare port":              {"ADDR": "8080"},
+		"bare port":              {"HTTP_ADDR": "8080"},
 		"negative retention":     {"AUDIT_LOG_RETENTION": "-1h"},
 		"bad trusted proxy":      {"TRUSTED_PROXIES": "10.0.0.0/8, proxy"},
 		"bad log level":          {"LOG_LEVEL": "loud"},
@@ -129,13 +129,20 @@ func TestLoadIssuers(t *testing.T) {
 func TestLoadRenamed(t *testing.T) {
 	t.Parallel()
 
-	cfg, err := loadWith(map[string]string{"ADMIN_PASSWORD": "secret", "OIDC_ISSUER_URL": testIssuer})
+	cfg, err := loadWith(map[string]string{"ADDR": ":9000", "ADMIN_PASSWORD": "secret", "OIDC_ISSUER_URL": testIssuer})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if len(cfg.Renamed) != 2 || !strings.HasPrefix(cfg.Renamed[0], "ADMIN_PASSWORD ") || !strings.HasPrefix(cfg.Renamed[1], "OIDC_ISSUER_URL ") {
-		t.Errorf("renamed = %q", cfg.Renamed)
+	want := []string{"ADDR (now HTTP_ADDR)", "ADMIN_PASSWORD ", "OIDC_ISSUER_URL "}
+	if len(cfg.Renamed) != len(want) || cfg.Addr != ":8080" {
+		t.Fatalf("renamed = %q, addr %q", cfg.Renamed, cfg.Addr)
+	}
+
+	for i, prefix := range want {
+		if !strings.HasPrefix(cfg.Renamed[i], prefix) {
+			t.Errorf("renamed[%d] = %q, want prefix %q", i, cfg.Renamed[i], prefix)
+		}
 	}
 }
 
@@ -222,7 +229,7 @@ func TestLoadEmptyMeansDefault(t *testing.T) {
 
 	cfg, err := load(map[string]string{
 		envDatabaseURL: testDSN, envOIDCIssuer: testIssuer, envOIDCClientID: "units-ui",
-		"ADDR": "", "OIDC_SCOPES": "", "SERVICE_TOKEN_CLIENTS": "", "OIDC_GROUPS_CLAIM": "", "AUDIT_LOG_RETENTION": "",
+		"HTTP_ADDR": "", "OIDC_SCOPES": "", "SERVICE_TOKEN_CLIENTS": "", "OIDC_GROUPS_CLAIM": "", "AUDIT_LOG_RETENTION": "",
 	})
 	if err != nil {
 		t.Fatal(err)

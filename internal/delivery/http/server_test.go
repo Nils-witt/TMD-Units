@@ -37,7 +37,7 @@ func TestSecurityHeaders(t *testing.T) {
 
 	h := securityHeaders(func() string { return "" }, nil, http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {}))
 
-	for _, path := range []string{"/", "/api/health"} {
+	for _, path := range []string{"/", "/api/units"} {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil))
 

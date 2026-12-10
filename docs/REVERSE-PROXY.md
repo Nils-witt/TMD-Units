@@ -40,7 +40,7 @@ of the UI.
   Content-Security-Policy but no HSTS.
 - Use `GET /health` as the health check, and `GET /ready` to decide whether
   to send requests (503 while the database is unreachable or the server is
-  stopping). `GET /api/health` still answers but is deprecated.
+  stopping). `GET /api/health` is gone.
 - Not cache `/api/`. The UI's hashed assets may be cached.
 
 ## Rate limiting

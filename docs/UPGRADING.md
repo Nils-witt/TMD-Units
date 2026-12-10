@@ -1,5 +1,14 @@
 # Upgrading
 
+## To the runtime interface release
+
+The units server now shares the TMD services' runtime interface:
+
+- `ADDR` is now `HTTP_ADDR` (still `:8080` by default). The server logs a warning while `ADDR` is set, and ignores it:
+  rename it if it isn't `:8080`.
+- `GET /api/health` is gone (404). Use `GET /health` (liveness), `GET /ready` (readiness) and `GET /api/status`
+  (build and instance), as the image's `HEALTHCHECK` already does.
+
 ## To the tmd-kit tokens release
 
 API tokens are now tmd-kit's (`tmd_units_api_…`, stored hashed), the same as in the other TMD services. The migration

@@ -59,7 +59,8 @@ func TestRoutes(t *testing.T) {
 		{http.MethodGet, "/health", http.StatusOK, `"ok"`},
 		{http.MethodGet, "/ready", http.StatusOK, `"ready"`},
 		{http.MethodGet, "/api/status", http.StatusOK, `"instance"`},
-		{http.MethodGet, legacyHealthPath, http.StatusOK, `"ok"`},
+		// Removed in favour of /health.
+		{http.MethodGet, "/api/health", http.StatusNotFound, bodyNotFound},
 		// The ServeMux's "/api/" catch-all answered a JSON 404 to unknown
 		// API paths and to known ones with another method.
 		{http.MethodGet, "/api/nope", http.StatusNotFound, bodyNotFound},

@@ -142,7 +142,7 @@ Try a local build without publishing with `goreleaser release --snapshot --clean
 
 See `.env.example`.
 
-Variables of earlier versions that are no longer read (`ADMIN_USERNAME`, `ADMIN_PASSWORD`, `SESSION_TTL`, `COOKIE_SECURE`, `JWT_SECRET`, `OIDC_ISSUER_URL`, `OIDC_CLIENT_SECRET`, `OIDC_REDIRECT_URL`, `OIDC_DISPLAY_NAME`, `OIDC_ADMIN_GROUP`, `OIDC_EXTRA_SCOPES`, `OIDC_ACCESS_TOKEN_AUDIENCE`, `OIDC_ACCESS_TOKEN_ISSUERS`) are logged as a warning at startup, with what replaced them.
+Variables of earlier versions that are no longer read (`ADDR`, `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `SESSION_TTL`, `COOKIE_SECURE`, `JWT_SECRET`, `OIDC_ISSUER_URL`, `OIDC_CLIENT_SECRET`, `OIDC_REDIRECT_URL`, `OIDC_DISPLAY_NAME`, `OIDC_ADMIN_GROUP`, `OIDC_EXTRA_SCOPES`, `OIDC_ACCESS_TOKEN_AUDIENCE`, `OIDC_ACCESS_TOKEN_ISSUERS`) are logged as a warning at startup, with what replaced them.
 
 Set `INSTANCE_NAME` to label the deployment (e.g. `Kreis Nord`); it replaces the product name in the page title and header.
 
@@ -156,7 +156,7 @@ The unit position history is kept forever unless `POSITION_HISTORY_RETENTION` is
 
 | Variable | Default | Description |
 |---|---|---|
-| `ADDR` | `:8080` | Listen address |
+| `HTTP_ADDR` | `:8080` | Listen address |
 | `DATABASE_URL` | required | PostgreSQL connection string, e.g. `postgres://app:app@localhost:5432/app?sslmode=disable` |
 | `INSTANCE_NAME` | empty | Deployment name in the title and header |
 | `LOG_LEVEL` | `info` | Minimum log level: `debug`, `info`, `warn` or `error` |
@@ -256,7 +256,6 @@ The full API is described in [`api/openapi.yaml`](api/openapi.yaml) (OpenAPI 3.1
 | GET    | `/api/status`      | Build info and the instance (tmd-kit): `instance` is the server UUID, `instance_name` the `INSTANCE_NAME` |
 | GET    | `/health`          | Liveness: the process serves HTTP (no dependency checked) |
 | GET    | `/ready`           | Readiness: the database answers; `503` while shutting down |
-| GET    | `/api/health`      | Deprecated liveness check; use `/health` |
 
 ## License
 

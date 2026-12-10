@@ -24,7 +24,7 @@ func TestProbes(t *testing.T) {
 		return nil
 	}})
 	h := newEngine()
-	registerProbes(h, ready, health.NewStatus(buildinfo.Get(), "i1"))
+	health.Register(h, ready, health.NewStatus(buildinfo.Get(), "i1"))
 
 	get := func(path string) int {
 		rec := httptest.NewRecorder()
@@ -33,7 +33,7 @@ func TestProbes(t *testing.T) {
 		return rec.Code
 	}
 
-	for _, path := range []string{health.LivePath, health.ReadyPath, health.StatusPath, legacyHealthPath} {
+	for _, path := range []string{health.LivePath, health.ReadyPath, health.StatusPath} {
 		if code := get(path); code != http.StatusOK {
 			t.Errorf("%s = %d, want 200", path, code)
 		}
@@ -62,7 +62,7 @@ func TestProbes(t *testing.T) {
 func TestIsProbe(t *testing.T) {
 	t.Parallel()
 
-	for path, want := range map[string]bool{"/health": true, "/ready": true, "/api/health": true, "/api/status": false, "/api/units": false} {
+	for path, want := range map[string]bool{"/health": true, "/ready": true, "/api/health": false, "/api/status": false, "/api/units": false} {
 		if got := isProbe(path); got != want {
 			t.Errorf("isProbe(%q) = %t, want %t", path, got, want)
 		}

@@ -1446,27 +1446,6 @@ paths:
               schema:
                 $ref: "#/components/schemas/Status"
 
-  /api/health:
-    get:
-      tags: [system]
-      summary: Health check (deprecated)
-      description: Use `GET /health`. Removed when the TMD services share their runtime interface.
-      deprecated: true
-      operationId: getHealth
-      security: []
-      responses:
-        "200":
-          description: The server is up.
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [status]
-                properties:
-                  status:
-                    type: string
-                    const: ok
-
 components:
   securitySchemes:
     bearerAuth:
