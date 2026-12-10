@@ -10,69 +10,10 @@ import (
 	"nilswitt.dev/tmd-units/internal/infrastructure/oidc/oidctest"
 )
 
-func TestExchangeSyncsGroups(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name       string
-		adminGroup string
-		idToken    map[string]any
-		// userinfo nil means the provider has no userinfo endpoint.
-		userinfo   map[string]any
-		wantGroups []string
-		wantAdmin  *bool
-	}{
-		{"admin sync off", "", map[string]any{claimGroups: []string{groupAdmins}}, nil, []string{groupAdmins}, nil},
-		{"member via id token", groupAdmins, map[string]any{claimGroups: []string{groupStaff, groupAdmins}}, nil, []string{groupAdmins, groupStaff}, new(true)},
-		{"not a member", groupAdmins, map[string]any{claimGroups: []string{groupStaff}}, nil, []string{groupStaff}, new(false)},
-		{"single group string", groupAdmins, map[string]any{claimGroups: groupAdmins}, nil, []string{groupAdmins}, new(true)},
-		{"member via userinfo", groupAdmins, nil, map[string]any{claimGroups: []string{groupAdmins}}, []string{groupAdmins}, new(true)},
-		{"id token wins over userinfo", groupAdmins, map[string]any{claimGroups: []string{}}, map[string]any{claimGroups: []string{groupAdmins}}, []string{}, new(false)},
-		{"claim missing everywhere", groupAdmins, nil, map[string]any{}, []string{}, new(false)},
-		{"no userinfo endpoint", "", nil, nil, []string{}, nil},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			op := oidctest.NewOP(t, tc.idToken, tc.userinfo)
-
-			p, err := oidc.NewProvider(t.Context(), oidc.Config{
-				IssuerURL:   op.URL,
-				ClientID:    "client",
-				RedirectURL: "http://app.example" + oidc.CallbackPath,
-				AdminGroup:  tc.adminGroup,
-				GroupsClaim: claimGroups,
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			flow := oidc.Flow{State: "state", Nonce: oidctest.Nonce, Verifier: "verifier"}
-
-			id, err := p.Exchange(t.Context(), flow, "state", "code")
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			if id.Subject != oidctest.Subject {
-				t.Errorf("subject = %q", id.Subject)
-			}
-
-			if !slices.Equal(id.Groups, tc.wantGroups) || id.Groups == nil {
-				t.Errorf("Groups = %#v, want %q", id.Groups, tc.wantGroups)
-			}
-
-			if (id.IsAdmin == nil) != (tc.wantAdmin == nil) || (id.IsAdmin != nil && *id.IsAdmin != *tc.wantAdmin) {
-				t.Errorf("IsAdmin = %v, want %v", deref(id.IsAdmin), deref(tc.wantAdmin))
-			}
-		})
-	}
-}
-
 func TestAccessTokenVerify(t *testing.T) {
 	t.Parallel()
 
-	a, issuer, mint := oidctest.NewAccessTokens(t, groupAdmins)
+	a, issuer, mint := oidctest.NewAccessTokens(t, groupAdmins, false)
 
 	tests := []struct {
 		name       string
@@ -137,27 +78,34 @@ func TestAccessTokenVerify(t *testing.T) {
 	})
 }
 
-func TestNewOIDCAccessTokensConfig(t *testing.T) {
+func TestAccessTokenVerifyReadOnly(t *testing.T) {
 	t.Parallel()
 
-	a, err := oidc.NewAccessTokens(t.Context(), oidc.Config{})
-	if a != nil || err != nil {
-		t.Errorf("no audience: %v, %v; want disabled", a, err)
+	a, _, mint := oidctest.NewAccessTokens(t, "", true)
+
+	raw := mint(map[string]any{"sid": "s-1"})
+	if !a.Handles(raw) {
+		t.Fatal("token from read-only issuer not handled")
 	}
 
-	if _, err := oidc.NewAccessTokens(t.Context(), oidc.Config{AccessTokenIssuers: []string{"https://idp.example"}}); err == nil {
-		t.Error("issuers without audience accepted")
+	id, _, _, err := a.Verify(t.Context(), raw)
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	if _, err := oidc.NewAccessTokens(t.Context(), oidc.Config{AccessTokenAudience: testAud}); err == nil {
-		t.Error("audience without issuer accepted")
+	if !id.ReadOnly || id.SID != "s-1" || id.IssuedAt.IsZero() {
+		t.Errorf("identity = %+v, want read-only with sid s-1 and an issue time", id)
 	}
+}
 
-	// The SSO issuer listed again among the extra issuers is trusted once,
-	// not refused as a duplicate.
-	op, _ := oidctest.NewSigningOP(t, nil, nil)
-	if _, err := oidc.NewAccessTokens(t.Context(), oidc.Config{IssuerURL: op.URL, AccessTokenAudience: testAud, AccessTokenIssuers: []string{op.URL}}); err != nil {
-		t.Errorf("repeated issuer: %v", err)
+func TestNilAccessTokensHandlesNothing(t *testing.T) {
+	t.Parallel()
+
+	var a *oidc.AccessTokens
+
+	_, _, mint := oidctest.NewAccessTokens(t, "", false)
+	if a.Handles(mint(nil)) || a.ManagesAdminRole() {
+		t.Error("nil AccessTokens handles a token or manages the admin role")
 	}
 }
 

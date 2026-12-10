@@ -14,7 +14,8 @@ import (
 // Action names what an entry records.
 type Action string
 
-// Actions.
+// Actions. Sign-ins happen at the OpenID Connect provider now; the auth.*
+// and user.create actions remain for the entries earlier versions wrote.
 const (
 	ActionLogin       Action = "auth.login"
 	ActionLoginFailed Action = "auth.login_failed"

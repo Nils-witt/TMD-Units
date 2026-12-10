@@ -33,11 +33,12 @@ func (s *Server) Handler(frontend fs.FS, ready *health.Readiness, status *health
 	authed.get("/api/settings", s.handleGetSettings)
 	public.get("/api/version", s.handleVersion)
 	public.get("/api/instance", s.handleInstance)
+	public.get(uiConfigPath, s.handleUIConfig)
 
 	registerProbes(engine, ready, status)
 	engine.NoRoute(apiNotFoundOrSPA(spaHandler(frontend)))
 
-	return realIP(s.cfg.TrustedProxies, logRequests(securityHeaders(s.mapOrigin, s.cors(engine))))
+	return realIP(s.cfg.TrustedProxies, logRequests(securityHeaders(s.mapOrigin, s.providerOrigins, s.cors(engine))))
 }
 
 // registerProbes serves tmd-kit's /health, /ready and /api/status, and the
@@ -51,20 +52,12 @@ func registerProbes(engine *gin.Engine, ready *health.Readiness, status *health.
 }
 
 func (s *Server) registerAuthRoutes(public, authed routeGroup) {
-	public.get("/api/auth/methods", s.handleAuthMethods)
-	public.post("/api/auth/login", s.handleLogin)
-	public.post("/api/auth/logout", s.handleLogout)
+	public.post(backchannelLogoutPath, s.handleBackchannelLogout)
 	authed.get("/api/auth/me", s.handleMe)
-
-	if s.oidc != nil {
-		public.get(oidcLoginPath, s.handleOIDCLogin)
-		public.get(oidcCallbackPath, s.handleOIDCCallback)
-	}
 }
 
 func (s *Server) registerAdminRoutes(admin routeGroup) {
 	admin.get("/api/users", s.handleListUsers)
-	admin.post("/api/users", s.handleCreateUser)
 	admin.put("/api/users/:id", s.handleUpdateUser)
 	admin.delete("/api/users/:id", s.handleDeleteUser)
 	admin.get("/api/users/:id/tokens", s.handleListTokens)

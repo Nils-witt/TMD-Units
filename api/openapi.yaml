@@ -4,17 +4,22 @@ info:
   description: |
     JSON API of the TMD units server (tmd-units), served under `/api` next to the embedded web UI.
 
-    Authentication uses a JWT access token sent as `Authorization: Bearer <token>`.
-    It is returned by `POST /api/auth/login` or handed to the web UI at the end
-    of the SSO flow, and is valid until it expires or its session is ended
-    (sign-out, password reset, account deletion).
+    Authentication uses a bearer token sent as `Authorization: Bearer <token>`:
 
-    When `OIDC_ACCESS_TOKEN_AUDIENCE` is set, a JWT access token issued by the
-    SSO provider (or by an issuer in `OIDC_ACCESS_TOKEN_ISSUERS`) is accepted
-    as the bearer token too, without signing in first. It must be signed with
-    the issuer's published keys, unexpired, and carry one of the configured
-    audiences in `aud`; ID tokens and opaque tokens are rejected. Its `sub`
-    resolves to the linked account, which is created on first use.
+    - An access token of the OpenID Connect provider (`OIDC_ISSUER`), which
+      the web UI obtains itself (see `GET /ui-config`), or of an issuer in
+      `OIDC_TRUSTED_ISSUERS`. It must be a JWT signed with the issuer's
+      published keys, unexpired, and carry `OIDC_AUDIENCE` (by default the
+      client ID) in `aud`; ID tokens and opaque tokens are rejected. Its
+      `sub` resolves to the linked account, which is created on first use.
+    - An access token of an issuer in `OIDC_READONLY_ISSUERS`, for any
+      audience. It may only make GET and HEAD requests and never reaches the
+      administrator routes: anything else is answered with 403.
+    - An API token an administrator issued (`POST /api/users/{id}/tokens`),
+      valid until it expires or is revoked.
+
+    A token issued before the provider's back-channel logout of its user or
+    session (`POST /api/auth/backchannel-logout`) is refused.
 
     An RS256 JWT whose `kid` header names a registered API key
     (`POST /api/users/{id}/api-keys`) is accepted too and acts as that key's
@@ -29,15 +34,15 @@ servers:
   - url: /
 tags:
   - name: auth
-    description: Sign-in, sign-out and the current session.
+    description: The web UI's sign-in configuration, back-channel logout and the current user.
   - name: users
     description: User management (administrators only).
   - name: groups
-    description: Groups synced from the SSO provider (administrators only).
+    description: Groups synced from the OpenID Connect provider (administrators only).
   - name: units
     description: Units and their last known position.
   - name: audit
-    description: The audit log of sign-ins and changes (administrators only).
+    description: The audit log of changes (administrators only).
   - name: settings
     description: Instance-wide settings, changed by administrators in the web UI.
   - name: sync
@@ -52,67 +57,63 @@ security:
   - bearerAuth: []
 
 paths:
-  /api/auth/methods:
+  /ui-config:
     get:
       tags: [auth]
-      summary: List available sign-in methods
-      description: Tells the login page whether SSO is configured.
-      operationId: getAuthMethods
+      summary: Get the web UI's sign-in configuration
+      description: >-
+        The provider and public client the web UI signs in with (authorization
+        code flow with PKCE).
+      operationId: getUIConfig
       security: []
       responses:
         "200":
-          description: Available sign-in methods.
+          description: The sign-in configuration.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/AuthMethods"
+                $ref: "#/components/schemas/UIConfig"
 
-  /api/auth/login:
+  /api/auth/backchannel-logout:
     post:
       tags: [auth]
-      summary: Sign in with username and password
-      operationId: login
+      summary: Receive a back-channel logout
+      description: |
+        OpenID Connect Back-Channel Logout 1.0: the provider posts a logout
+        token, signed by `OIDC_ISSUER` for `OIDC_CLIENT_ID`. Access tokens of
+        the user (`sub`) or provider session (`sid`) it names, issued before
+        it, are refused from then on, here and, over RabbitMQ, in the other
+        TMD services.
+      operationId: backchannelLogout
       security: []
       requestBody:
         required: true
         content:
-          application/json:
+          application/x-www-form-urlencoded:
             schema:
-              $ref: "#/components/schemas/LoginRequest"
+              type: object
+              required: [logout_token]
+              properties:
+                logout_token:
+                  type: string
       responses:
         "200":
-          description: Signed in; the response carries the access token.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/LoginResponse"
+          description: The logout was applied.
         "400":
-          $ref: "#/components/responses/BadRequest"
-        "401":
-          description: Invalid username or password.
+          description: >-
+            `invalid_request` for a missing or invalid logout token,
+            `server_error` when it could not be stored.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Error"
-              example:
-                error: invalid username or password
-        "500":
-          $ref: "#/components/responses/InternalError"
-
-  /api/auth/logout:
-    post:
-      tags: [auth]
-      summary: Sign out
-      description: |
-        Ends the session of the Bearer token sent, if any; the client should
-        discard the token. Always succeeds.
-      operationId: logout
-      security:
-        - {}
-        - bearerAuth: []
-      responses:
-        "204":
-          description: Signed out.
+                type: object
+                required: [error]
+                properties:
+                  error:
+                    type: string
+                    enum: [invalid_request, server_error]
+                  error_description:
+                    type: string
 
   /api/auth/me:
     get:
@@ -128,81 +129,6 @@ paths:
                 $ref: "#/components/schemas/User"
         "401":
           $ref: "#/components/responses/Unauthorized"
-
-  /api/auth/oidc/login:
-    get:
-      tags: [auth]
-      summary: Start SSO sign-in
-      description: |
-        Browser navigation, not an XHR call. Redirects to the OpenID Connect
-        provider. Only available when SSO is configured (404 otherwise).
-        On failure it redirects to `/login?sso_error=failed`.
-      operationId: startOidcLogin
-      security: []
-      parameters:
-        - name: redirect
-          in: query
-          description: Same-origin path to return to after sign-in. Anything else falls back to `/`.
-          schema:
-            type: string
-            example: /units
-      responses:
-        "302":
-          description: Redirect to the identity provider.
-          headers:
-            Location:
-              schema:
-                type: string
-            Set-Cookie:
-              description: Short-lived `oidc_flow` cookie holding the sign-in state.
-              schema:
-                type: string
-        "404":
-          $ref: "#/components/responses/NotFound"
-
-  /api/auth/oidc/callback:
-    get:
-      tags: [auth]
-      summary: SSO callback
-      description: |
-        Redirect target registered at the identity provider. On success it
-        redirects to the path passed to `/api/auth/oidc/login` with the access
-        token in the URL fragment (`#sso_token=<token>`), where only the page
-        itself can read it. On failure it redirects to
-        `/login?sso_error=<code>` with `code` one of `denied`, `expired` or
-        `failed`. Only available when SSO is configured (404 otherwise).
-      operationId: oidcCallback
-      security: []
-      parameters:
-        - name: code
-          in: query
-          schema:
-            type: string
-        - name: state
-          in: query
-          schema:
-            type: string
-        - name: error
-          in: query
-          schema:
-            type: string
-        - name: error_description
-          in: query
-          schema:
-            type: string
-      responses:
-        "302":
-          description: Redirect to the app (signed in) or back to the login page.
-          headers:
-            Location:
-              schema:
-                type: string
-            Set-Cookie:
-              description: Clears the `oidc_flow` cookie.
-              schema:
-                type: string
-        "404":
-          $ref: "#/components/responses/NotFound"
 
   /api/users:
     get:
@@ -225,39 +151,6 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "500":
           $ref: "#/components/responses/InternalError"
-    post:
-      tags: [users]
-      summary: Create a user
-      operationId: createUser
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/CreateUserRequest"
-      responses:
-        "201":
-          description: The created user.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/User"
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "409":
-          description: The username is already taken.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-              example:
-                error: username is already taken
-        "500":
-          $ref: "#/components/responses/InternalError"
 
   /api/users/{id}:
     parameters:
@@ -266,9 +159,8 @@ paths:
       tags: [users]
       summary: Update a user
       description: |
-        Sets the administrator role and optionally a new password. Changing the
-        password ends all of the user's sessions. Administrators cannot remove
-        their own administrator role.
+        Sets the administrator role. Administrators cannot remove their own
+        administrator role.
       operationId: updateUser
       requestBody:
         required: true
@@ -346,7 +238,7 @@ paths:
         Issues a named access token that authenticates as the user until it
         expires, e.g. for a device or integration. The lifetime is chosen
         freely between one minute and ten years. The token ends early when it
-        is revoked, the user is deleted or their password is changed. Its
+        is revoked or the user is deleted. Its
         value is only returned in this response.
       operationId: createUserToken
       requestBody:
@@ -506,7 +398,7 @@ paths:
       summary: List groups
       description: >-
         Sorted by name, members by username, units by name. Groups are created
-        when a member first signs in via SSO and kept after their last member
+        when an access token first names them and kept after their last member
         leaves.
       operationId: listGroups
       responses:
@@ -758,8 +650,7 @@ paths:
       tags: [audit]
       summary: List audit log entries
       description: >-
-        Newest first. Records sign-ins (also failed ones), sign-outs and every
-        change to users, API tokens and units. A unit's position is never
+        Newest first. Records every change to users, API tokens and units. A unit's position is never
         recorded, including removing it, since the position history covers
         it; an update that changes only the position leaves no entry. Page through
         older entries by passing the last entry's `id` as `before`.
@@ -1519,9 +1410,8 @@ components:
       scheme: bearer
       bearerFormat: JWT
       description: |
-        An access token from `POST /api/auth/login`, the SSO flow or
-        `POST /api/users/{id}/tokens`, or, when enabled, a JWT access token
-        from a trusted OIDC provider.
+        An access token of the OpenID Connect provider or of a trusted or
+        read-only issuer, or an API token from `POST /api/users/{id}/tokens`.
 
   parameters:
     UserId:
@@ -1572,7 +1462,8 @@ components:
           example:
             error: unauthorized
     Forbidden:
-      description: The signed-in user is not an administrator.
+      description: >-
+        The signed-in user is not an administrator, or the token is read-only.
       content:
         application/json:
           schema:
@@ -1656,47 +1547,28 @@ components:
         error:
           type: string
 
-    AuthMethods:
+    UIConfig:
       type: object
       required: [oidc]
       properties:
         oidc:
-          type: boolean
-          description: Whether SSO is configured.
-        oidcName:
-          type: string
-          description: Display name of the SSO provider; present only when `oidc` is true.
-
-    LoginRequest:
-      type: object
-      required: [username, password]
-      properties:
-        username:
-          type: string
-          minLength: 1
-        password:
-          type: string
-          minLength: 1
-
-    LoginResponse:
-      type: object
-      required: [token, tokenType, expiresAt, user]
-      properties:
-        token:
-          type: string
-          description: "JWT access token, sent as `Authorization: Bearer <token>`."
-        tokenType:
-          type: string
-          const: Bearer
-        expiresAt:
-          type: string
-          format: date-time
-        user:
-          $ref: "#/components/schemas/User"
+          type: object
+          required: [issuer, clientId, scope]
+          properties:
+            issuer:
+              type: string
+              format: uri
+              description: "`OIDC_ISSUER`."
+            clientId:
+              type: string
+              description: "`OIDC_CLIENT_ID`, a public client."
+            scope:
+              type: string
+              description: "`OIDC_SCOPES`, space-separated."
 
     User:
       type: object
-      required: [id, username, isAdmin, sso, hasPassword, adminManaged, groups, createdAt, updatedAt]
+      required: [id, username, isAdmin, sso, adminManaged, groups, createdAt, updatedAt]
       properties:
         id:
           type: integer
@@ -1707,44 +1579,27 @@ components:
           type: boolean
         sso:
           type: boolean
-          description: Whether the user is linked to an SSO identity.
-        hasPassword:
-          type: boolean
-          description: Whether the user can sign in with a password.
+          description: >-
+            Whether the user is linked to an identity at the provider, so can
+            sign in. Service accounts and accounts of earlier versions are not.
         adminManaged:
           type: boolean
           description: >-
-            Whether isAdmin is synced from the SSO provider's groups
-            (OIDC_ADMIN_GROUP); updates must then leave it unchanged.
+            Whether isAdmin is synced from the provider's groups
+            (ADMIN_GROUP); updates must then leave it unchanged.
         groups:
           type: array
           items:
             $ref: "#/components/schemas/GroupRef"
           description: >-
-            The user's groups at the SSO provider as of their last sign-in,
-            sorted by name. Always empty for local accounts.
+            The user's groups at the provider as of the last access token
+            that carried them, sorted by name.
         createdAt:
           type: string
           format: date-time
         updatedAt:
           type: string
           format: date-time
-
-    CreateUserRequest:
-      type: object
-      required: [username, password]
-      properties:
-        username:
-          type: string
-          description: Surrounding whitespace is trimmed.
-          minLength: 1
-          maxLength: 64
-        password:
-          type: string
-          minLength: 8
-        isAdmin:
-          type: boolean
-          default: false
 
     UpdateUserRequest:
       type: object
@@ -1754,9 +1609,6 @@ components:
           description: >-
             The new role. Omitting it removes the administrator role. Must
             equal the current role when the user's adminManaged is true.
-        password:
-          type: string
-          description: New password (at least 8 characters). Empty or missing keeps the current one.
 
     CreateTokenRequest:
       type: object
@@ -1821,7 +1673,7 @@ components:
           minimum: 1
         name:
           type: string
-          description: The group's name at the SSO provider.
+          description: The group's name at the provider.
         members:
           type: array
           items:
@@ -1841,6 +1693,9 @@ components:
 
     AuditAction:
       type: string
+      description: >-
+        `auth.login`, `auth.login_failed`, `auth.logout` and `user.create`
+        appear only in entries of earlier versions, which had local sign-in.
       enum:
         - auth.login
         - auth.login_failed
@@ -1888,8 +1743,8 @@ components:
         actorName:
           type: string
           description: >-
-            The actor's username at the time; for a failed sign-in, the
-            username that was tried. Empty for other anonymous requests.
+            The actor's username at the time; for a failed sign-in of an
+            earlier version, the username that was tried.
         targetType:
           description: Type of the record acted on; empty for sign-ins and sign-outs.
           oneOf:
@@ -1906,8 +1761,8 @@ components:
           type: object
           additionalProperties: true
           description: >-
-            Action-specific values: `method` (password or oidc) for sign-ins,
-            `isAdmin` and `passwordChanged` for user updates, `userId`,
+            Action-specific values: `isAdmin` for user updates (and
+            `passwordChanged` in entries of earlier versions), `userId`,
             `username` and `expiresAt` for API tokens, `changed` (the changed
             fields among name, symbol, tacticalName, attributes and groups) for unit updates.
         remoteAddr:

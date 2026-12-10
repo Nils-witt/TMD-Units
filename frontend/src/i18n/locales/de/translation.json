@@ -11,7 +11,8 @@
     "edit": "Bearbeiten",
     "close": "Schließen",
     "actions": "Aktionen",
-    "loading": "Lädt…"
+    "loading": "Lädt…",
+    "retry": "Erneut versuchen"
   },
   "nav": {
     "home": "Start",
@@ -27,22 +28,19 @@
     "sync": "Synchronisation"
   },
   "auth": {
-    "sessionExpired": "Ihre Sitzung ist abgelaufen. Bitte melden Sie sich erneut an."
+    "sessionExpired": "Ihre Sitzung ist abgelaufen. Bitte melden Sie sich erneut an.",
+    "rejected": "Dieser Server hat Ihre Anmeldung nicht angenommen. Bitte wenden Sie sich an einen Administrator.",
+    "configFailed": "Die Anmeldeeinstellungen konnten nicht geladen werden: {{error}}",
+    "accountFailed": "Ihr Konto konnte nicht geladen werden: {{error}}"
+  },
+  "callback": {
+    "failed": "Die Anmeldung konnte nicht abgeschlossen werden: {{error}}",
+    "backToLogin": "Zurück zur Anmeldung"
   },
   "login": {
-    "usernameLabel": "Benutzername",
-    "passwordLabel": "Passwort",
     "signIn": "Anmelden",
     "signingIn": "Anmeldung läuft…",
-    "invalidCredentials": "Benutzername oder Passwort ist falsch.",
-    "loginFailed": "Anmeldung fehlgeschlagen",
-    "or": "oder",
-    "signInWith": "Mit {{name}} anmelden",
-    "ssoErrors": {
-      "denied": "Die Anmeldung wurde vom Identitätsanbieter abgebrochen oder abgelehnt.",
-      "expired": "Die Anmeldung hat zu lange gedauert. Bitte versuchen Sie es erneut.",
-      "failed": "Die Anmeldung per SSO ist fehlgeschlagen. Bitte versuchen Sie es erneut oder wenden Sie sich an einen Administrator."
-    }
+    "loginFailed": "Anmeldung fehlgeschlagen: {{error}}"
   },
   "home": {
     "welcome": "Willkommen, {{username}}",
@@ -66,20 +64,14 @@
   },
   "users": {
     "searchLabel": "Benutzer suchen",
-    "newUser": "Neuer Benutzer",
     "deleteUserTitle": "Benutzer löschen",
     "deleteUserMessage": "Benutzer „{{username}}“ löschen? Seine Sitzungen enden sofort."
   },
   "userDialog": {
-    "newPasswordLabel": "Neues Passwort",
-    "leaveBlankHint": "Leer lassen, um das aktuelle Passwort beizubehalten",
-    "ssoNoPasswordHint": "Meldet sich per SSO an. Setzen Sie ein Passwort, um auch die Anmeldung mit Passwort zu erlauben.",
-    "minLengthHint": "Mindestens {{count}} Zeichen",
     "isAdmin": "Administrator",
     "isAdminSelf": "Administrator (Sie können Ihre eigene Rolle nicht entfernen)",
     "isAdminManaged": "Administrator (über SSO-Gruppen verwaltet)",
-    "editTitle": "{{name}} bearbeiten",
-    "newTitle": "Neuer Benutzer"
+    "editTitle": "{{name}} bearbeiten"
   },
   "tokenDialog": {
     "title": "API-Tokens von {{name}}",
@@ -127,7 +119,6 @@
   "userRow": {
     "you": "Sie",
     "sso": "SSO",
-    "password": "Passwort",
     "admin": "Administrator",
     "user": "Benutzer",
     "cantDeleteSelf": "Sie können Ihr eigenes Konto nicht löschen",

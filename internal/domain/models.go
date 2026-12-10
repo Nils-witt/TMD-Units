@@ -17,11 +17,10 @@ import (
 type User struct {
 	ID       uint   `db:"id"`
 	Username string `db:"username"`
-	// PasswordHash is empty for accounts that can only sign in via SSO.
-	PasswordHash string `db:"password_hash"`
-	IsAdmin      bool   `db:"is_admin"`
+	IsAdmin  bool   `db:"is_admin"`
 	// OIDCIssuer and OIDCSubject link the account to an SSO identity; both
-	// are nil for local accounts. Accounts are looked up by subject alone,
+	// are nil for service accounts and the local accounts of earlier
+	// versions. Accounts are looked up by subject alone,
 	// which identifies the user at the provider for good, unlike the
 	// username or email claims; the issuer is the one the account was first
 	// seen from.
@@ -67,11 +66,8 @@ type UnitGroup struct {
 // SSO reports whether the account is linked to an SSO identity.
 func (u *User) SSO() bool { return u.OIDCSubject != nil }
 
-// HasPassword reports whether the account can sign in with a password.
-func (u *User) HasPassword() bool { return u.PasswordHash != "" }
-
-// Session is a server-side login session backing an access token (a JWT
-// whose "jti" is the session ID). Only the SHA-256 hash of the ID is stored,
+// Session backs an API token (a JWT whose "jti" is the session ID). Rows
+// without APIToken were the sign-ins of earlier versions. Only the SHA-256 hash of the ID is stored,
 // so a database leak does not expose live sessions.
 type Session struct {
 	ID        uint      `db:"id"`
@@ -79,8 +75,8 @@ type Session struct {
 	UserID    uint      `db:"user_id"`
 	User      User      `db:"-"`
 	ExpiresAt time.Time `db:"expires_at"`
-	// APIToken marks sessions an administrator issued (see
-	// auth.Service.CreateToken) rather than sign-ins; only those have a Name.
+	// APIToken marks the tokens an administrator or service discovery
+	// issued (see accounts.Service.CreateToken).
 	APIToken  bool      `db:"api_token"`
 	Name      string    `db:"name"`
 	CreatedAt time.Time `db:"created_at"`

@@ -1,5 +1,50 @@
 # Upgrading
 
+## To the OIDC-only release
+
+Everyone signs in at the OpenID Connect provider now, and the web UI does so itself (oidc-client-ts, authorization
+code flow with PKCE) instead of the server running the flow. Local accounts with passwords, the login form and the
+sign-in sessions are gone. Check each item below before starting the new image.
+
+### The provider is required
+
+The server refuses to start without `OIDC_ISSUER` and `OIDC_CLIENT_ID`, and discovers the provider at startup.
+
+| Before | Now |
+| --- | --- |
+| `OIDC_ISSUER_URL` | `OIDC_ISSUER` |
+| `OIDC_CLIENT_ID` (confidential client) | `OIDC_CLIENT_ID`, a **public** client (no secret) |
+| `OIDC_CLIENT_SECRET`, `OIDC_REDIRECT_URL`, `OIDC_DISPLAY_NAME` | gone |
+| `OIDC_EXTRA_SCOPES` | `OIDC_SCOPES`, the full list (default `openid profile email offline_access`) |
+| `OIDC_ADMIN_GROUP` | `ADMIN_GROUP` |
+| `OIDC_ACCESS_TOKEN_AUDIENCE` | `OIDC_AUDIENCE` (default: the client ID) |
+| `OIDC_ACCESS_TOKEN_ISSUERS` | `OIDC_TRUSTED_ISSUERS`, or `OIDC_READONLY_ISSUERS` for read-only access |
+| `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `SESSION_TTL`, `COOKIE_SECURE` | gone |
+
+The server logs a warning for each old variable still set. At the provider, make the client public, register the
+redirect URI `https://<host>/callback` and the post-logout redirect URI `https://<host>/login` (the old
+`/api/auth/oidc/callback` is gone), and the back-channel logout URI `https://<host>/api/auth/backchannel-logout` if
+the provider supports it. Its access tokens must be JWTs carrying `OIDC_AUDIENCE`.
+
+### Accounts
+
+The migration `00002_oidc_only` drops the users' password hashes and ends every sign-in session; API tokens stay.
+Accounts already linked to the provider keep working on their next sign-in. Accounts that only had a password can't
+sign in any more: delete them, or keep them for their API tokens. Set `ADMIN_GROUP`, or make sure an administrator's
+account is linked to the provider before upgrading: there is no local administrator to fall back on.
+
+`JWT_SECRET` now only signs API tokens; keep it, or the issued API tokens stop working.
+
+### Back-channel logout
+
+With `AMQP_URL` set, back-channel logouts are shared with the other TMD services on the fanout exchange `oidc.logout`
+(`AMQP_LOGOUT_EXCHANGE`), through the queue `oidc.logout.units` (`AMQP_LOGOUT_QUEUE`).
+
+### Rate limiting
+
+The server no longer throttles failed password sign-ins. Move the proxy's strict limit from the old sign-in routes to
+`/ui-config` and `/api/auth/backchannel-logout`; see [REVERSE-PROXY.md](REVERSE-PROXY.md#rate-limiting).
+
 ## To the goose migrations release
 
 The server now migrates its database with versioned [goose](https://github.com/pressly/goose) migrations instead of

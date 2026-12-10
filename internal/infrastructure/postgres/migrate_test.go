@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5/stdlib"
 )
 
 //go:embed testdata/schema_gorm.sql
@@ -106,8 +107,28 @@ func TestMigrateConcurrently(t *testing.T) {
 	}
 }
 
+// baselineVersion is 00001_baseline.sql, the schema of the last GORM release.
+const baselineVersion = 1
+
+// migrateToBaseline applies the migrations up to the baseline only, so the
+// later ones don't show up as changes to the GORM schema.
+func migrateToBaseline(ctx context.Context, pool *pgxpool.Pool) error {
+	db := stdlib.OpenDBFromPool(pool)
+	defer func() { _ = db.Close() }()
+
+	provider, err := newMigrationProvider(db)
+	if err != nil {
+		return err
+	}
+
+	_, err = provider.UpTo(ctx, baselineVersion)
+
+	return err
+}
+
 // The baseline must adopt a database the last GORM release migrated without
-// changing it, and leave a new database with the same schema.
+// changing it, and leave a new database with the same schema; the later
+// migrations must then apply to it.
 func TestMigrateAdoptsGormSchema(t *testing.T) {
 	t.Parallel()
 
@@ -121,7 +142,7 @@ func TestMigrateAdoptsGormSchema(t *testing.T) {
 	before := describeSchema(t, adopted, adoptedSchema)
 
 	for range 2 {
-		if err := Migrate(ctx, adopted); err != nil {
+		if err := migrateToBaseline(ctx, adopted); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -132,12 +153,36 @@ func TestMigrateAdoptsGormSchema(t *testing.T) {
 	}
 
 	fresh, freshSchema := openIsolatedDB(t)
-	if err := Migrate(ctx, fresh); err != nil {
+	if err := migrateToBaseline(ctx, fresh); err != nil {
 		t.Fatal(err)
 	}
 
 	if diff := diffLines(after, describeSchema(t, fresh, freshSchema)); diff != "" {
 		t.Errorf("a new database differs from the adopted GORM one:\n%s", diff)
+	}
+
+	for _, db := range []*pgxpool.Pool{adopted, fresh} {
+		if err := Migrate(ctx, db); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	migrated := describeSchema(t, adopted, adoptedSchema)
+	if diff := diffLines(migrated, describeSchema(t, fresh, freshSchema)); diff != "" {
+		t.Errorf("after all migrations, a new database differs from the adopted GORM one:\n%s", diff)
+	}
+
+	// 00002_oidc_only: passwords are gone, logouts are remembered.
+	for _, want := range []struct {
+		line string
+		has  bool
+	}{
+		{"column users.password_hash", false},
+		{"column provider_logouts.issuer", true},
+	} {
+		if has := slices.ContainsFunc(migrated, func(l string) bool { return strings.HasPrefix(l, want.line+" ") }); has != want.has {
+			t.Errorf("%s present = %t, want %t", want.line, has, want.has)
+		}
 	}
 }
 

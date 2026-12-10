@@ -33,9 +33,11 @@ export default defineConfig({
   worker: { format: 'es' },
   server: {
     // During `npm run dev`, forward API calls (and the unit event
-    // WebSocket) to the Go server.
+    // WebSocket) and the sign-in settings to the Go server. Register
+    // http://localhost:5173/callback and /login at the provider for it.
     proxy: {
       '/api': { target: 'http://localhost:8080', ws: true },
+      '/ui-config': 'http://localhost:8080',
     },
   },
 });

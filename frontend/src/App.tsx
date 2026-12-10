@@ -7,6 +7,7 @@ import ProtectedRoute from './auth/ProtectedRoute';
 import AdminOnlyRoute from './auth/AdminOnlyRoute';
 import RouteFallback from './components/RouteFallback';
 import DocumentTitle from './components/DocumentTitle';
+import CallbackPage from './pages/CallbackPage';
 import LoginPage from './pages/LoginPage';
 import NotFoundPage from './pages/NotFoundPage';
 import { createAppTheme } from './theme';
@@ -49,6 +50,7 @@ export default function App() {
                 <Suspense fallback={<RouteFallback />}>
                   <Routes>
                     <Route path={ROUTE_SEGMENTS.login} element={<LoginPage />} />
+                    <Route path={ROUTE_SEGMENTS.callback} element={<CallbackPage />} />
                     <Route element={<ProtectedRoute />}>
                       <Route element={<BaseLayout />}>
                         <Route index element={<HomePage />} />

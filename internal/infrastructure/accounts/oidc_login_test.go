@@ -38,7 +38,7 @@ func TestProvisionedUsername(t *testing.T) {
 func TestAccessTokenNotHandled(t *testing.T) {
 	t.Parallel()
 
-	a, _, mint := oidctest.NewAccessTokens(t, "")
+	a, _, mint := oidctest.NewAccessTokens(t, "", false)
 
 	signer, err := newTokenSigner([]byte(strings.Repeat("k", MinJWTSecretLength)))
 	if err != nil {
@@ -62,7 +62,7 @@ func TestAccessTokenNotHandled(t *testing.T) {
 
 	// A disabled authenticator handles nothing.
 	s := &Service{}
-	if _, handled, _ := s.userForAccessToken(t.Context(), mint(nil)); handled {
+	if _, _, handled, _ := s.userForAccessToken(t.Context(), mint(nil)); handled {
 		t.Error("handled without access tokens enabled")
 	}
 }
@@ -74,13 +74,13 @@ func TestUserForAccessToken(t *testing.T) {
 
 	db := postgrestest.Open(t)
 
-	s, err := NewService(db, time.Hour, []byte(strings.Repeat("k", MinJWTSecretLength)))
+	s, err := NewService(db, []byte(strings.Repeat("k", MinJWTSecretLength)))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	a, _, mint := oidctest.NewAccessTokens(t, "")
-	s.SetOIDCAccessTokens(a)
+	a, _, mint := oidctest.NewAccessTokens(t, "", false)
+	s.SetOIDCAccessTokens(a, nil)
 
 	ctx := t.Context()
 

@@ -17,7 +17,7 @@ const (
 	unitColumns = `id, name, latitude, longitude, height, accuracy, speed, course, position_timestamp,
 		status, status_timestamp, symbol, tactical_name, attributes,
 		created_at, updated_at, created_by_id, updated_by_id, sync_remote_id`
-	userColumns       = `id, username, password_hash, is_admin, oidc_issuer, oidc_subject, created_at, updated_at`
+	userColumns       = `id, username, is_admin, oidc_issuer, oidc_subject, created_at, updated_at`
 	groupColumns      = `id, name, created_at, updated_at`
 	requestColumns    = `unit_id, code, "timestamp", acknowledged_at, acknowledged_by`
 	positionColumns   = `id, unit_id, latitude, longitude, height, accuracy, speed, course, "timestamp", created_at, recorded_by_id`

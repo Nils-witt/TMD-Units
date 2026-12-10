@@ -35,7 +35,7 @@ func TestLogRequestsAllowsWebSocketUpgrade(t *testing.T) {
 func TestSecurityHeaders(t *testing.T) {
 	t.Parallel()
 
-	h := securityHeaders(func() string { return "" }, http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {}))
+	h := securityHeaders(func() string { return "" }, nil, http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {}))
 
 	for _, path := range []string{"/", "/api/health"} {
 		rec := httptest.NewRecorder()
@@ -52,15 +52,32 @@ func TestSecurityHeaders(t *testing.T) {
 func TestContentSecurityPolicyAllowsMapOrigin(t *testing.T) {
 	t.Parallel()
 
-	if csp := contentSecurityPolicy(""); strings.Contains(csp, "example.com") {
+	if csp := contentSecurityPolicy("", nil); strings.Contains(csp, "example.com") {
 		t.Errorf("unset: %s", csp)
 	}
 
-	csp := contentSecurityPolicy("https://tiles.example.com")
+	csp := contentSecurityPolicy("https://tiles.example.com", nil)
 	for _, directive := range []string{"img-src", "connect-src"} {
 		i := strings.Index(csp, directive)
 		if i < 0 || !strings.Contains(csp[i:i+strings.Index(csp[i:], ";")], "https://tiles.example.com") {
 			t.Errorf("%s does not allow the map origin: %s", directive, csp)
+		}
+	}
+}
+
+// The web UI fetches the provider's discovery document and redeems its
+// tokens there.
+func TestContentSecurityPolicyAllowsProviders(t *testing.T) {
+	t.Parallel()
+
+	csp := contentSecurityPolicy("", []string{"https://idp.example", "https://login.example"})
+
+	i := strings.Index(csp, "connect-src")
+	connectSrc := csp[i : i+strings.Index(csp[i:], ";")]
+
+	for _, origin := range []string{"'self'", "https://idp.example", "https://login.example"} {
+		if !strings.Contains(connectSrc, origin) {
+			t.Errorf("connect-src lacks %s: %s", origin, connectSrc)
 		}
 	}
 }

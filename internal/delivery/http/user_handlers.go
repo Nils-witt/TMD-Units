@@ -16,16 +16,8 @@ import (
 // detailUserID is the audit detail key that names the user an action is about.
 const detailUserID = "userId"
 
-type createUserRequest struct {
-	Username string `json:"username"`
-	Password string `json:"password"`
-	IsAdmin  bool   `json:"isAdmin"`
-}
-
 type updateUserRequest struct {
 	IsAdmin bool `json:"isAdmin"`
-	// Password replaces the current one when not empty.
-	Password string `json:"password"`
 }
 
 type createTokenRequest struct {
@@ -69,26 +61,6 @@ func (s *Server) handleListUsers(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
-func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
-	var req createUserRequest
-	if !decodeJSON(w, r, &req) {
-		return
-	}
-
-	user, err := s.auth.CreateUser(r.Context(), req.Username, req.Password, req.IsAdmin)
-	if err != nil {
-		writeUserError(w, err)
-		return
-	}
-
-	slog.Info("user created", "by", auth.UserFromContext(r.Context()).Username, "user", user.Username, "isAdmin", user.IsAdmin)
-	s.record(r, audit.Entry{
-		Action: audit.ActionUserCreate, TargetType: audit.TargetUser, TargetID: formatID(user.ID), TargetName: user.Username,
-		Details: map[string]any{"isAdmin": user.IsAdmin},
-	})
-	writeJSON(w, http.StatusCreated, s.toUserResponse(user))
-}
-
 func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 	id, ok := userIDFromPath(w, r)
 	if !ok {
@@ -113,30 +85,23 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if s.oidc.ManagesAdminRole() {
-		if s.adminManaged(target) && target.IsAdmin != req.IsAdmin {
-			writeError(w, http.StatusBadRequest, "the administrator role of SSO accounts is managed by the provider's groups")
-			return
-		}
+	if s.adminManaged(target) && target.IsAdmin != req.IsAdmin {
+		writeError(w, http.StatusBadRequest, "the administrator role of SSO accounts is managed by the provider's groups")
+		return
 	}
 
-	user, err := s.auth.UpdateUser(r.Context(), id, req.IsAdmin, req.Password)
+	user, err := s.auth.UpdateUser(r.Context(), id, req.IsAdmin)
 	if err != nil {
 		writeUserError(w, err)
 		return
 	}
 
-	slog.Info("user updated", "by", current.Username, "user", user.Username, "isAdmin", user.IsAdmin, "passwordChanged", req.Password != "")
+	slog.Info("user updated", "by", current.Username, "user", user.Username, "isAdmin", user.IsAdmin)
 
-	if target.IsAdmin != user.IsAdmin || req.Password != "" {
-		details := map[string]any{"passwordChanged": req.Password != ""}
-		if target.IsAdmin != user.IsAdmin {
-			details["isAdmin"] = user.IsAdmin
-		}
-
+	if target.IsAdmin != user.IsAdmin {
 		s.record(r, audit.Entry{
 			Action: audit.ActionUserUpdate, TargetType: audit.TargetUser, TargetID: formatID(user.ID), TargetName: user.Username,
-			Details: details,
+			Details: map[string]any{"isAdmin": user.IsAdmin},
 		})
 	}
 
@@ -273,10 +238,7 @@ func writeUserError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, accounts.ErrUserNotFound), errors.Is(err, accounts.ErrTokenNotFound):
 		writeError(w, http.StatusNotFound, err.Error())
-	case errors.Is(err, accounts.ErrUsernameTaken):
-		writeError(w, http.StatusConflict, err.Error())
-	case errors.Is(err, accounts.ErrInvalidUsername), errors.Is(err, accounts.ErrPasswordTooShort), errors.Is(err, accounts.ErrPasswordTooLong),
-		errors.Is(err, accounts.ErrInvalidTokenTTL), errors.Is(err, accounts.ErrInvalidTokenName):
+	case errors.Is(err, accounts.ErrInvalidUsername), errors.Is(err, accounts.ErrInvalidTokenTTL), errors.Is(err, accounts.ErrInvalidTokenName):
 		writeError(w, http.StatusBadRequest, err.Error())
 	default:
 		slog.Error("user management", "err", err)

@@ -28,8 +28,8 @@ var ErrNotServiceUser = errors.New("the service's account is a regular account")
 // ReplaceServiceToken issues an API token valid for ttl to the instance
 // of the service client, ending the one that instance had before.
 // The token acts as the account "service:<client>", created on first use:
-// not an administrator, with no password and no SSO identity, so nobody can
-// sign in as it. Deleting the account ends its tokens; the service then asks
+// not an administrator and with no SSO identity, so nobody can sign in as
+// it. Deleting the account ends its tokens; the service then asks
 // for a new one, which creates it again.
 func (s *Service) ReplaceServiceToken(ctx context.Context, client, instance string, ttl time.Duration) (string, *domain.Session, error) {
 	client, instance = strings.TrimSpace(client), strings.TrimSpace(instance)
@@ -80,8 +80,8 @@ func (s *Service) ReplaceServiceToken(ctx context.Context, client, instance stri
 // needed. Two instances asking at once both end up with the same account.
 func ensureServiceUser(ctx context.Context, tx pgx.Tx, username string) (*domain.User, error) {
 	_, err := tx.Exec(ctx, `
-		INSERT INTO users (username, password_hash, is_admin, created_at, updated_at)
-		VALUES ($1, '', false, now(), now()) ON CONFLICT DO NOTHING`, username)
+		INSERT INTO users (username, is_admin, created_at, updated_at)
+		VALUES ($1, false, now(), now()) ON CONFLICT DO NOTHING`, username)
 	if err != nil {
 		return nil, fmt.Errorf("create service account: %w", err)
 	}
@@ -92,7 +92,7 @@ func ensureServiceUser(ctx context.Context, tx pgx.Tx, username string) (*domain
 	}
 	// An account someone made by hand under that name must not be handed
 	// to whoever holds the discovery secret.
-	if user.IsAdmin || user.HasPassword() || user.SSO() {
+	if user.IsAdmin || user.SSO() {
 		return nil, ErrNotServiceUser
 	}
 

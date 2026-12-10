@@ -1,6 +1,6 @@
 # TMD-Units (tmd-units)
 
-The TMD units server (module `nilswitt.dev/tmd-units`, binary `units`): a Go web server (net/http + pgx + PostgreSQL, migrated with goose) with JWT-based login (`Authorization: Bearer` tokens backed by revocable server-side sessions). The UI in `frontend/` (Vite + React, MUI, React Router, TanStack Query, i18next with English and German) follows the structure of [TMD-Tiles](https://github.com/Nils-witt/TMD-Tiles)'s frontend and is built and embedded into the Go binary.
+The TMD units server (module `nilswitt.dev/tmd-units`, binary `units`): a Go web server (net/http + pgx + PostgreSQL, migrated with goose) where everyone signs in at an OpenID Connect provider: the web UI does so itself (oidc-client-ts) and sends the provider's access tokens as `Authorization: Bearer` tokens. The UI in `frontend/` (Vite + React, MUI, React Router, TanStack Query, i18next with English and German) follows the structure of [TMD-Tiles](https://github.com/Nils-witt/TMD-Tiles)'s frontend and is built and embedded into the Go binary.
 
 In the TMD stack it is the units server of Universam: the [TMD-API](https://github.com/Nils-witt/TMD-API) follows its units' FMS statuses and positions, and dispatch systems alarm units through it. To run it behind a reverse proxy (TLS, forwarded headers, WebSockets, rate limiting), see [docs/REVERSE-PROXY.md](docs/REVERSE-PROXY.md).
 
@@ -12,9 +12,9 @@ In the TMD stack it is the units server of Universam: the [TMD-API](https://gith
 - **CSV import and export** of units.
 - **Map** of the units (MapLibre; OpenStreetMap or any style an administrator sets).
 - **Sync between instances**: mirror the units of other instances, signed with each instance's key pair.
-- **Users**: local accounts and OpenID Connect SSO with group sync and an admin group; API tokens, RS256 API keys and OIDC access tokens for API clients.
+- **Users** from an OpenID Connect provider, with group sync and an admin group; API tokens and RS256 API keys for API clients, and the access tokens of other trusted applications.
 - **Service discovery** over RabbitMQ: hands the TMD API its token automatically.
-- **Audit log** of sign-ins and changes, with optional retention.
+- **Audit log** of changes, with optional retention.
 - **Web UI** embedded in the binary, in English and German.
 
 ## Dependencies
@@ -23,8 +23,8 @@ In the TMD stack it is the units server of Universam: the [TMD-API](https://gith
 |---|---|---|
 | PostgreSQL | yes | Units, positions, alarms, users, tokens, sync remotes, audit log |
 | Disk (`KEYS_DIR`) | yes | The instance's sync identity (server UUID and RSA key pair) |
-| OpenID Connect provider (Keycloak, Authentik, ...) | no | SSO sign-in, group sync, accepting other apps' access tokens |
-| RabbitMQ | no | Service discovery for the TMD services |
+| OpenID Connect provider (Keycloak, Authentik, ...) | yes | Sign-in, group sync, back-channel logout |
+| RabbitMQ | no | Service discovery for the TMD services, sharing back-channel logouts |
 | Other TMD units server instances | no | Sync remotes |
 
 Clients in the TMD stack: the [TMD-API](https://github.com/Nils-witt/TMD-API) reads the units with a service token, and other web apps (e.g. MapExplorer) can call the API from the browser.
@@ -35,32 +35,44 @@ Clients in the TMD stack: the [TMD-API](https://github.com/Nils-witt/TMD-API) re
 cp .env.example .env                                # local settings; go run reads .env
 docker compose up -d postgres                       # start Postgres (the DATABASE_URL in .env.example)
 npm --prefix frontend ci && npm --prefix frontend run build   # build the UI that go:embed picks up
-ADMIN_PASSWORD=change-me go run ./cmd/units         # run on :8080
+go run ./cmd/units                                  # run on :8080 (set OIDC_ISSUER and OIDC_CLIENT_ID in .env)
 ```
 
-On startup, if no account is an administrator (on first start, or after SSO group sync revoked the role from everyone), a local administrator is created from `ADMIN_USERNAME` (default `admin`) and `ADMIN_PASSWORD`. Existing accounts are never promoted: if `ADMIN_USERNAME` is taken, the server logs a warning and you need to pick an unused name. With SSO configured, `ADMIN_PASSWORD` is optional: without it no local account is created, and administrators come from `OIDC_ADMIN_GROUP` (see below); if that isn't set either, the server logs a warning that nobody can manage users. Without SSO, startup fails if there is no administrator and no `ADMIN_PASSWORD`.
+The server needs an OpenID Connect provider: it refuses to start without `OIDC_ISSUER` and `OIDC_CLIENT_ID`, and it reaches the provider at startup. Set `ADMIN_GROUP` to a group whose members become administrators with their next request; see [Users and sign-in](#users-and-sign-in).
 
 On startup the server also migrates the database: the versioned migrations in `internal/infrastructure/postgres/migrations` run with [goose](https://github.com/pressly/goose), and instances starting together wait for the one migrating. A database the GORM releases created is adopted as it is, if the last GORM release has run on it; see [Upgrading](docs/UPGRADING.md).
 
-## Users and SSO
+## Users and sign-in
 
-Administrators manage accounts on the **Users** page: create local accounts (passwords of 8 characters up to 72 bytes, bcrypt's limit), grant or revoke the administrator role, reset passwords and delete accounts. Resetting a password or deleting an account ends that user's sessions. Administrators can't remove their own role or delete their own account.
+Everyone signs in at the OpenID Connect provider (Keycloak, Authentik, Entra ID, Dex, …); the server has no passwords of its own. The web UI signs in itself (authorization code flow with PKCE, [oidc-client-ts](https://github.com/authts/oidc-client-ts)), reading the provider and client from the public `GET /ui-config`, and sends the access token with every request. Register `OIDC_CLIENT_ID` at the provider as a **public** client (no secret) with:
 
-SSO uses OpenID Connect (authorization code flow with PKCE) and works with any compliant provider (Keycloak, Authentik, Entra ID, Google, Dex, …). Set `OIDC_ISSUER_URL`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` and `OIDC_REDIRECT_URL`, and register the redirect URL (`https://<host>/api/auth/oidc/callback`) at the provider. The login page then shows a "Sign in with `OIDC_DISPLAY_NAME`" button.
+- the redirect URI `https://<host>/callback` and the post-logout redirect URI `https://<host>/login`;
+- the scopes in `OIDC_SCOPES` (default `openid profile email offline_access`); `offline_access` gets the refresh token the UI renews its tokens with;
+- access tokens that are JWTs with the client ID in `aud` (or set `OIDC_AUDIENCE` to what they carry), ideally with the groups claim (`OIDC_GROUPS_CLAIM`);
+- the back-channel logout URI `https://<host>/api/auth/backchannel-logout`, if the provider supports it.
 
-The first SSO sign-in creates an account linked to the provider's subject (`sub` claim), named after the `preferred_username` claim (or the email, or the subject). New SSO accounts are not administrators and have no password; an administrator can promote them or set a password to also allow password sign-in. Anyone who can sign in at the provider gets an account, so restrict access to the client at the provider if needed.
+The UI's Content-Security-Policy allows it to connect to the provider's origins (discovery, token and userinfo endpoints).
 
-Groups are synced from the provider: every SSO sign-in reads the user's groups from the `OIDC_GROUPS_CLAIM` claim (default `groups`; from the ID token, or from the userinfo endpoint if the ID token lacks it), creates groups seen for the first time and makes the user a member of exactly those groups. A user without the claim ends up in no groups. Groups are kept after their last member leaves. Administrators see them on the read-only **Groups** page and as chips on the **Users** page.
+A token's subject (`sub`) resolves to an account, created on first use and named after the `preferred_username` claim (or the email, or the subject). Anyone who can sign in at the provider gets an account, so restrict access to the client at the provider if needed. Accounts of earlier versions with a password, but not linked to the provider, can no longer sign in; administrators can still issue API tokens for them, or delete them.
 
-To manage administrators at the provider too, set `OIDC_ADMIN_GROUP` to a group name: members of that group get the administrator role at sign-in, and everyone else loses it. The Users page then locks the role of SSO accounts; local accounts are unaffected. Group changes at the provider take effect at the user's next sign-in, not in running sessions. Some providers only send groups when asked for them: set `OIDC_EXTRA_SCOPES` (e.g. `groups` for Dex), or add a groups mapper to the client (Keycloak).
+Groups are synced from the provider: each access token that carries the `OIDC_GROUPS_CLAIM` claim (default `groups`) makes the user a member of exactly those groups, creating groups seen for the first time; a token without the claim leaves them alone. Groups are kept after their last member leaves. Administrators see them on the read-only **Groups** page and as chips on the **Users** page. Some providers only send groups when asked for them: add `groups` to `OIDC_SCOPES` (Dex), or a groups mapper to the client (Keycloak).
 
-### Using OIDC access tokens with the API
+Set `ADMIN_GROUP` to a group name: its members get the administrator role, and everyone else signing in through the provider loses it. The Users page then locks the role of provider accounts. Without `ADMIN_GROUP` the server logs a warning, and only existing administrators can grant the role. Administrators manage accounts on the **Users** page: grant or revoke the administrator role (where `ADMIN_GROUP` doesn't decide it), issue API tokens and delete accounts. They can't remove their own role or delete their own account.
 
-Set `OIDC_ACCESS_TOKEN_AUDIENCE` to let API clients send a JWT access token from the provider directly as `Authorization: Bearer <access token>` (or as the WebSocket subprotocol token), without signing in through the browser first. It takes a single audience, which the token's `aud` must contain — e.g. the client id, or a dedicated API audience configured at the provider (for Keycloak, add an "Audience" mapper to the client scope).
+### Access tokens of other applications
 
-Tokens are trusted from the SSO provider above (if configured) and from every issuer listed in `OIDC_ACCESS_TOKEN_ISSUERS` (comma-separated issuer URLs, each discovered at startup via its `/.well-known/openid-configuration`). Additional issuers work without SSO sign-in being configured at all. A token must name one of these issuers in `iss`, be signed with one of that issuer's published keys (its JWKS), and be unexpired; ID tokens are rejected, and so are opaque (non-JWT) access tokens.
+Other applications' users can call the API with their own access tokens, as `Authorization: Bearer <access token>` (or as the WebSocket subprotocol token):
 
-The token's subject resolves to an account the same way an SSO sign-in does, creating one on first use. Accounts are keyed by `sub` alone, not by issuer, so the same subject arriving via the SSO provider or any additional issuer is one account. **Only trust issuers that share one subject namespace** (e.g. the same identity provider reachable under several issuer URLs): any trusted issuer can act as any account whose `sub` it can put into a token. If several accounts are already linked to the same subject, the oldest one is used. Groups (and, with `OIDC_ADMIN_GROUP`, the administrator role) are synced from the token's `OIDC_GROUPS_CLAIM` claim only if the access token carries it. A verified token is reused for up to a minute before it is checked again.
+- `OIDC_TRUSTED_ISSUERS`: comma-separated issuers whose access tokens get full access, if they carry `OIDC_AUDIENCE` (by default the client ID).
+- `OIDC_READONLY_ISSUERS`: comma-separated issuers whose access tokens, for any audience, may only make GET and HEAD requests, and never reach the administrator routes. In the TMD stack, Universam's (the SPA's) issuer.
+
+Every issuer is discovered at startup (`/.well-known/openid-configuration`, within `OIDC_DISCOVERY_TIMEOUT`). A token must name one of them in `iss`, be signed with one of that issuer's published keys (its JWKS), and be unexpired; ID tokens are rejected, and so are opaque (non-JWT) access tokens.
+
+Accounts are keyed by `sub` alone, not by issuer, so the same subject arriving from any of these issuers is one account. **Only trust issuers that share one subject namespace** (e.g. the same identity provider reachable under several issuer URLs): any trusted issuer can act as any account whose `sub` it can put into a token. If several accounts are already linked to the same subject, the oldest one is used. A verified token is reused for up to a minute before it is checked again.
+
+### Back-channel logout
+
+When a user's session at the provider ends, the provider can post a logout token to `POST /api/auth/backchannel-logout` (OpenID Connect Back-Channel Logout 1.0). The server then refuses that user's (or that provider session's) access tokens issued before it, remembers the logout for `OIDC_LOGOUT_RETENTION` (longer than the provider's access tokens live) and, with `AMQP_URL` set, shares it with the other TMD services over the fanout exchange `AMQP_LOGOUT_EXCHANGE` (default `oidc.logout`, tmd-kit `logoutbus`), and applies theirs. Open unit event streams are not closed; they end when they reconnect with the refused token.
 
 ## Syncing units between instances
 
@@ -78,7 +90,7 @@ B then lists A's units right away and every poll interval ("full sync"), and fol
 
 ## Development
 
-Run the Go server (`go run ./cmd/units`) and, in another terminal, `npm --prefix frontend run dev`. Vite serves the UI with hot reload on http://localhost:5173 and proxies `/api` to `:8080`.
+Run the Go server (`go run ./cmd/units`) and, in another terminal, `npm --prefix frontend run dev`. Vite serves the UI with hot reload on http://localhost:5173 and proxies `/api` and `/ui-config` to `:8080`. To sign in there, also register `http://localhost:5173/callback` as a redirect URI and `http://localhost:5173/login` as a post-logout redirect URI of the client.
 
 ```sh
 make help              # list the targets
@@ -122,15 +134,17 @@ Try a local build without publishing with `goreleaser release --snapshot --clean
 
 ## Configuration
 
-See `.env.example`. Set `JWT_SECRET` to a random string of at least 32 bytes (e.g. `openssl rand -base64 48`) so sign-ins survive restarts; without it the server signs tokens with a random key per start. Set `COOKIE_SECURE=true` when serving over HTTPS (it guards the short-lived SSO sign-in cookie).
+See `.env.example`. Set `JWT_SECRET` to a random string of at least 32 bytes (e.g. `openssl rand -base64 48`) so API tokens survive restarts; without it the server signs them with a random key per start.
 
-Set `INSTANCE_NAME` to label the deployment (e.g. `Kreis Nord`); it replaces the product name in the page title, header and login page.
+Variables of earlier versions that are no longer read (`ADMIN_USERNAME`, `ADMIN_PASSWORD`, `SESSION_TTL`, `COOKIE_SECURE`, `OIDC_ISSUER_URL`, `OIDC_CLIENT_SECRET`, `OIDC_REDIRECT_URL`, `OIDC_DISPLAY_NAME`, `OIDC_ADMIN_GROUP`, `OIDC_EXTRA_SCOPES`, `OIDC_ACCESS_TOKEN_AUDIENCE`, `OIDC_ACCESS_TOKEN_ISSUERS`) are logged as a warning at startup, with what replaced them.
+
+Set `INSTANCE_NAME` to label the deployment (e.g. `Kreis Nord`); it replaces the product name in the page title and header.
 
 The map shows OpenStreetMap by default. Administrators can switch it to any MapLibre style on the Settings page (e.g. basemap.de's `https://sgx.geodatenzentrum.de/gdz_basemapde_vektor/styles/bm_web_col.json`); it is stored in the database and applies to all users. The Content-Security-Policy then also allows the style URL's origin, so the style's tiles, sprites and fonts must come from that same origin. During `npm run dev`, `VITE_MAP_STYLE_URL` (e.g. in `frontend/.env.local`) overrides the setting.
 
-To let other web apps (such as [MapExplorer](https://github.com/Nils-witt/MapExplorer)) use the API from the browser, set `CORS_ALLOWED_ORIGINS` to their origins, comma-separated (e.g. `https://maps.example.com,http://localhost:5173`). The API then answers CORS requests from them; everyone else stays same-origin only. (The unit event WebSocket doesn't check the origin at all.) Write each origin as the browser sends it: scheme and host, a port only if it's not the default. Wildcards are rejected. Those apps authenticate with bearer tokens only (credentialed requests aren't allowed), typically OIDC access tokens from their own sign-in, so also configure `OIDC_ACCESS_TOKEN_AUDIENCE` (and `OIDC_ACCESS_TOKEN_ISSUERS` if their provider isn't the SSO provider above) to accept those tokens.
+To let other web apps (such as [MapExplorer](https://github.com/Nils-witt/MapExplorer)) use the API from the browser, set `CORS_ALLOWED_ORIGINS` to their origins, comma-separated (e.g. `https://maps.example.com,http://localhost:5173`). The API then answers CORS requests from them; everyone else stays same-origin only. (The unit event WebSocket doesn't check the origin at all.) Write each origin as the browser sends it: scheme and host, a port only if it's not the default. Wildcards are rejected. Those apps authenticate with bearer tokens only (credentialed requests aren't allowed), typically access tokens from their own sign-in: list their issuers in `OIDC_TRUSTED_ISSUERS` or `OIDC_READONLY_ISSUERS` to accept those tokens.
 
-Behind a reverse proxy, set `TRUSTED_PROXIES` to its addresses (comma-separated IPs or CIDRs, e.g. `10.0.0.0/8,::1`) so logs show the real client IP. For requests from those addresses the client is taken from `X-Forwarded-For` (the rightmost entry that isn't a trusted proxy) or `X-Real-IP`; the headers are ignored from anyone else, so they can't be spoofed. Password sign-in is throttled per client IP and per username: after 10 failures within 15 minutes, further attempts get `429 Too Many Requests` with a `Retry-After` header until the oldest failure is 15 minutes old, so set `TRUSTED_PROXIES` behind a proxy, or every client shares the proxy's budget.
+Behind a reverse proxy, set `TRUSTED_PROXIES` to its addresses (comma-separated IPs or CIDRs, e.g. `10.0.0.0/8,::1`) so logs show the real client IP. For requests from those addresses the client is taken from `X-Forwarded-For` (the rightmost entry that isn't a trusted proxy) or `X-Real-IP`; the headers are ignored from anyone else, so they can't be spoofed.
 
 The unit position history is kept forever unless `POSITION_HISTORY_RETENTION` is set to a duration (e.g. `720h` for 30 days); older positions are then deleted hourly, except each unit's newest one.
 
@@ -138,10 +152,8 @@ The unit position history is kept forever unless `POSITION_HISTORY_RETENTION` is
 |---|---|---|
 | `ADDR` | `:8080` | Listen address |
 | `DATABASE_URL` | required | PostgreSQL connection string, e.g. `postgres://app:app@localhost:5432/app?sslmode=disable` |
-| `SESSION_TTL` | `24h` | How long a sign-in lasts |
-| `JWT_SECRET` | random per start | Signs the sign-in tokens, at least 32 bytes |
-| `COOKIE_SECURE` | `false` | Mark the SSO sign-in cookie HTTPS-only; `true` behind HTTPS |
-| `INSTANCE_NAME` | empty | Deployment name in the title, header and login page |
+| `JWT_SECRET` | random per start | Signs the API tokens, at least 32 bytes |
+| `INSTANCE_NAME` | empty | Deployment name in the title and header |
 | `LOG_LEVEL` | `info` | Minimum log level: `debug`, `info`, `warn` or `error` |
 | `LOG_FORMAT` | `json` | Log output format: `json` or `text` |
 | `KEYS_DIR` | `./data/keys` | Server UUID and RSA key pair for sync |
@@ -149,30 +161,30 @@ The unit position history is kept forever unless `POSITION_HISTORY_RETENTION` is
 | `CORS_ALLOWED_ORIGINS` | empty (same-origin only) | Origins of other web apps allowed to call the API |
 | `AUDIT_LOG_RETENTION` | `0` | How long audit log entries are kept, e.g. `2160h`; `0` keeps them forever |
 | `POSITION_HISTORY_RETENTION` | `0` | How long positions are kept, `0` forever; each unit's newest one always stays |
-| `ADMIN_USERNAME` | `admin` | Local administrator created when nobody is one |
-| `ADMIN_PASSWORD` | empty | Its password; required without SSO when there is no administrator |
-| `OIDC_ISSUER_URL` | empty (SSO off) | SSO provider; SSO takes all four `OIDC_ISSUER_URL`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` and `OIDC_REDIRECT_URL` |
-| `OIDC_CLIENT_ID` | empty | Client ID at the provider |
-| `OIDC_CLIENT_SECRET` | empty | Client secret |
-| `OIDC_REDIRECT_URL` | empty | `<public URL>/api/auth/oidc/callback`, registered at the provider |
-| `OIDC_DISPLAY_NAME` | `SSO` | Label of the SSO button |
-| `OIDC_GROUPS_CLAIM` | `groups` | Claim listing the user's groups |
-| `OIDC_ADMIN_GROUP` | empty | Group whose members are administrators (synced at each sign-in) |
-| `OIDC_EXTRA_SCOPES` | empty | Extra scopes to request, e.g. `groups` for Dex |
-| `OIDC_ACCESS_TOKEN_AUDIENCE` | empty (off) | Accept OIDC access tokens whose `aud` holds this audience (a single one) |
-| `OIDC_ACCESS_TOKEN_ISSUERS` | empty | Further issuers whose access tokens are accepted |
-| `AMQP_URL` | empty (off) | RabbitMQ for service discovery |
+| `OIDC_ISSUER` | required | The OpenID Connect provider (issuer URL) the web UI signs in at |
+| `OIDC_CLIENT_ID` | required | The public client the web UI signs in with. Also the audience of back-channel logout tokens |
+| `OIDC_AUDIENCE` | the value of `OIDC_CLIENT_ID` | The one audience the access tokens of `OIDC_ISSUER` and `OIDC_TRUSTED_ISSUERS` must carry |
+| `OIDC_SCOPES` | `openid profile email offline_access` | Space-separated scopes the web UI asks for |
+| `OIDC_GROUPS_CLAIM` | `groups` | Claim the group membership and `ADMIN_GROUP` are read from |
+| `OIDC_TRUSTED_ISSUERS` | empty | Comma-separated issuers of other applications whose access tokens (for `OIDC_AUDIENCE`) get full access |
+| `OIDC_READONLY_ISSUERS` | empty | Comma-separated issuers whose access tokens, for any audience, may only make GET and HEAD requests, never on admin routes. In the TMD stack, Universam's (the SPA's) |
+| `OIDC_DISCOVERY_TIMEOUT` | `15s` | How long the discovery of every issuer at startup may take |
+| `ADMIN_GROUP` | empty | Group whose members are administrators |
+| `OIDC_LOGOUT_RETENTION` | `24h` | How long a back-channel logout is remembered; longer than the provider's access tokens live |
+| `AMQP_LOGOUT_EXCHANGE` | `oidc.logout` | Fanout exchange the back-channel logouts are shared on |
+| `AMQP_LOGOUT_QUEUE` | `oidc.logout.units` | This service's queue on it, shared by its instances |
+| `AMQP_URL` | empty (off) | RabbitMQ for service discovery and sharing back-channel logouts |
 | `SERVICE_DISCOVERY_SECRET` | empty (off) | Secret shared by the TMD services, at least 32 bytes |
 | `SERVICE_URL` | empty | URL the other services reach this server at, e.g. `http://units:8080` |
 | `SERVICE_TOKEN_CLIENTS` | `api` | Services that get an API token over service discovery |
 | `SERVICE_TOKEN_TTL` | `168h` | Lifetime of those tokens (at least `1h`) |
 | `SERVICE_ANNOUNCE_INTERVAL` | `1m` | How often the server announces itself |
 
-Behind a reverse proxy, see [docs/REVERSE-PROXY.md](docs/REVERSE-PROXY.md) for `TRUSTED_PROXIES`, `COOKIE_SECURE` and what the proxy must do.
+Behind a reverse proxy, see [docs/REVERSE-PROXY.md](docs/REVERSE-PROXY.md) for `TRUSTED_PROXIES` and what the proxy must do.
 
 ### Service discovery
 
-With `AMQP_URL` and `SERVICE_DISCOVERY_SECRET` (shared by the TMD services, at least 32 bytes) set, the server announces itself at `SERVICE_URL` (e.g. `http://units:8080`) on the RabbitMQ topic exchange `tmd.services` every `SERVICE_ANNOUNCE_INTERVAL` (default `1m`), and hands API tokens to the services listed in `SERVICE_TOKEN_CLIENTS` (default `api`): the TMD API finds the units server this way, without a hand-made token. Requests and replies are signed with the secret, and the token travels encrypted. Each token acts as the account `service:<client>` (created on first use; not an administrator, no password, so nobody can sign in as it), lasts `SERVICE_TOKEN_TTL` (default `168h`) and replaces the token that instance of the service had before. Issued tokens appear in the audit log. Deleting the account ends its tokens; the service gets a new one on its next 401. The protocol comes from tmd-kit's `servicebus`, shared with the other TMD services.
+With `AMQP_URL` and `SERVICE_DISCOVERY_SECRET` (shared by the TMD services, at least 32 bytes) set, the server announces itself at `SERVICE_URL` (e.g. `http://units:8080`) on the RabbitMQ topic exchange `tmd.services` every `SERVICE_ANNOUNCE_INTERVAL` (default `1m`), and hands API tokens to the services listed in `SERVICE_TOKEN_CLIENTS` (default `api`): the TMD API finds the units server this way, without a hand-made token. Requests and replies are signed with the secret, and the token travels encrypted. Each token acts as the account `service:<client>` (created on first use; not an administrator, and not linked to the provider, so nobody can sign in as it), lasts `SERVICE_TOKEN_TTL` (default `168h`) and replaces the token that instance of the service had before. Issued tokens appear in the audit log. Deleting the account ends its tokens; the service gets a new one on its next 401. The protocol comes from tmd-kit's `servicebus`, shared with the other TMD services.
 
 ### Alarms
 
@@ -182,7 +194,7 @@ Each alarm is pushed on the unit event stream as `{type: "alarm", id: <unit id>,
 
 ### Audit log
 
-Administrators can see who signed in (and who failed to), and who created, changed or deleted which users, API tokens, API keys, sync remotes and units, on the Audit log page or at `GET /api/audit-log`. A unit's position is never recorded, including removing it, since the position history already covers it; an update that changes only the position leaves no entry. Entries are kept forever unless `AUDIT_LOG_RETENTION` is set to a duration (e.g. `2160h` for 90 days); older entries are then deleted hourly.
+Administrators can see who created, changed or deleted which users, API tokens, API keys, sync remotes and units, on the Audit log page or at `GET /api/audit-log`. A unit's position is never recorded, including removing it, since the position history already covers it; an update that changes only the position leaves no entry. Entries are kept forever unless `AUDIT_LOG_RETENTION` is set to a duration (e.g. `2160h` for 90 days); older entries are then deleted hourly.
 
 ## API
 
@@ -190,15 +202,11 @@ The full API is described in [`api/openapi.yaml`](api/openapi.yaml) (OpenAPI 3.1
 
 | Method | Path               | Description                          |
 |--------|--------------------|--------------------------------------|
-| POST   | `/api/auth/login`  | `{username, password}` → `{token, tokenType, expiresAt, user}` |
-| POST   | `/api/auth/logout` | Ends the session                     |
-| GET    | `/api/auth/me`     | Current user (401 if logged out)     |
-| GET    | `/api/auth/methods` | `{oidc, oidcName}`: sign-in options |
-| GET    | `/api/auth/oidc/login?redirect=/path` | Starts SSO (browser navigation) |
-| GET    | `/api/auth/oidc/callback` | SSO redirect target          |
+| GET    | `/ui-config`       | `{oidc: {issuer, clientId, scope}}`: what the web UI signs in with (public) |
+| POST   | `/api/auth/backchannel-logout` | The provider's back-channel logout (`logout_token` form field; public) |
+| GET    | `/api/auth/me`     | Current user (401 if signed out)     |
 | GET    | `/api/users`       | List users (admin)                   |
-| POST   | `/api/users`       | `{username, password, isAdmin}` (admin) |
-| PUT    | `/api/users/{id}`  | `{isAdmin, password?}` (admin)       |
+| PUT    | `/api/users/{id}`  | `{isAdmin}` (admin)                  |
 | DELETE | `/api/users/{id}`  | Delete user (admin)                  |
 | GET    | `/api/users/{id}/api-keys` | List the user's API keys (admin) |
 | POST   | `/api/users/{id}/api-keys` | `{id, name, publicKeyPem}`: register a public key (admin) |

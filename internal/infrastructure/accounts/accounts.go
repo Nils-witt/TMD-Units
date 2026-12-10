@@ -1,7 +1,7 @@
-// Package accounts handles accounts, sessions, API tokens and keys, and the
-// OIDC and access-token sign-ins, on PostgreSQL. It is not split into use
-// case and store: the local logins and sessions it is mostly about are to
-// be replaced by tmd-kit oidcauth and tokens.
+// Package accounts handles accounts, API tokens and keys, and the accounts
+// of the OIDC access tokens, on PostgreSQL. It is not split into use case
+// and store: the API tokens it is mostly about are to be replaced by
+// tmd-kit tokens.
 package accounts
 
 import (
@@ -14,13 +14,10 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
-	"sync"
 	"time"
 	"unicode/utf8"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"golang.org/x/crypto/bcrypt"
 
 	"nilswitt.dev/tmd-units/internal/domain"
 	"nilswitt.dev/tmd-units/internal/infrastructure/oidc"
@@ -29,14 +26,12 @@ import (
 
 // Errors returned by the Service.
 var (
-	ErrInvalidCredentials = errors.New("invalid username or password")
-	ErrInvalidSession     = errors.New("invalid or expired session")
-	// ErrAdminPasswordRequired means no administrator exists and there is no
-	// ADMIN_PASSWORD to create one with.
-	ErrAdminPasswordRequired = errors.New("no administrator exists: set ADMIN_PASSWORD to create the ADMIN_USERNAME account")
-	ErrInvalidTokenTTL       = fmt.Errorf("token lifetime must be between %s and %s", MinTokenTTL, MaxTokenTTL)
-	ErrInvalidTokenName      = fmt.Errorf("token name must be 1 to %d characters", MaxTokenNameLength)
-	ErrTokenNotFound         = errors.New("token not found")
+	ErrInvalidSession   = errors.New("invalid or expired session")
+	ErrInvalidTokenTTL  = fmt.Errorf("token lifetime must be between %s and %s", MinTokenTTL, MaxTokenTTL)
+	ErrInvalidTokenName = fmt.Errorf("token name must be 1 to %d characters", MaxTokenNameLength)
+	ErrTokenNotFound    = errors.New("token not found")
+	// ErrSignedOut rejects an access token a back-channel logout revoked.
+	ErrSignedOut = errors.New("oidc access token revoked: the user signed out")
 )
 
 // Bounds of an API token's lifetime (see CreateToken).
@@ -47,74 +42,31 @@ const (
 	MaxTokenNameLength = 64
 )
 
-// dummyHash is compared against when a username does not exist, so that
-// login timing does not reveal which usernames are registered. It is computed
-// on first use rather than at package init to keep bcrypt off the startup path.
-var dummyHash = sync.OnceValue(func() []byte {
-	hash, _ := bcrypt.GenerateFromPassword([]byte("dummy-password"), bcrypt.DefaultCost)
-	return hash
-})
-
-// Service manages accounts, sessions and API tokens.
+// Service manages accounts and API tokens.
 type Service struct {
-	db         *pgxpool.Pool
-	sessionTTL time.Duration
-	tokens     *tokenSigner
+	db     *pgxpool.Pool
+	tokens *tokenSigner
 	// accessTokens, if set, also accepts OIDC access tokens (see
-	// SetOIDCAccessTokens).
+	// SetOIDCAccessTokens), unless revoked says a logout revoked them.
 	accessTokens *oidc.AccessTokens
+	revoked      Revocations
 }
 
-// NewService signs access tokens with jwtSecret, which must be at least
+// Revocations tells which access tokens a sign-out at the provider revoked
+// (logout.Service).
+type Revocations interface {
+	Revoked(subject, sid string, issuedAt time.Time) bool
+}
+
+// NewService signs API tokens with jwtSecret, which must be at least
 // MinJWTSecretLength bytes long.
-func NewService(db *pgxpool.Pool, sessionTTL time.Duration, jwtSecret []byte) (*Service, error) {
+func NewService(db *pgxpool.Pool, jwtSecret []byte) (*Service, error) {
 	tokens, err := newTokenSigner(jwtSecret)
 	if err != nil {
 		return nil, err
 	}
 
-	return &Service{db: db, sessionTTL: sessionTTL, tokens: tokens}, nil
-}
-
-// HashPassword returns the bcrypt hash of password.
-func HashPassword(password string) (string, error) {
-	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
-	if err != nil {
-		return "", err
-	}
-
-	return string(hash), nil
-}
-
-// EnsureAdmin creates username as an administrator with password if no
-// account has the role, so there is always someone who can manage users. It
-// never promotes an existing account: that could be an SSO account, whose
-// username a user at the provider may have picked. It reports whether it
-// created the account, ErrAdminPasswordRequired if one is needed but password
-// is empty, and ErrUsernameTaken if username belongs to another account.
-func (s *Service) EnsureAdmin(ctx context.Context, username, password string) (bool, error) {
-	if ok, err := s.HasAdmin(ctx); ok || err != nil {
-		return false, err
-	}
-
-	if password == "" {
-		return false, ErrAdminPasswordRequired
-	}
-	// Checked up front so the expected case doesn't log a failed INSERT.
-	taken, err := postgres.Exists(ctx, s.db, `SELECT EXISTS (SELECT 1 FROM users WHERE username = $1)`, strings.TrimSpace(username))
-	if err != nil {
-		return false, err
-	}
-
-	if taken {
-		return false, ErrUsernameTaken
-	}
-
-	if _, err := s.createUser(ctx, username, password, true); err != nil {
-		return false, err
-	}
-
-	return true, nil
+	return &Service{db: db, tokens: tokens}, nil
 }
 
 // HasAdmin reports whether any account has the administrator role.
@@ -122,43 +74,9 @@ func (s *Service) HasAdmin(ctx context.Context) (bool, error) {
 	return postgres.Exists(ctx, s.db, `SELECT EXISTS (SELECT 1 FROM users WHERE is_admin)`)
 }
 
-// Login verifies credentials and creates a new session. It returns the
-// session's access token (a JWT to be sent to the client) and its expiry.
-func (s *Service) Login(ctx context.Context, username, password string) (string, *domain.User, time.Time, error) {
-	user, err := postgres.One[domain.User](ctx, s.db, `SELECT `+userColumns+` FROM users WHERE username = $1`, strings.TrimSpace(username))
-	if err == nil {
-		users := []domain.User{user}
-		err = loadUserGroups(ctx, s.db, users)
-		user = users[0]
-	}
-
-	if errors.Is(err, postgres.ErrNotFound) || (err == nil && !user.HasPassword()) {
-		// SSO-only accounts have no password; compare anyway so they are
-		// indistinguishable by timing from unknown usernames.
-		_ = bcrypt.CompareHashAndPassword(dummyHash(), []byte(password))
-		return "", nil, time.Time{}, ErrInvalidCredentials
-	}
-
-	if err != nil {
-		return "", nil, time.Time{}, err
-	}
-
-	if bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password)) != nil {
-		return "", nil, time.Time{}, ErrInvalidCredentials
-	}
-
-	session, err := s.createSession(ctx, domain.Session{UserID: user.ID}, s.sessionTTL)
-	if err != nil {
-		return "", nil, time.Time{}, err
-	}
-
-	return session.token, &user, session.ExpiresAt, nil
-}
-
 // CreateToken issues a named access token for the user with id that is
 // valid for ttl, e.g. for a device or integration acting as that user. It
-// ends when it is revoked (RevokeToken), the user is deleted or their
-// password is changed.
+// ends when it is revoked (RevokeToken) or the user is deleted.
 func (s *Service) CreateToken(ctx context.Context, id uint, name string, ttl time.Duration) (string, *domain.Session, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || utf8.RuneCountInString(name) > MaxTokenNameLength {
@@ -203,7 +121,7 @@ func (s *Service) ListTokens(ctx context.Context, userID uint) ([]domain.Session
 }
 
 // RevokeToken ends the user's API token with tokenID and returns it as it
-// was. Sign-in sessions can't be revoked this way.
+// was.
 func (s *Service) RevokeToken(ctx context.Context, userID, tokenID uint) (*domain.Session, error) {
 	token, err := postgres.One[domain.Session](ctx, s.db,
 		`DELETE FROM sessions WHERE id = $1 AND user_id = $2 AND api_token RETURNING `+sessionColumns, tokenID, userID)
@@ -261,53 +179,31 @@ func (s *Service) createSessionIn(ctx context.Context, db postgres.Querier, sess
 	return &newSession{Session: session, token: token}, nil
 }
 
-// Logout ends the session of an access token and returns the user it
-// belonged to. A token without a session to end — invalid, expired, or an
-// OIDC access token, which never has one — returns a nil user, not an error.
-func (s *Service) Logout(ctx context.Context, token string) (*domain.User, error) {
-	sessionID, _, err := s.tokens.verify(token)
-	if err != nil {
-		return nil, nil //nolint:nilerr // no session to end is not an error (see above)
-	}
-
-	var userID uint
-
-	err = s.db.QueryRow(ctx, `DELETE FROM sessions WHERE token_hash = $1 AND expires_at > now() RETURNING user_id`,
-		hashToken(sessionID)).Scan(&userID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, nil
-	}
-
-	if err != nil {
-		return nil, fmt.Errorf("delete session: %w", err)
-	}
-
-	user, err := s.GetUser(ctx, userID)
-	if errors.Is(err, ErrUserNotFound) {
-		return nil, nil
-	}
-
+// UserForToken is Authenticate without the read-only flag.
+func (s *Service) UserForToken(ctx context.Context, token string) (*domain.User, error) {
+	user, _, err := s.Authenticate(ctx, token)
 	return user, err
 }
 
-// UserForToken verifies an access token and resolves its session to the
-// user. A validly signed token only counts while its session exists, so
-// logout and password resets revoke it. This runs on every authenticated
-// request, so the user is fetched with a JOIN in one round trip. With SetOIDCAccessTokens, a trusted OIDC
-// provider's access token is accepted too (see userForAccessToken), and a
-// JWT signed with a registered API key always is (see userForAPIKey).
-func (s *Service) UserForToken(ctx context.Context, token string) (*domain.User, error) {
-	if user, handled, err := s.userForAccessToken(ctx, token); handled {
-		return user, err
+// Authenticate returns the account token authenticates as, and whether the
+// token may only read. A trusted OIDC provider's access token is accepted
+// (see userForAccessToken), a JWT signed with a registered API key (see
+// userForAPIKey), and an API token of this server: a validly signed one
+// only counts while its row in sessions exists, so revoking it works. This
+// runs on every authenticated request, so the user is fetched with a JOIN
+// in one round trip.
+func (s *Service) Authenticate(ctx context.Context, token string) (*domain.User, bool, error) {
+	if user, readOnly, handled, err := s.userForAccessToken(ctx, token); handled {
+		return user, readOnly, err
 	}
 
 	if user, handled, err := s.userForAPIKey(ctx, token); handled {
-		return user, err
+		return user, false, err
 	}
 
 	sessionID, userID, err := s.tokens.verify(token)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
 	user, err := postgres.One[domain.User](ctx, s.db, `
@@ -315,17 +211,18 @@ func (s *Service) UserForToken(ctx context.Context, token string) (*domain.User,
 		WHERE s.token_hash = $1 AND s.user_id = $2 AND s.expires_at > now()`,
 		hashToken(sessionID), userID)
 	if errors.Is(err, postgres.ErrNotFound) {
-		return nil, ErrInvalidSession
+		return nil, false, ErrInvalidSession
 	}
 
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
-	return &user, nil
+	return &user, false, nil
 }
 
-// CleanupExpiredSessions periodically deletes expired sessions until ctx is done.
+// CleanupExpiredSessions periodically deletes expired API tokens until ctx
+// is done.
 func (s *Service) CleanupExpiredSessions(ctx context.Context, interval time.Duration) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()

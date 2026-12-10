@@ -24,7 +24,9 @@ import (
 func TestRoutes(t *testing.T) {
 	t.Parallel()
 
-	s := &Server{cfg: &config.Config{}, settings: &settings.Service{}}
+	cfg := &config.Config{}
+	cfg.OIDC.Issuer = "https://idp.example"
+	s := &Server{cfg: cfg, settings: &settings.Service{}}
 	h := s.Handler(fstest.MapFS{"index.html": {Data: []byte("<!doctype html>")}},
 		health.NewReadiness("i1"), health.NewStatus(buildinfo.Get(), "i1"))
 
@@ -41,6 +43,13 @@ func TestRoutes(t *testing.T) {
 		{http.MethodPatch, "/api/units/7", http.StatusUnauthorized, ""},
 		{http.MethodDelete, "/api/users/3/api-keys/k1", http.StatusUnauthorized, ""},
 		{http.MethodPut, "/api/settings", http.StatusUnauthorized, ""},
+		{http.MethodGet, "/api/auth/me", http.StatusUnauthorized, ""},
+		{http.MethodGet, "/ui-config", http.StatusOK, `"issuer":"https://idp.example"`},
+		{http.MethodPost, "/api/auth/backchannel-logout", http.StatusBadRequest, `"invalid_request"`},
+		// Password sign-in and the server-side SSO flow are gone.
+		{http.MethodPost, "/api/auth/login", http.StatusNotFound, bodyNotFound},
+		{http.MethodGet, "/api/auth/oidc/login", http.StatusNotFound, bodyNotFound},
+		{http.MethodPost, "/api/users", http.StatusNotFound, bodyNotFound},
 		{http.MethodGet, "/api/version", http.StatusOK, `"version"`},
 		{http.MethodHead, "/api/version", http.StatusOK, ""},
 		{http.MethodGet, "/health", http.StatusOK, `"ok"`},
@@ -49,9 +58,9 @@ func TestRoutes(t *testing.T) {
 		{http.MethodGet, legacyHealthPath, http.StatusOK, `"ok"`},
 		// The ServeMux's "/api/" catch-all answered a JSON 404 to unknown
 		// API paths and to known ones with another method.
-		{http.MethodGet, "/api/nope", http.StatusNotFound, `"not found"`},
-		{http.MethodPatch, "/api/users", http.StatusNotFound, `"not found"`},
-		{http.MethodGet, "/api/units/", http.StatusNotFound, `"not found"`},
+		{http.MethodGet, "/api/nope", http.StatusNotFound, bodyNotFound},
+		{http.MethodPatch, "/api/users", http.StatusNotFound, bodyNotFound},
+		{http.MethodGet, "/api/units/", http.StatusNotFound, bodyNotFound},
 		{http.MethodGet, "/units/7", http.StatusOK, "<!doctype html>"},
 		{http.MethodGet, "/", http.StatusOK, "<!doctype html>"},
 	}

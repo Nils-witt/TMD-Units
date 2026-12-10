@@ -23,7 +23,6 @@ import (
 	"nilswitt.dev/tmd-units/internal/config"
 	httpdelivery "nilswitt.dev/tmd-units/internal/delivery/http"
 	"nilswitt.dev/tmd-units/internal/infrastructure/accounts"
-	"nilswitt.dev/tmd-units/internal/infrastructure/oidc"
 	"nilswitt.dev/tmd-units/internal/infrastructure/postgres"
 	"nilswitt.dev/tmd-units/internal/infrastructure/remotesync"
 	"nilswitt.dev/tmd-units/internal/usecase/audit"
@@ -68,12 +67,14 @@ func run() error {
 		return err
 	}
 
-	authService, err := newAuthService(ctx, cfg, db)
+	warnRenamed(cfg)
+
+	authService, err := newAuthService(cfg, db)
 	if err != nil {
 		return err
 	}
 
-	oidcProvider, err := setupOIDC(ctx, cfg, authService)
+	authn, err := setupOIDC(ctx, cfg, db, authService)
 	if err != nil {
 		return err
 	}
@@ -107,7 +108,10 @@ func run() error {
 
 	ready, status := newProbes(db, serverUUID, cfg.InstanceName)
 
-	app := httpdelivery.New(cfg, authService, oidcProvider, unitService, auditService, settingsService, syncManager)
+	app := httpdelivery.New(cfg, httpdelivery.Deps{
+		Auth: authService, AccessTokens: authn.accessTokens, Logouts: authn.logouts, ProviderOrigins: authn.providerOrigins,
+		Units: unitService, Audit: auditService, Settings: settingsService, Sync: syncManager,
+	})
 	srv := &http.Server{
 		Addr:              cfg.Addr,
 		Handler:           app.Handler(frontend.Dist(), ready, status),
@@ -159,9 +163,8 @@ func newProbes(db *pgxpool.Pool, serverUUID uuid.UUID, instanceName string) (*he
 	return ready, status
 }
 
-// newAuthService returns the auth service and makes sure an administrator
-// exists, or explains in the log why none can be created yet.
-func newAuthService(ctx context.Context, cfg *config.Config, db *pgxpool.Pool) (*accounts.Service, error) {
+// newAuthService returns the service behind the API tokens.
+func newAuthService(cfg *config.Config, db *pgxpool.Pool) (*accounts.Service, error) {
 	jwtSecret := []byte(cfg.JWTSecret)
 	if len(jwtSecret) == 0 {
 		jwtSecret = make([]byte, accounts.MinJWTSecretLength)
@@ -169,69 +172,22 @@ func newAuthService(ctx context.Context, cfg *config.Config, db *pgxpool.Pool) (
 			return nil, err
 		}
 
-		slog.Warn("JWT_SECRET is not set; using a random key, so every sign-in ends when the server restarts")
+		slog.Warn("JWT_SECRET is not set; using a random key, so API tokens stop working when the server restarts")
 	}
 
-	authService, err := accounts.NewService(db, cfg.SessionTTL, jwtSecret)
-	if err != nil {
-		return nil, err
-	}
-
-	created, err := authService.EnsureAdmin(ctx, cfg.AdminUsername, cfg.AdminPassword)
-	switch {
-	case created:
-		slog.Info("no administrator existed; created ADMIN_USERNAME as one", "username", cfg.AdminUsername)
-	case errors.Is(err, accounts.ErrUsernameTaken):
-		slog.Warn("no administrator exists and ADMIN_USERNAME belongs to an existing account, which is not promoted: choose an unused ADMIN_USERNAME", "username", cfg.AdminUsername)
-	// With SSO, people can sign in without a local account, so ADMIN_PASSWORD
-	// is optional there.
-	case errors.Is(err, accounts.ErrAdminPasswordRequired) && cfg.OIDC.AdminGroup != "":
-		slog.Info("no administrator yet; members of OIDC_ADMIN_GROUP get the role at SSO sign-in", "group", cfg.OIDC.AdminGroup)
-	case errors.Is(err, accounts.ErrAdminPasswordRequired) && cfg.OIDCEnabled():
-		slog.Warn("no administrator exists, so nobody can manage users: set OIDC_ADMIN_GROUP or ADMIN_PASSWORD")
-	case err != nil:
-		return nil, err
-	}
-
-	return authService, nil
+	return accounts.NewService(db, jwtSecret)
 }
 
-// setupOIDC discovers the SSO provider, if configured, and lets authService
-// accept OIDC access tokens, if configured. The provider is nil without SSO.
-func setupOIDC(ctx context.Context, cfg *config.Config, authService *accounts.Service) (*oidc.Provider, error) {
-	var (
-		oidcProvider *oidc.Provider
-		err          error
-	)
-
-	if cfg.OIDCEnabled() {
-		discoverCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-		oidcProvider, err = oidc.NewProvider(discoverCtx, cfg.OIDC)
-
-		cancel()
-
-		if err != nil {
-			return nil, err
-		}
-
-		slog.Info("sso enabled", "issuer", cfg.OIDC.IssuerURL)
+// warnRenamed logs the configuration that is set but no longer read, so an
+// upgrade doesn't silently drop it.
+func warnRenamed(cfg *config.Config) {
+	for _, r := range cfg.Renamed {
+		slog.Warn("ignored environment variable", "variable", r)
 	}
 
-	if cfg.OIDCAccessTokensEnabled() {
-		discoverCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-		accessTokens, err := oidc.NewAccessTokens(discoverCtx, cfg.OIDC)
-
-		cancel()
-
-		if err != nil {
-			return nil, err
-		}
-
-		authService.SetOIDCAccessTokens(accessTokens)
-		slog.Info("oidc access tokens accepted", "audience", cfg.OIDC.AccessTokenAudience, "extraIssuers", cfg.OIDC.AccessTokenIssuers)
+	if cfg.OIDC.AdminGroup == "" {
+		slog.Warn("ADMIN_GROUP is not set, so the provider's groups make nobody an administrator; only existing administrators can grant the role")
 	}
-
-	return oidcProvider, nil
 }
 
 // startCleanups runs the hourly removal of expired sessions and of audit

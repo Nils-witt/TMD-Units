@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"nilswitt.dev/tmd-units/internal/domain"
 	"nilswitt.dev/tmd-units/internal/infrastructure/postgres/postgrestest"
 )
 
@@ -19,17 +18,14 @@ func TestCreateToken(t *testing.T) {
 
 	db := postgrestest.Open(t)
 
-	s, err := NewService(db, time.Hour, []byte(strings.Repeat("k", MinJWTSecretLength)))
+	s, err := NewService(db, []byte(strings.Repeat("k", MinJWTSecretLength)))
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	ctx := t.Context()
 
-	user, err := s.CreateUser(ctx, rand.Text()[:8]+"-device", "password123", false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	user := postgrestest.CreateUser(t, db, rand.Text()[:8]+"-device")
 
 	ttl := 30 * 24 * time.Hour
 
@@ -71,12 +67,6 @@ func TestCreateToken(t *testing.T) {
 		t.Errorf("unknown user: err = %v, want ErrUserNotFound", err)
 	}
 
-	// Sign-ins are not listed and can't be revoked as tokens.
-	_, _, _, err = s.Login(ctx, user.Username, "password123")
-	if err != nil {
-		t.Fatal(err)
-	}
-
 	second, secondSession, err := s.CreateToken(ctx, user.ID, "tablet", time.Hour)
 	if err != nil {
 		t.Fatal(err)
@@ -94,15 +84,6 @@ func TestCreateToken(t *testing.T) {
 
 	if !slices.Equal(names, []string{"tablet", "sensor"}) {
 		t.Fatalf("listed tokens = %q, want [tablet sensor]", names)
-	}
-
-	var loginSession domain.Session
-	if err := db.QueryRow(ctx, `SELECT id FROM sessions WHERE user_id = $1 AND NOT api_token`, user.ID).Scan(&loginSession.ID); err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err := s.RevokeToken(ctx, user.ID, loginSession.ID); !errors.Is(err, ErrTokenNotFound) {
-		t.Errorf("revoke sign-in session: err = %v, want ErrTokenNotFound", err)
 	}
 
 	if _, err := s.RevokeToken(ctx, user.ID+1, secondSession.ID); !errors.Is(err, ErrTokenNotFound) {
@@ -123,84 +104,5 @@ func TestCreateToken(t *testing.T) {
 
 	if _, err := s.RevokeToken(ctx, user.ID, secondSession.ID); !errors.Is(err, ErrTokenNotFound) {
 		t.Errorf("revoke twice: err = %v, want ErrTokenNotFound", err)
-	}
-
-	if _, err := s.UpdateUser(ctx, user.ID, false, "new-password123"); err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err := s.UserForToken(ctx, token); !errors.Is(err, ErrInvalidSession) {
-		t.Fatalf("after password change: err = %v, want ErrInvalidSession", err)
-	}
-}
-
-func TestValidatePassword(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name     string
-		password string
-		want     error
-	}{
-		{"too short", "short", ErrPasswordTooShort},
-		{"minimum", strings.Repeat("x", MinPasswordLength), nil},
-		{"bcrypt limit", strings.Repeat("x", MaxPasswordBytes), nil},
-		{"over bcrypt limit", strings.Repeat("x", MaxPasswordBytes+1), ErrPasswordTooLong},
-		// 25 three-byte runes: few characters, but 75 bytes.
-		{"multibyte over limit", strings.Repeat("€", 25), ErrPasswordTooLong},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			if err := validatePassword(tt.password); !errors.Is(err, tt.want) {
-				t.Errorf("validatePassword() = %v, want %v", err, tt.want)
-			}
-		})
-	}
-}
-
-// TestLogout needs a scratch PostgreSQL database in TEST_DATABASE_URL (see
-// TestSyncOIDCGroups).
-func TestLogout(t *testing.T) {
-	t.Parallel()
-
-	db := postgrestest.Open(t)
-
-	s, err := NewService(db, time.Hour, []byte(strings.Repeat("k", MinJWTSecretLength)))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	ctx := t.Context()
-
-	user, err := s.CreateUser(ctx, rand.Text()[:8]+"-logout", "password123", false)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	token, _, _, err := s.Login(ctx, user.Username, "password123")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	got, err := s.Logout(ctx, token)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if got == nil || got.ID != user.ID {
-		t.Fatalf("Logout returned %+v, want user %d", got, user.ID)
-	}
-
-	if _, err := s.UserForToken(ctx, token); !errors.Is(err, ErrInvalidSession) {
-		t.Errorf("token after logout: err = %v, want ErrInvalidSession", err)
-	}
-
-	// Nothing left to end, and garbage never had a session.
-	for _, tok := range []string{token, "not-a-jwt"} {
-		if got, err := s.Logout(ctx, tok); got != nil || err != nil {
-			t.Errorf("Logout(%.10q) = %v, %v; want nil, nil", tok, got, err)
-		}
 	}
 }

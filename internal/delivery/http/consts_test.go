@@ -9,4 +9,5 @@ const (
 	headerAcceptEncoding = "Accept-Encoding"
 	unitAlpha            = "Alpha"
 	headerForwardedFor   = "X-Forwarded-For"
+	bodyNotFound         = `"not found"`
 )

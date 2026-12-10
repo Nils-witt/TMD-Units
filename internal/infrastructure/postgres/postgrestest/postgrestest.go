@@ -49,7 +49,7 @@ func Skip(t *testing.T) string {
 	return dsn
 }
 
-// CreateUser stores a user with no password who isn't an administrator.
+// CreateUser stores a user who isn't an administrator and isn't linked to the provider.
 func CreateUser(t *testing.T, db *pgxpool.Pool, username string) *domain.User {
 	t.Helper()
 
@@ -57,8 +57,8 @@ func CreateUser(t *testing.T, db *pgxpool.Pool, username string) *domain.User {
 	user := &domain.User{Username: username, CreatedAt: now, UpdatedAt: now}
 
 	err := db.QueryRow(t.Context(), `
-		INSERT INTO users (username, password_hash, is_admin, created_at, updated_at)
-		VALUES ($1, '', false, $2, $2) RETURNING id`, username, now).Scan(&user.ID)
+		INSERT INTO users (username, is_admin, created_at, updated_at)
+		VALUES ($1, false, $2, $2) RETURNING id`, username, now).Scan(&user.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

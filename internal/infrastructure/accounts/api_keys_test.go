@@ -87,7 +87,7 @@ func TestAPIKeyAuthentication(t *testing.T) {
 
 	db := postgrestest.Open(t)
 
-	s, err := NewService(db, time.Hour, []byte(strings.Repeat("k", MinJWTSecretLength)))
+	s, err := NewService(db, []byte(strings.Repeat("k", MinJWTSecretLength)))
 	if err != nil {
 		t.Fatal(err)
 	}

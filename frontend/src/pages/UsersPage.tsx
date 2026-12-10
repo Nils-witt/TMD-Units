@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Box, Button, TextField } from '@mui/material';
-import PersonAddIcon from '@mui/icons-material/PersonAdd';
+import { Box, TextField } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import type { User } from '../api/types';
 import ErrorBanner from '../components/ErrorBanner';
@@ -27,8 +26,8 @@ export default function UsersPage() {
   const [search, setSearch] = useState('');
   const [sortKey, setSortKey] = useState<UserSortKey>('username');
   const [sortDirection, setSortDirection] = useState<SortDirection>('asc');
-  // The edited user stays set while the dialog closes, so its form doesn't
-  // flip to "new user" during the exit animation.
+  // The edited user stays set while the dialog closes, so its form keeps
+  // its content during the exit animation.
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<User | null>(null);
   const [tokenDialogOpen, setTokenDialogOpen] = useState(false);
@@ -52,17 +51,14 @@ export default function UsersPage() {
     }
   };
 
-  const openDialog = (user: User | null) => {
+  const openDialog = (user: User) => {
     setEditingUser(user);
     setDialogOpen(true);
   };
 
-  const onSubmit = async ({ username, password, isAdmin }: UserFormValues) => {
-    if (editingUser) {
-      await api.updateUser(editingUser.id, { isAdmin, password });
-    } else {
-      await api.createUser({ username, password, isAdmin });
-    }
+  const onSubmit = async ({ isAdmin }: UserFormValues) => {
+    if (!editingUser) return;
+    await api.updateUser(editingUser.id, { isAdmin });
     await reloadUsers();
   };
 
@@ -102,9 +98,6 @@ export default function UsersPage() {
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
-        <Button variant="contained" startIcon={<PersonAddIcon />} onClick={() => openDialog(null)}>
-          {t('users.newUser')}
-        </Button>
       </div>
       <ErrorBanner message={error ?? loadError} />
       <UsersListCard

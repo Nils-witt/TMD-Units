@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -15,13 +16,15 @@ func TestRequireAdmin(t *testing.T) {
 	ok := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 
 	tests := []struct {
-		name string
-		user *domain.User
-		want int
+		name     string
+		user     *domain.User
+		readOnly bool
+		want     int
 	}{
-		{"no user", nil, http.StatusForbidden},
-		{"regular user", &domain.User{Username: "u"}, http.StatusForbidden},
-		{"admin", &domain.User{Username: "a", IsAdmin: true}, http.StatusOK},
+		{"no user", nil, false, http.StatusForbidden},
+		{"regular user", &domain.User{Username: "u"}, false, http.StatusForbidden},
+		{"admin", &domain.User{Username: "a", IsAdmin: true}, false, http.StatusOK},
+		{"admin with a read-only token", &domain.User{Username: "a", IsAdmin: true}, true, http.StatusForbidden},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -30,6 +33,10 @@ func TestRequireAdmin(t *testing.T) {
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
 			if tc.user != nil {
 				req = req.WithContext(context.WithValue(req.Context(), ctxKey{}, tc.user))
+			}
+
+			if tc.readOnly {
+				req = req.WithContext(context.WithValue(req.Context(), readOnlyKey{}, true))
 			}
 
 			rec := httptest.NewRecorder()
@@ -69,6 +76,60 @@ func TestTokenFromRequest(t *testing.T) {
 
 			if got := TokenFromRequest(req); got != tc.want {
 				t.Errorf("TokenFromRequest = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// fakeUsers authenticates the token "rw" as a full and "ro" as a read-only
+// user.
+type fakeUsers struct{}
+
+func (fakeUsers) Authenticate(_ context.Context, token string) (*domain.User, bool, error) {
+	switch token {
+	case "rw":
+		return &domain.User{Username: "rw"}, false, nil
+	case "ro":
+		return &domain.User{Username: "ro"}, true, nil
+	default:
+		return nil, false, errors.New("invalid token")
+	}
+}
+
+func TestRequireAuth(t *testing.T) {
+	t.Parallel()
+
+	ok := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+
+	tests := []struct {
+		name   string
+		method string
+		token  string
+		want   int
+	}{
+		{"no token", http.MethodGet, "", http.StatusUnauthorized},
+		{"invalid token", http.MethodGet, "bad", http.StatusUnauthorized},
+		{"full get", http.MethodGet, "rw", http.StatusOK},
+		{"full post", http.MethodPost, "rw", http.StatusOK},
+		{"read-only get", http.MethodGet, "ro", http.StatusOK},
+		{"read-only head", http.MethodHead, "ro", http.StatusOK},
+		{"read-only post", http.MethodPost, "ro", http.StatusForbidden},
+		{"read-only delete", http.MethodDelete, "ro", http.StatusForbidden},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			req := httptest.NewRequestWithContext(t.Context(), tc.method, "/", nil)
+			if tc.token != "" {
+				req.Header.Set("Authorization", "Bearer "+tc.token)
+			}
+
+			rec := httptest.NewRecorder()
+			RequireAuth(fakeUsers{})(ok).ServeHTTP(rec, req)
+
+			if rec.Code != tc.want {
+				t.Errorf("status = %d, want %d", rec.Code, tc.want)
 			}
 		})
 	}

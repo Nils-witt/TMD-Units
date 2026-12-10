@@ -11,7 +11,8 @@
     "edit": "Edit",
     "close": "Close",
     "actions": "Actions",
-    "loading": "Loading…"
+    "loading": "Loading…",
+    "retry": "Try again"
   },
   "nav": {
     "home": "Home",
@@ -27,22 +28,19 @@
     "sync": "Sync"
   },
   "auth": {
-    "sessionExpired": "Your session has expired. Please sign in again."
+    "sessionExpired": "Your session has expired. Please sign in again.",
+    "rejected": "This server did not accept your sign-in. Please contact an administrator.",
+    "configFailed": "The sign-in settings could not be loaded: {{error}}",
+    "accountFailed": "Your account could not be loaded: {{error}}"
+  },
+  "callback": {
+    "failed": "Sign-in could not be completed: {{error}}",
+    "backToLogin": "Back to sign-in"
   },
   "login": {
-    "usernameLabel": "Username",
-    "passwordLabel": "Password",
     "signIn": "Sign in",
     "signingIn": "Signing in…",
-    "invalidCredentials": "Invalid username or password.",
-    "loginFailed": "Login failed",
-    "or": "or",
-    "signInWith": "Sign in with {{name}}",
-    "ssoErrors": {
-      "denied": "Sign-in was cancelled or denied by the identity provider.",
-      "expired": "The sign-in took too long. Please try again.",
-      "failed": "Sign-in with SSO failed. Please try again or contact an administrator."
-    }
+    "loginFailed": "Sign-in failed: {{error}}"
   },
   "home": {
     "welcome": "Welcome, {{username}}",
@@ -66,20 +64,14 @@
   },
   "users": {
     "searchLabel": "Search users",
-    "newUser": "New user",
     "deleteUserTitle": "Delete user",
     "deleteUserMessage": "Delete user \"{{username}}\"? Their sessions end immediately."
   },
   "userDialog": {
-    "newPasswordLabel": "New password",
-    "leaveBlankHint": "Leave blank to keep the current password",
-    "ssoNoPasswordHint": "Signs in via SSO. Set a password to also allow password sign-in.",
-    "minLengthHint": "At least {{count}} characters",
     "isAdmin": "Administrator",
     "isAdminSelf": "Administrator (you can't remove your own role)",
     "isAdminManaged": "Administrator (managed by SSO groups)",
-    "editTitle": "Edit {{name}}",
-    "newTitle": "New user"
+    "editTitle": "Edit {{name}}"
   },
   "tokenDialog": {
     "title": "API tokens of {{name}}",
@@ -127,7 +119,6 @@
   "userRow": {
     "you": "you",
     "sso": "SSO",
-    "password": "Password",
     "admin": "Administrator",
     "user": "User",
     "cantDeleteSelf": "You can't delete your own account",

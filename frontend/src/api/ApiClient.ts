@@ -2,23 +2,21 @@
 // (the access token, JSON bodies, error mapping) and one typed method per
 // endpoint, so callers never build URLs or serialize bodies themselves.
 //
-// Every request carries the stored access token as a Bearer header; a 401 is
-// reported through `onSessionExpired`.
+// Every request carries the session's access token as a Bearer header. On a
+// 401 the session is renewed (with the provider's refresh token, see
+// ApiClientOptions.refreshSession) and the request retried once; if that is
+// not possible the 401 is reported through `onSessionExpired`.
 
-import { getToken } from './tokenStore';
 import type {
   ApiKey,
   ApiToken,
   AuditLogEntry,
   AuditLogQuery,
-  AuthMethods,
   CreateApiKeyInput,
   CreateTokenInput,
-  CreateUserInput,
   CreatedApiToken,
   Group,
   InstanceInfo,
-  LoginResponse,
   PositionHistoryEntry,
   PositionInput,
   Settings,
@@ -26,6 +24,7 @@ import type {
   SyncLogEntry,
   SyncRemote,
   SyncRemoteInput,
+  UIConfig,
   Unit,
   UnitAlarm,
   UnitImportResult,
@@ -47,31 +46,73 @@ export class ApiError extends Error {
 }
 
 export interface ApiClientOptions {
-  /** Called when the server rejects the access token. */
+  /** The current access token. Read on every request, so a renewed token is
+   * picked up without recreating the client. */
+  getToken: () => string | null;
+  /** Renews the access token after a 401. Resolves true if a new token is
+   * in place, false if the session can't be renewed; rejects on a transient
+   * failure (offline, the provider unreachable), which leaves the session
+   * alone. */
+  refreshSession?: () => Promise<boolean>;
+  /** Called when the server rejects the session and it can't be renewed. */
   onSessionExpired?: () => void;
+}
+
+/** GET /ui-config: the provider the UI signs in at, needed before anyone can
+ * sign in. */
+export async function fetchUIConfig(): Promise<UIConfig> {
+  let res: Response;
+  try {
+    res = await fetch('/ui-config');
+  } catch {
+    throw new ApiError('network error');
+  }
+  if (!res.ok) {
+    throw new ApiError(`loading the sign-in settings failed with status ${res.status}`, res.status);
+  }
+  return (await res.json()) as UIConfig;
 }
 
 export class ApiClient {
   private options: ApiClientOptions;
 
-  constructor(options: ApiClientOptions = {}) {
+  constructor(options: ApiClientOptions) {
     this.options = options;
   }
 
   // ---- request plumbing --------------------------------------------------
 
-  /** Throws an ApiError carrying the server's `{"error": "..."}` message and
-   * the status on any non-OK response. */
-  private async request(path: string, init: RequestInit = {}): Promise<Response> {
+  private async fetchAuthorized(
+    path: string,
+    init: RequestInit,
+    token: string | null,
+  ): Promise<Response> {
     const headers = new Headers(init.headers);
-    const token = getToken();
     if (token) headers.set('Authorization', `Bearer ${token}`);
-
-    let res: Response;
     try {
-      res = await fetch(path, { ...init, headers });
+      return await fetch(path, { ...init, headers });
     } catch {
       throw new ApiError('network error');
+    }
+  }
+
+  /** After a 401 for a request sent with `sentToken`: whether it is worth
+   * retrying, i.e. another request renewed the token meanwhile, or renewing
+   * it now succeeds. Rejects if renewing failed transiently. */
+  private async tokenRenewedSince(sentToken: string | null): Promise<boolean> {
+    if (this.options.getToken() !== sentToken) return true;
+    return (await this.options.refreshSession?.()) ?? false;
+  }
+
+  /** On a 401 renews the session and retries once. Throws an ApiError
+   * carrying the server's `{"error": "..."}` message and the status on any
+   * non-OK response. */
+  private async request(path: string, init: RequestInit = {}): Promise<Response> {
+    const sentToken = this.options.getToken();
+    let res = await this.fetchAuthorized(path, init, sentToken);
+
+    if (res.status === 401 && (await this.tokenRenewedSince(sentToken))) {
+      res = await this.fetchAuthorized(path, init, this.options.getToken());
     }
 
     if (!res.ok) {
@@ -107,17 +148,6 @@ export class ApiClient {
 
   // ---- auth --------------------------------------------------------------
 
-  /** POST /api/auth/login. Resolves to the access token and the user; the
-   * caller stores the token. Rejects with status 401 for wrong credentials. */
-  login(username: string, password: string): Promise<LoginResponse> {
-    return this.sendJsonForJson('/api/auth/login', 'POST', { username, password });
-  }
-
-  /** Ends the session of the stored token on the server. */
-  async logout(): Promise<void> {
-    await this.sendJson('/api/auth/logout', 'POST');
-  }
-
   /** The signed-in user, or null without a valid session. */
   async me(): Promise<User | null> {
     try {
@@ -126,16 +156,6 @@ export class ApiClient {
       if (err instanceof ApiError && err.status === 401) return null;
       throw err;
     }
-  }
-
-  /** Which sign-in options the login page offers. */
-  getAuthMethods(): Promise<AuthMethods> {
-    return this.getJson('/api/auth/methods');
-  }
-
-  /** Full-page URL that starts SSO and comes back to `redirect` afterwards. */
-  oidcLoginUrl(redirect: string): string {
-    return '/api/auth/oidc/login?redirect=' + encodeURIComponent(redirect);
   }
 
   // ---- build info ------------------------------------------------------------
@@ -154,10 +174,6 @@ export class ApiClient {
 
   listUsers(): Promise<User[]> {
     return this.getJson('/api/users');
-  }
-
-  createUser(input: CreateUserInput): Promise<User> {
-    return this.sendJsonForJson('/api/users', 'POST', input);
   }
 
   updateUser(id: number, input: UpdateUserInput): Promise<User> {
@@ -346,7 +362,7 @@ export class ApiClient {
   openUnitEvents(): WebSocket {
     const url = new URL('/api/units/events', window.location.href);
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
-    const token = getToken();
+    const token = this.options.getToken();
     return new WebSocket(url, token ? ['bearer', token] : undefined);
   }
 }

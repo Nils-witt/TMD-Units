@@ -35,17 +35,17 @@ func TestParseGroups(t *testing.T) {
 func TestAccessTokenCacheExpiry(t *testing.T) {
 	t.Parallel()
 
-	a := &AccessTokens{cache: map[[sha256.Size]byte]cachedAccessToken{}}
+	a := &AccessTokens{cache: map[[sha256.Size]byte]Cached{}}
 	short, long := sha256.Sum256([]byte("short")), sha256.Sum256([]byte("long"))
-	a.Remember(short, 1, time.Now().Add(-time.Second))
-	a.Remember(long, 2, time.Now().Add(time.Hour))
+	a.Remember(short, 1, Identity{}, time.Now().Add(-time.Second))
+	a.Remember(long, 2, Identity{Subject: "s"}, time.Now().Add(time.Hour))
 
 	if _, ok := a.Cached(short); ok {
 		t.Error("entry outlived its token")
 	}
 
-	if id, ok := a.Cached(long); !ok || id != 2 {
-		t.Errorf("cached = %d, %t; want 2, true", id, ok)
+	if e, ok := a.Cached(long); !ok || e.UserID != 2 || e.Identity.Subject != "s" {
+		t.Errorf("cached = %+v, %t; want user 2 with subject s", e, ok)
 	}
 
 	if e := a.cache[long]; time.Until(e.expires) > accessTokenCacheTTL {

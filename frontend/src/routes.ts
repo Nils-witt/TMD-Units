@@ -3,6 +3,7 @@
 // them, so a path can't drift between the two.
 export const ROUTE_SEGMENTS = {
   login: 'login',
+  callback: 'callback',
   users: 'users',
   groups: 'groups',
   auditLog: 'audit-log',
@@ -15,6 +16,7 @@ export const ROUTE_SEGMENTS = {
 export const ROUTES = {
   home: '/',
   login: `/${ROUTE_SEGMENTS.login}`,
+  callback: `/${ROUTE_SEGMENTS.callback}`,
   users: `/${ROUTE_SEGMENTS.users}`,
   groups: `/${ROUTE_SEGMENTS.groups}`,
   auditLog: `/${ROUTE_SEGMENTS.auditLog}`,

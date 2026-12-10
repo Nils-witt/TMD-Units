@@ -17,30 +17,6 @@ import (
 	"nilswitt.dev/tmd-units/internal/infrastructure/postgres"
 )
 
-// LoginOIDC signs in the account linked to id, creating it on first sign-in,
-// and replaces the account's groups with id.Groups. New accounts have no
-// password. Without group sync (id.IsAdmin nil) they are
-// not administrators, least privilege for an identity nobody has vetted yet,
-// and an administrator can promote them; with it, every sign-in applies the
-// role the provider's groups grant.
-func (s *Service) LoginOIDC(ctx context.Context, id oidc.Identity) (string, *domain.User, time.Time, error) {
-	user, err := s.userForOIDCIdentity(ctx, id)
-	if err != nil {
-		return "", nil, time.Time{}, err
-	}
-
-	if err := s.syncOIDCGroups(ctx, user, id); err != nil {
-		return "", nil, time.Time{}, err
-	}
-
-	session, err := s.createSession(ctx, domain.Session{UserID: user.ID}, s.sessionTTL)
-	if err != nil {
-		return "", nil, time.Time{}, err
-	}
-
-	return session.token, user, session.ExpiresAt, nil
-}
-
 // syncOIDCGroups makes the user a member of exactly the provider's groups,
 // creating groups seen for the first time, and with group sync of the
 // administrator role applies the role they grant.
@@ -125,7 +101,9 @@ func ensureGroups(ctx context.Context, tx pgx.Tx, names []string) ([]domain.Grou
 }
 
 // userForOIDCIdentity returns the account linked to id's subject, creating
-// it on first sign-in. The issuer is deliberately not part of the key: every
+// it on first use. New accounts are not administrators, least privilege
+// for an identity nobody has vetted yet, unless the provider's groups say
+// so (ADMIN_GROUP); an administrator can promote them. The issuer is deliberately not part of the key: every
 // trusted issuer (the login provider and any additional access-token
 // issuers) is assumed to share one subject namespace, so the same subject
 // arriving via different issuers is the same account. If more than one
@@ -156,8 +134,8 @@ func (s *Service) userForOIDCIdentity(ctx context.Context, id oidc.Identity) (*d
 		user = &domain.User{Username: username, OIDCIssuer: &id.Issuer, OIDCSubject: &id.Subject, CreatedAt: now, UpdatedAt: now}
 
 		err = s.db.QueryRow(ctx, `
-			INSERT INTO users (username, password_hash, is_admin, oidc_issuer, oidc_subject, created_at, updated_at)
-			VALUES ($1, '', false, $2, $3, $4, $4) RETURNING id`,
+			INSERT INTO users (username, is_admin, oidc_issuer, oidc_subject, created_at, updated_at)
+			VALUES ($1, false, $2, $3, $4, $4) RETURNING id`,
 			user.Username, user.OIDCIssuer, user.OIDCSubject, now).Scan(&user.ID)
 		if !postgres.IsUniqueViolation(err) || attempt == 2 {
 			break

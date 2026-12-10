@@ -6,8 +6,6 @@ export interface User {
   isAdmin: boolean;
   /** Linked to an SSO identity. */
   sso: boolean;
-  /** Can sign in with a password (SSO-only accounts can't). */
-  hasPassword: boolean;
   /** The administrator role is synced from the SSO provider's groups. */
   adminManaged: boolean;
   /** The SSO provider's groups as of the last sign-in, by name; empty for local accounts. */
@@ -16,31 +14,18 @@ export interface User {
   updatedAt: string;
 }
 
-/** Result of POST /api/auth/login. */
-export interface LoginResponse {
-  /** Access token, sent as `Authorization: Bearer <token>`. */
-  token: string;
-  tokenType: 'Bearer';
-  expiresAt: string;
-  user: User;
-}
-
-export interface AuthMethods {
-  oidc: boolean;
-  /** Label for the SSO button, e.g. the provider's name. */
-  oidcName?: string;
-}
-
-export interface CreateUserInput {
-  username: string;
-  password: string;
-  isAdmin: boolean;
+/** GET /ui-config: the OpenID provider the UI signs in at. */
+export interface UIConfig {
+  oidc: {
+    issuer: string;
+    clientId: string;
+    /** Space-separated. */
+    scope: string;
+  };
 }
 
 export interface UpdateUserInput {
   isAdmin: boolean;
-  /** Empty keeps the current password. */
-  password: string;
 }
 
 export interface CreateTokenInput {

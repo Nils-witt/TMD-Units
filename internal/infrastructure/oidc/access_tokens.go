@@ -36,15 +36,13 @@ var accessTokenAlgorithms = []jose.SignatureAlgorithm{
 	jose.EdDSA,
 }
 
-// AccessTokens authenticates API requests that present a JWT access
-// token issued by a trusted OIDC provider directly as their bearer token,
-// instead of first exchanging it for a session via the browser sign-in.
-// It verifies tokens; resolving them to accounts is the caller's.
-// tmd-kit oidcauth checks the issuer, signature (against the issuer's JWKS),
-// expiry and audience. A nil *AccessTokens is valid and never handles
-// any token, meaning direct access-token authentication is disabled.
+// AccessTokens verifies the access tokens of the trusted OIDC providers
+// that API requests present as their bearer token; resolving them to
+// accounts is the caller's. tmd-kit oidcauth checks the issuer, signature
+// (against the issuer's JWKS), expiry and audience. A nil *AccessTokens
+// handles no token.
 type AccessTokens struct {
-	verifier *oidcauth.Verifier
+	verifier Verifier
 	// issuers decides which tokens take this path at all (see Handles);
 	// the verifier checks the issuer again, against the signature.
 	issuers     map[string]bool
@@ -52,52 +50,29 @@ type AccessTokens struct {
 	adminGroup  string
 
 	mu    sync.Mutex
-	cache map[[sha256.Size]byte]cachedAccessToken
+	cache map[[sha256.Size]byte]Cached
 }
 
-type cachedAccessToken struct {
-	userID  uint
-	expires time.Time
+// Verifier verifies the providers' access tokens (oidcauth.Verifier).
+type Verifier interface {
+	Verify(ctx context.Context, rawToken string) (oidcauth.Principal, error)
 }
 
-// NewAccessTokens returns an authenticator for access tokens issued by
-// the SSO provider (cfg.IssuerURL, if set) or any of cfg.AccessTokenIssuers,
-// and issued for cfg.AccessTokenAudience. Every issuer is discovered via its
-// /.well-known/openid-configuration document. It returns nil (and nil error)
-// if no audience is set, meaning direct access-token authentication isn't
-// enabled; an audience without any issuer to trust, or issuers without an
-// audience, is a configuration error.
-func NewAccessTokens(ctx context.Context, cfg Config) (*AccessTokens, error) {
-	if cfg.AccessTokenAudience == "" {
-		if len(cfg.AccessTokenIssuers) > 0 {
-			return nil, errors.New("OIDC_ACCESS_TOKEN_ISSUERS requires OIDC_ACCESS_TOKEN_AUDIENCE to be set")
-		}
+// Cached is what a verified token resolved to, reused for a minute without
+// verifying the token again.
+type Cached struct {
+	UserID uint
+	// Identity keeps what a back-channel logout revokes the token by, and
+	// whether it may only read.
+	Identity Identity
+	expires  time.Time
+}
 
-		return nil, nil
-	}
-
-	// oidcauth refuses an issuer given twice, which used to be harmless here.
-	var issuers []string
-	for _, iss := range append([]string{cfg.IssuerURL}, cfg.AccessTokenIssuers...) {
-		if iss != "" && !slices.Contains(issuers, iss) {
-			issuers = append(issuers, iss)
-		}
-	}
-
-	if len(issuers) == 0 {
-		return nil, errors.New("OIDC_ACCESS_TOKEN_AUDIENCE requires an issuer to trust: configure SSO (OIDC_ISSUER_URL, ...) or set OIDC_ACCESS_TOKEN_ISSUERS")
-	}
-
-	verifier, err := oidcauth.New(ctx, oidcauth.Options{
-		Issuer:         issuers[0],
-		Audience:       cfg.AccessTokenAudience,
-		GroupsClaim:    cfg.GroupsClaim,
-		TrustedIssuers: issuers[1:],
-	})
-	if err != nil {
-		return nil, fmt.Errorf("init oidc access tokens: %w", err)
-	}
-
+// NewAccessTokens accepts the access tokens verifier verifies, from the
+// given issuers: every issuer verifier trusts, read-only ones included.
+// Groups are read from groupsClaim; membership of adminGroup, unless empty,
+// decides the administrator role.
+func NewAccessTokens(verifier Verifier, issuers []string, groupsClaim, adminGroup string) *AccessTokens {
 	trusted := make(map[string]bool, len(issuers))
 	for _, iss := range issuers {
 		trusted[iss] = true
@@ -106,15 +81,19 @@ func NewAccessTokens(ctx context.Context, cfg Config) (*AccessTokens, error) {
 	return &AccessTokens{
 		verifier:    verifier,
 		issuers:     trusted,
-		groupsClaim: cfg.GroupsClaim,
-		adminGroup:  cfg.AdminGroup,
-		cache:       make(map[[sha256.Size]byte]cachedAccessToken),
-	}, nil
+		groupsClaim: groupsClaim,
+		adminGroup:  adminGroup,
+		cache:       make(map[[sha256.Size]byte]Cached),
+	}
 }
 
-// Verify checks raw with the oidcauth verifier and that it isn't an ID
-// token. It returns the identity the token asserts, its expiry, and whether
-// it carries the groups claim.
+// ManagesAdminRole reports whether the provider's groups decide the
+// administrator role, so a change made in the app would be undone.
+func (a *AccessTokens) ManagesAdminRole() bool { return a != nil && a.adminGroup != "" }
+
+// Verify checks raw with the verifier and that it isn't an ID token. It
+// returns the identity the token asserts, its expiry, and whether it carries
+// the groups claim.
 func (a *AccessTokens) Verify(ctx context.Context, raw string) (Identity, time.Time, bool, error) {
 	p, err := a.verifier.Verify(ctx, raw)
 	if err != nil {
@@ -135,6 +114,9 @@ func (a *AccessTokens) Verify(ctx context.Context, raw string) (Identity, time.T
 		PreferredUsername: p.Username,
 		Email:             p.Email,
 		Groups:            []string{},
+		ReadOnly:          p.ReadOnly,
+		SID:               p.SID,
+		IssuedAt:          p.IssuedAt,
 	}
 
 	// The claim is read again rather than taken from p.Groups, so a string
@@ -162,8 +144,8 @@ func (a *AccessTokens) Verify(ctx context.Context, raw string) (Identity, time.T
 
 // Handles reports whether raw is a JWT signed with a provider's algorithm
 // whose (not yet verified) iss claim names a trusted issuer. It only decides
-// which verification path a token takes: this app's own HS256 tokens and
-// anything that isn't a JWT go to the session lookup.
+// which verification path a token takes: this app's own HS256 tokens, its
+// RS256 sync keys and anything that isn't a JWT go the other paths.
 func (a *AccessTokens) Handles(raw string) bool {
 	if a == nil {
 		return false
@@ -182,24 +164,24 @@ func (a *AccessTokens) Handles(raw string) bool {
 	return a.issuers[claims.Issuer]
 }
 
-// Cached returns the account a token with the SHA-256 key was resolved to,
-// if that is recent enough to reuse without verifying the token again.
-func (a *AccessTokens) Cached(key [sha256.Size]byte) (uint, bool) {
+// Cached returns what the token with the SHA-256 key was resolved to, if
+// that is recent enough to reuse without verifying the token again.
+func (a *AccessTokens) Cached(key [sha256.Size]byte) (Cached, bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 
 	e, ok := a.cache[key]
 	if !ok || time.Now().After(e.expires) {
-		return 0, false
+		return Cached{}, false
 	}
 
-	return e.userID, true
+	return e, true
 }
 
 // Remember caches that the token with the SHA-256 key resolved to the
-// account userID, until tokenExpiry or for accessTokenCacheTTL, whichever is
-// sooner.
-func (a *AccessTokens) Remember(key [sha256.Size]byte, userID uint, tokenExpiry time.Time) {
+// account userID with id, until tokenExpiry or for accessTokenCacheTTL,
+// whichever is sooner.
+func (a *AccessTokens) Remember(key [sha256.Size]byte, userID uint, id Identity, tokenExpiry time.Time) {
 	expires := time.Now().Add(accessTokenCacheTTL)
 	if tokenExpiry.Before(expires) {
 		expires = tokenExpiry
@@ -217,5 +199,5 @@ func (a *AccessTokens) Remember(key [sha256.Size]byte, userID uint, tokenExpiry 
 		}
 	}
 
-	a.cache[key] = cachedAccessToken{userID: userID, expires: expires}
+	a.cache[key] = Cached{UserID: userID, Identity: id, expires: expires}
 }

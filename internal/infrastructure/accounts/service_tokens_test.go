@@ -17,7 +17,7 @@ func TestReplaceServiceToken(t *testing.T) {
 
 	db := postgrestest.Open(t)
 
-	s, err := NewService(db, time.Hour, []byte(strings.Repeat("k", MinJWTSecretLength)))
+	s, err := NewService(db, []byte(strings.Repeat("k", MinJWTSecretLength)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +39,7 @@ func TestReplaceServiceToken(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if user.Username != ServiceUserPrefix+client || user.IsAdmin || user.HasPassword() || user.SSO() {
+	if user.Username != ServiceUserPrefix+client || user.IsAdmin || user.SSO() {
 		t.Fatalf("token acts as %+v, want a plain service account", user)
 	}
 
@@ -63,9 +63,12 @@ func TestReplaceServiceToken(t *testing.T) {
 		}
 	}
 
-	// A regular account under a service's name is never handed out.
+	// A provider's account under a service's name (its preferred_username
+	// can be anything) is never handed out.
 	taken := "test-" + rand.Text()[:8]
-	if _, err := s.CreateUser(ctx, ServiceUserPrefix+taken, "password123", false); err != nil {
+	if _, err := db.Exec(ctx, `
+		INSERT INTO users (username, is_admin, oidc_issuer, oidc_subject, created_at, updated_at)
+		VALUES ($1, false, 'https://issuer.example', $2, now(), now())`, ServiceUserPrefix+taken, "sub-"+taken); err != nil {
 		t.Fatal(err)
 	}
 

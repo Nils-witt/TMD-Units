@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -16,8 +17,8 @@ import (
 	"github.com/joho/godotenv"
 
 	"nilswitt.dev/tmd-kit/logging"
+	"nilswitt.dev/tmd-kit/oidcauth"
 	"nilswitt.dev/tmd-units/internal/infrastructure/accounts"
-	"nilswitt.dev/tmd-units/internal/infrastructure/oidc"
 )
 
 // Config is the server configuration.
@@ -27,17 +28,16 @@ type Config struct {
 
 	// Addr is the listen address, host:port; an empty host listens on every
 	// interface.
-	Addr        string        `env:"ADDR"         envDefault:":8080"`
-	DatabaseURL string        `env:"DATABASE_URL,required,notEmpty"`
-	SessionTTL  time.Duration `env:"SESSION_TTL"  envDefault:"24h"`
-	// JWTSecret signs access tokens. Empty means main generates a random
-	// one, so tokens stop working when the server restarts.
+	Addr        string `env:"ADDR"         envDefault:":8080"`
+	DatabaseURL string `env:"DATABASE_URL,required,notEmpty"`
+	// JWTSecret signs the API tokens issued on the Users page and to the
+	// services (discovery). Empty means main generates a random one, so
+	// those tokens stop working when the server restarts. It goes when the
+	// tokens move to tmd-kit.
 	JWTSecret string `env:"JWT_SECRET"`
-	// CookieSecure marks the short-lived SSO sign-in cookie as HTTPS-only.
-	CookieSecure bool `env:"COOKIE_SECURE" envDefault:"false"`
 
 	// InstanceName labels this deployment in the UI (page title, header,
-	// login page). Empty means the UI shows the product name.
+	// sign-in page). Empty means the UI shows the product name.
 	InstanceName string `env:"INSTANCE_NAME"`
 
 	// TrustedProxies are the reverse proxies whose X-Forwarded-For and
@@ -57,10 +57,6 @@ type Config struct {
 	// identity.
 	KeysDir string `env:"KEYS_DIR" envDefault:"./data/keys"`
 
-	// Initial admin account, created on startup if no administrator exists.
-	AdminUsername string `env:"ADMIN_USERNAME" envDefault:"admin"`
-	AdminPassword string `env:"ADMIN_PASSWORD"`
-
 	// AuditLogRetention is how long audit log entries are kept; zero keeps
 	// them forever.
 	AuditLogRetention time.Duration `env:"AUDIT_LOG_RETENTION" envDefault:"0"`
@@ -68,14 +64,70 @@ type Config struct {
 	// kept; zero keeps them forever. Each unit's newest entry is always kept.
 	PositionHistoryRetention time.Duration `env:"POSITION_HISTORY_RETENTION" envDefault:"0"`
 
-	// OIDC enables SSO login when set (see OIDCEnabled).
-	OIDC oidc.Config
-	// OIDCDisplayName labels the SSO button on the login page.
-	OIDCDisplayName string `env:"OIDC_DISPLAY_NAME" envDefault:"SSO"`
+	// OIDC is the identity provider everyone signs in at.
+	OIDC OIDC
+
+	// Logout shares the provider's back-channel logouts with the other
+	// services.
+	Logout Logout
 
 	// Discovery announces this server on the message broker and hands
 	// API tokens to the other services.
 	Discovery Discovery
+
+	// Renamed lists the variables of earlier versions that are still set,
+	// each with what replaced it. They are not read.
+	Renamed []string `env:"-"`
+}
+
+// OIDC configures the identity provider: the public client the web UI signs
+// in with (authorization code flow with PKCE), and the access tokens
+// accepted as bearer tokens, with tmd-kit's variable names.
+type OIDC struct {
+	oidcauth.Config
+
+	// Scopes is what the web UI asks the provider for.
+	Scopes []string `env:"OIDC_SCOPES" envSeparator:" " envDefault:"openid profile email offline_access"`
+	// AdminGroup, when set, makes the provider the source of truth for the
+	// administrator role: on every request with a token that lists groups,
+	// the account is an administrator exactly if it is in this group. Empty
+	// leaves the role to the administrators in the app.
+	AdminGroup string `env:"ADMIN_GROUP"`
+}
+
+// Issuers are every issuer whose access tokens are accepted: the primary,
+// the trusted and the read-only ones.
+func (o OIDC) Issuers() []string {
+	return slices.Concat([]string{o.Issuer}, o.TrustedIssuers, o.ReadOnlyIssuers)
+}
+
+// Logout shares the provider's back-channel logouts with the other services
+// over RabbitMQ (Discovery.AMQPURL). Without AMQP_URL they stay on this
+// server.
+type Logout struct {
+	Exchange string `env:"AMQP_LOGOUT_EXCHANGE" envDefault:"oidc.logout"`
+	Queue    string `env:"AMQP_LOGOUT_QUEUE"    envDefault:"oidc.logout.units"`
+	// Retention is how long a logout is remembered: longer than the
+	// provider's access tokens live.
+	Retention time.Duration `env:"OIDC_LOGOUT_RETENTION" envDefault:"24h"`
+}
+
+// renamedVars are the variables earlier versions read, with what replaced
+// them. Most are optional, so a deployment that still sets one would
+// otherwise run without them and without a word.
+var renamedVars = map[string]string{ //nolint:gosec // G101: variable names, not credentials
+	"OIDC_ISSUER_URL":            "OIDC_ISSUER",
+	"OIDC_ACCESS_TOKEN_AUDIENCE": "OIDC_AUDIENCE",
+	"OIDC_ACCESS_TOKEN_ISSUERS":  "OIDC_TRUSTED_ISSUERS or OIDC_READONLY_ISSUERS",
+	"OIDC_ADMIN_GROUP":           "ADMIN_GROUP",
+	"OIDC_EXTRA_SCOPES":          "OIDC_SCOPES, the full list",
+	"OIDC_CLIENT_SECRET":         "nothing: the web UI is a public client",
+	"OIDC_REDIRECT_URL":          "nothing: the web UI's redirect URI is <origin>/callback",
+	"OIDC_DISPLAY_NAME":          "nothing: sign-in is OIDC only",
+	"ADMIN_USERNAME":             "nothing: sign-in is OIDC only, use ADMIN_GROUP",
+	"ADMIN_PASSWORD":             "nothing: sign-in is OIDC only, use ADMIN_GROUP",
+	"SESSION_TTL":                "nothing: the provider's tokens set the session",
+	"COOKIE_SECURE":              "nothing: there are no cookies",
 }
 
 // Load reads the configuration from the environment and validates it. An
@@ -100,6 +152,7 @@ func load(environ map[string]string) (*Config, error) {
 	}
 
 	c.normalize()
+	c.Renamed = renamedIn(environ)
 
 	if err := c.Validate(); err != nil {
 		return nil, err
@@ -114,15 +167,17 @@ func (c *Config) normalize() {
 	c.CORSAllowedOrigins = trimList(c.CORSAllowedOrigins)
 
 	o := &c.OIDC
-	o.IssuerURL = strings.TrimSpace(o.IssuerURL)
+	o.Issuer = strings.TrimSpace(o.Issuer)
 	o.ClientID = strings.TrimSpace(o.ClientID)
-	o.RedirectURL = strings.TrimSpace(o.RedirectURL)
-	o.AdminGroup = strings.TrimSpace(o.AdminGroup)
+	o.Audience = strings.TrimSpace(o.Audience)
 	o.GroupsClaim = strings.TrimSpace(o.GroupsClaim)
-	o.AccessTokenAudience = strings.TrimSpace(o.AccessTokenAudience)
-	o.AccessTokenIssuers = trimList(o.AccessTokenIssuers)
-	// Scopes have always been accepted separated by commas or spaces.
-	o.ExtraScopes = strings.Fields(strings.ReplaceAll(strings.Join(o.ExtraScopes, " "), ",", " "))
+	o.TrustedIssuers = trimList(o.TrustedIssuers)
+	o.ReadOnlyIssuers = trimList(o.ReadOnlyIssuers)
+	o.Scopes = strings.Fields(strings.Join(o.Scopes, " "))
+	o.AdminGroup = strings.TrimSpace(o.AdminGroup)
+
+	c.Logout.Exchange = strings.TrimSpace(c.Logout.Exchange)
+	c.Logout.Queue = strings.TrimSpace(c.Logout.Queue)
 
 	d := &c.Discovery
 	d.AMQPURL = strings.TrimSpace(d.AMQPURL)
@@ -143,16 +198,6 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("JWT_SECRET must be at least %d bytes long", accounts.MinJWTSecretLength)
 	}
 
-	// bcrypt can't hash longer passwords. The bootstrap admin skips the
-	// password policy, so this is the only place to catch it.
-	if len(c.AdminPassword) > accounts.MaxPasswordBytes {
-		return fmt.Errorf("ADMIN_PASSWORD must be at most %d bytes long", accounts.MaxPasswordBytes)
-	}
-
-	if c.SessionTTL <= 0 {
-		return fmt.Errorf("SESSION_TTL %s must be positive", c.SessionTTL)
-	}
-
 	for name, d := range map[string]time.Duration{"AUDIT_LOG_RETENTION": c.AuditLogRetention, "POSITION_HISTORY_RETENTION": c.PositionHistoryRetention} {
 		if d < 0 {
 			return fmt.Errorf("%s %s is negative", name, d)
@@ -166,72 +211,60 @@ func (c *Config) Validate() error {
 
 	c.CORSAllowedOrigins = origins
 
-	if err := validateOIDC(c.OIDC); err != nil {
+	if err := c.OIDC.validate(); err != nil {
+		return err
+	}
+
+	if err := c.Logout.validate(); err != nil {
 		return err
 	}
 
 	return c.Discovery.validate()
 }
 
-// validateOIDC checks that SSO is either fully configured or off, and that
-// access tokens have an issuer and an audience to check.
-func validateOIDC(o oidc.Config) error {
-	sso, err := validateSSO(o)
-	if err != nil {
-		return err
+func (o OIDC) validate() error {
+	if !strings.Contains(" "+strings.Join(o.Scopes, " ")+" ", " openid ") {
+		return errors.New("OIDC_SCOPES must include openid")
 	}
 
-	// tmd-kit oidcauth checks one audience; a list used to mean any of them.
-	if strings.ContainsAny(o.AccessTokenAudience, ", ") {
-		return errors.New("OIDC_ACCESS_TOKEN_AUDIENCE takes a single audience")
+	if o.GroupsClaim == "" {
+		return errors.New("OIDC_GROUPS_CLAIM must not be empty")
 	}
 
-	if o.AccessTokenAudience == "" && len(o.AccessTokenIssuers) > 0 {
-		return errors.New("OIDC_ACCESS_TOKEN_ISSUERS requires OIDC_ACCESS_TOKEN_AUDIENCE to be set")
-	}
-
-	if o.AccessTokenAudience != "" && !sso && len(o.AccessTokenIssuers) == 0 {
-		return errors.New("OIDC_ACCESS_TOKEN_AUDIENCE requires an issuer to trust: configure SSO (OIDC_ISSUER_URL, ...) or set OIDC_ACCESS_TOKEN_ISSUERS")
+	if o.DiscoveryTimeout <= 0 {
+		return fmt.Errorf("OIDC_DISCOVERY_TIMEOUT %s must be positive", o.DiscoveryTimeout)
 	}
 
 	return nil
 }
 
-// validateSSO reports whether SSO sign-in is configured, which takes all
-// four of its settings or none.
-func validateSSO(o oidc.Config) (bool, error) {
-	set := 0
+func (l Logout) validate() error {
+	if l.Retention <= 0 {
+		return fmt.Errorf("OIDC_LOGOUT_RETENTION %s must be positive", l.Retention)
+	}
 
-	for _, v := range []string{o.IssuerURL, o.ClientID, o.ClientSecret, o.RedirectURL} {
-		if v != "" {
-			set++
+	if l.Exchange == "" || l.Queue == "" {
+		return errors.New("AMQP_LOGOUT_EXCHANGE and AMQP_LOGOUT_QUEUE must not be empty")
+	}
+
+	return nil
+}
+
+// renamedIn returns the renamed variables environ still sets, each with
+// what replaced it, sorted.
+func renamedIn(environ map[string]string) []string {
+	var found []string
+
+	for old, now := range renamedVars {
+		if _, ok := environ[old]; ok {
+			found = append(found, old+" (now "+now+")")
 		}
 	}
 
-	if set == 0 {
-		return false, nil
-	}
+	slices.Sort(found)
 
-	if set != 4 {
-		return false, errors.New("OIDC_ISSUER_URL, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET and OIDC_REDIRECT_URL must all be set to enable SSO")
-	}
-
-	// A redirect URL pointing anywhere else lands the provider's response on
-	// the single-page app, and sign-in silently never completes.
-	u, err := url.Parse(o.RedirectURL)
-	if err != nil || !u.IsAbs() || u.Path != oidc.CallbackPath {
-		return false, fmt.Errorf("OIDC_REDIRECT_URL must be <public URL>%s, got %q", oidc.CallbackPath, o.RedirectURL)
-	}
-
-	return true, nil
+	return found
 }
-
-// OIDCEnabled reports whether SSO login is configured.
-func (c *Config) OIDCEnabled() bool { return c.OIDC.IssuerURL != "" }
-
-// OIDCAccessTokensEnabled reports whether OIDC access tokens are accepted
-// directly as API bearer tokens.
-func (c *Config) OIDCAccessTokensEnabled() bool { return c.OIDC.AccessTokenAudience != "" }
 
 // normalizeOrigins checks web origins such as https://maps.example.com and
 // returns them in lower case without a trailing slash. Wildcards are

@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -27,18 +28,20 @@ import (
 type Server struct {
 	cfg  *config.Config
 	auth *accounts.Service
-	// oidc is nil when SSO is not configured.
-	oidc  *oidc.Provider
-	units *units.Service
-	audit *audit.Service
+	// accessTokens verifies the provider's tokens; it says whether the
+	// provider's groups manage the administrator role.
+	accessTokens *oidc.AccessTokens
+	// logouts receives the provider's back-channel logouts.
+	logouts LogoutReceiver
+	// providerOrigins are the OpenID providers' origins, which the web UI
+	// talks to (discovery, token and end-session endpoints).
+	providerOrigins []string
+	units           *units.Service
+	audit           *audit.Service
 	// settings are changed by administrators at runtime; the CSP follows them.
 	settings *settings.Service
 	// sync mirrors the units of other instances.
 	sync *remotesync.Manager
-	// loginFailuresByIP and loginFailuresByUser throttle password guessing
-	// (see handleLogin).
-	loginFailuresByIP   *failureLimiter
-	loginFailuresByUser *failureLimiter
 	// shutdown is closed by CloseStreams to end long-lived connections;
 	// streams tracks the ones still open.
 	shutdown     chan struct{}
@@ -46,13 +49,27 @@ type Server struct {
 	streams      sync.WaitGroup
 }
 
-// New returns a Server. oidc and syncManager may be nil.
-func New(cfg *config.Config, authService *accounts.Service, oidc *oidc.Provider, unitService *units.Service, auditService *audit.Service, settingsService *settings.Service, syncManager *remotesync.Manager) *Server {
+// Deps are the services a Server serves.
+type Deps struct {
+	Auth         *accounts.Service
+	AccessTokens *oidc.AccessTokens
+	Logouts      LogoutReceiver
+	// ProviderOrigins are the origins of the OpenID providers, allowed in
+	// the CSP's connect-src.
+	ProviderOrigins []string
+	Units           *units.Service
+	Audit           *audit.Service
+	Settings        *settings.Service
+	// Sync may be nil.
+	Sync *remotesync.Manager
+}
+
+// New returns a Server.
+func New(cfg *config.Config, d Deps) *Server {
 	return &Server{
-		cfg: cfg, auth: authService, oidc: oidc, units: unitService, audit: auditService, settings: settingsService, sync: syncManager,
-		loginFailuresByIP:   newFailureLimiter(loginFailuresPerIP, loginFailureWindow),
-		loginFailuresByUser: newFailureLimiter(loginFailuresPerUser, loginFailureWindow),
-		shutdown:            make(chan struct{}),
+		cfg: cfg, auth: d.Auth, accessTokens: d.AccessTokens, logouts: d.Logouts, providerOrigins: d.ProviderOrigins,
+		units: d.Units, audit: d.Audit, settings: d.Settings, sync: d.Sync,
+		shutdown: make(chan struct{}),
 	}
 }
 
@@ -87,8 +104,10 @@ func (s *Server) mapOrigin() string { return s.settings.Get().MapOrigin() }
 // for MapLibre's default blob workers. The WebSocket is same-origin, which
 // 'self' covers.
 // mapOrigin, unless empty, is where a configured map style (and the tiles,
-// sprites and fonts it references) is loaded from.
-func contentSecurityPolicy(mapOrigin string) string {
+// sprites and fonts it references) is loaded from. providerOrigins are the
+// OpenID providers the UI signs in at: it fetches their discovery document
+// and exchanges codes for tokens there.
+func contentSecurityPolicy(mapOrigin string, providerOrigins []string) string {
 	mapSources := "https://tile.openstreetmap.org"
 	if mapOrigin != "" {
 		mapSources += " " + mapOrigin
@@ -98,7 +117,7 @@ func contentSecurityPolicy(mapOrigin string) string {
 		"script-src 'self'; " +
 		"style-src 'self' 'unsafe-inline'; " +
 		"img-src 'self' data: blob: " + mapSources + "; " +
-		"connect-src 'self' " + mapSources + "; " +
+		"connect-src " + strings.Join(append([]string{"'self'", mapSources}, providerOrigins...), " ") + "; " +
 		"worker-src 'self' blob:; " +
 		"font-src 'self' data:; " +
 		"frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
@@ -106,10 +125,10 @@ func contentSecurityPolicy(mapOrigin string) string {
 
 // securityHeaders sets hardening headers on every response; mapOrigin is
 // read per request, as administrators can change the map style at runtime.
-func securityHeaders(mapOrigin func() string, next http.Handler) http.Handler {
+func securityHeaders(mapOrigin func() string, providerOrigins []string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
-		h.Set("Content-Security-Policy", contentSecurityPolicy(mapOrigin()))
+		h.Set("Content-Security-Policy", contentSecurityPolicy(mapOrigin(), providerOrigins))
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Referrer-Policy", "no-referrer")

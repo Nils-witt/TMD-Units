@@ -15,7 +15,7 @@ import (
 // loadWith loads the configuration from a minimal valid environment plus
 // vars, where an empty value removes the variable.
 func loadWith(vars map[string]string) (*Config, error) {
-	environ := map[string]string{envDatabaseURL: testDSN}
+	environ := map[string]string{envDatabaseURL: testDSN, envOIDCIssuer: testIssuer, envOIDCClientID: "units-ui"}
 	maps.Copy(environ, vars)
 	maps.DeleteFunc(environ, func(_, v string) bool { return v == "" })
 
@@ -30,17 +30,22 @@ func TestLoadDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if cfg.Addr != ":8080" || cfg.DatabaseURL != testDSN || cfg.SessionTTL != 24*time.Hour || cfg.KeysDir != "./data/keys" ||
-		cfg.AdminUsername != "admin" || cfg.OIDCDisplayName != "SSO" || cfg.OIDC.GroupsClaim != "groups" ||
-		cfg.CookieSecure || cfg.AuditLogRetention != 0 || cfg.PositionHistoryRetention != 0 {
+	if cfg.Addr != ":8080" || cfg.DatabaseURL != testDSN || cfg.KeysDir != "./data/keys" ||
+		cfg.OIDC.GroupsClaim != "groups" || cfg.OIDC.AdminGroup != "" || cfg.OIDC.DiscoveryTimeout != 15*time.Second ||
+		cfg.Logout.Retention != 24*time.Hour || cfg.Logout.Queue != "oidc.logout.units" ||
+		cfg.AuditLogRetention != 0 || cfg.PositionHistoryRetention != 0 || len(cfg.Renamed) != 0 {
 		t.Errorf("defaults = %+v", cfg)
+	}
+
+	if want := []string{"openid", "profile", "email", "offline_access"}; !slices.Equal(cfg.OIDC.Scopes, want) {
+		t.Errorf("scopes = %q, want %q", cfg.OIDC.Scopes, want)
 	}
 
 	if cfg.Log != (logging.Config{Level: slog.LevelInfo, Format: logging.FormatJSON}) {
 		t.Errorf("log = %+v", cfg.Log)
 	}
 
-	if cfg.OIDCEnabled() || cfg.OIDCAccessTokensEnabled() || cfg.Discovery.Enabled() {
+	if cfg.Discovery.Enabled() {
 		t.Error("an optional feature is on by default")
 	}
 }
@@ -49,18 +54,18 @@ func TestLoadRejects(t *testing.T) {
 	t.Parallel()
 
 	tests := map[string]map[string]string{
-		"no database URL":     {envDatabaseURL: ""},
-		"bare port":           {"ADDR": "8080"},
-		"short JWT secret":    {"JWT_SECRET": "short"},
-		"bad boolean":         {"COOKIE_SECURE": "yes"},
-		"bad session TTL":     {"SESSION_TTL": "a day"},
-		"zero session TTL":    {"SESSION_TTL": "0s"},
-		"negative retention":  {"AUDIT_LOG_RETENTION": "-1h"},
-		"bad trusted proxy":   {"TRUSTED_PROXIES": "10.0.0.0/8, proxy"},
-		"bad log level":       {"LOG_LEVEL": "loud"},
-		"bad log format":      {"LOG_FORMAT": "xml"},
-		"partial SSO":         {"OIDC_ISSUER_URL": testIssuer},
-		"wrong redirect path": {"OIDC_ISSUER_URL": testIssuer, "OIDC_CLIENT_ID": "c", "OIDC_CLIENT_SECRET": "s", "OIDC_REDIRECT_URL": "https://app.example/callback"},
+		"no database URL":        {envDatabaseURL: ""},
+		"bare port":              {"ADDR": "8080"},
+		"short JWT secret":       {"JWT_SECRET": "short"},
+		"negative retention":     {"AUDIT_LOG_RETENTION": "-1h"},
+		"bad trusted proxy":      {"TRUSTED_PROXIES": "10.0.0.0/8, proxy"},
+		"bad log level":          {"LOG_LEVEL": "loud"},
+		"bad log format":         {"LOG_FORMAT": "xml"},
+		"no issuer":              {envOIDCIssuer: ""},
+		"no client ID":           {envOIDCClientID: ""},
+		"scopes without openid":  {"OIDC_SCOPES": "profile email"},
+		"zero discovery timeout": {"OIDC_DISCOVERY_TIMEOUT": "0s"},
+		"zero logout retention":  {"OIDC_LOGOUT_RETENTION": "0s"},
 	}
 	for name, vars := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -87,77 +92,51 @@ func TestLoadTrustedProxies(t *testing.T) {
 	}
 }
 
-func TestLoadExtraScopes(t *testing.T) {
+func TestLoadScopes(t *testing.T) {
 	t.Parallel()
 
-	cfg, err := loadWith(map[string]string{"OIDC_EXTRA_SCOPES": "groups,offline_access  roles"})
+	cfg, err := loadWith(map[string]string{"OIDC_SCOPES": " openid  groups offline_access "})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if want := []string{"groups", "offline_access", "roles"}; !slices.Equal(cfg.OIDC.ExtraScopes, want) {
-		t.Errorf("scopes = %q, want %q", cfg.OIDC.ExtraScopes, want)
+	if want := []string{"openid", "groups", "offline_access"}; !slices.Equal(cfg.OIDC.Scopes, want) {
+		t.Errorf("scopes = %q, want %q", cfg.OIDC.Scopes, want)
 	}
 }
 
-func TestLoadOIDCAccessTokens(t *testing.T) {
+func TestLoadIssuers(t *testing.T) {
 	t.Parallel()
 
-	sso := map[string]string{
-		"OIDC_ISSUER_URL":    testIssuer,
-		"OIDC_CLIENT_ID":     "client",
-		"OIDC_CLIENT_SECRET": "secret",
-		"OIDC_REDIRECT_URL":  "https://app.example/api/auth/oidc/callback",
+	cfg, err := loadWith(map[string]string{
+		"OIDC_TRUSTED_ISSUERS":  "https://other.example",
+		"OIDC_READONLY_ISSUERS": "https://ro.example",
+		"OIDC_AUDIENCE":         " units ",
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	tests := []struct {
-		name         string
-		env          map[string]string
-		sso          bool
-		wantErr      bool
-		wantAudience string
-	}{
-		{"disabled", nil, false, false, ""},
-		{"audience with sso", map[string]string{envAccessTokenAudience: " api "}, true, false, clientAPI},
-		{"audience with extra issuer", map[string]string{envAccessTokenAudience: clientAPI, "OIDC_ACCESS_TOKEN_ISSUERS": testIssuer}, false, false, clientAPI},
-		{"several audiences", map[string]string{envAccessTokenAudience: "api,client"}, true, true, ""},
-		{"audience without issuer", map[string]string{envAccessTokenAudience: clientAPI}, false, true, ""},
-		{"issuer without audience", map[string]string{"OIDC_ACCESS_TOKEN_ISSUERS": testIssuer}, true, true, ""},
+	if want := []string{testIssuer, "https://other.example", "https://ro.example"}; !slices.Equal(cfg.OIDC.Issuers(), want) {
+		t.Errorf("issuers = %q, want %q", cfg.OIDC.Issuers(), want)
 	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
 
-			vars := maps.Clone(tc.env)
-			if vars == nil {
-				vars = map[string]string{}
-			}
-
-			if tc.sso {
-				maps.Copy(vars, sso)
-			}
-
-			cfg, err := loadWith(vars)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("err = %v, want error %t", err, tc.wantErr)
-			}
-
-			if err == nil && cfg.OIDC.AccessTokenAudience != tc.wantAudience {
-				t.Errorf("audience = %q, want %q", cfg.OIDC.AccessTokenAudience, tc.wantAudience)
-			}
-		})
+	if got := cfg.OIDC.Options().Audience; got != "units" {
+		t.Errorf("audience = %q, want units", got)
 	}
 }
 
-func TestLoadAdminPasswordLength(t *testing.T) {
+// Variables of earlier versions are reported, not read.
+func TestLoadRenamed(t *testing.T) {
 	t.Parallel()
 
-	if _, err := loadWith(map[string]string{"ADMIN_PASSWORD": strings.Repeat("x", 72)}); err != nil {
-		t.Fatalf("72 bytes: err = %v, want nil", err)
+	cfg, err := loadWith(map[string]string{"ADMIN_PASSWORD": "secret", "OIDC_ISSUER_URL": testIssuer})
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	if _, err := loadWith(map[string]string{"ADMIN_PASSWORD": strings.Repeat("x", 73)}); err == nil {
-		t.Fatal("73 bytes: err = nil, want error")
+	if len(cfg.Renamed) != 2 || !strings.HasPrefix(cfg.Renamed[0], "ADMIN_PASSWORD ") || !strings.HasPrefix(cfg.Renamed[1], "OIDC_ISSUER_URL ") {
+		t.Errorf("renamed = %q", cfg.Renamed)
 	}
 }
 
@@ -242,12 +221,15 @@ func TestLoadLogging(t *testing.T) {
 func TestLoadEmptyMeansDefault(t *testing.T) {
 	t.Parallel()
 
-	cfg, err := load(map[string]string{envDatabaseURL: testDSN, "ADDR": "", "SESSION_TTL": "", "SERVICE_TOKEN_CLIENTS": "", "OIDC_GROUPS_CLAIM": "", "AUDIT_LOG_RETENTION": "", "COOKIE_SECURE": ""})
+	cfg, err := load(map[string]string{
+		envDatabaseURL: testDSN, envOIDCIssuer: testIssuer, envOIDCClientID: "units-ui",
+		"ADDR": "", "OIDC_SCOPES": "", "SERVICE_TOKEN_CLIENTS": "", "OIDC_GROUPS_CLAIM": "", "AUDIT_LOG_RETENTION": "",
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if cfg.Addr != ":8080" || cfg.SessionTTL != 24*time.Hour || !slices.Equal(cfg.Discovery.Clients, []string{clientAPI}) || cfg.OIDC.GroupsClaim != "groups" {
+	if cfg.Addr != ":8080" || len(cfg.OIDC.Scopes) != 4 || !slices.Equal(cfg.Discovery.Clients, []string{clientAPI}) || cfg.OIDC.GroupsClaim != "groups" {
 		t.Errorf("empty values did not fall back to the defaults: %+v", cfg)
 	}
 }

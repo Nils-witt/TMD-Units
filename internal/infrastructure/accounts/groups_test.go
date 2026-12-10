@@ -5,7 +5,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"nilswitt.dev/tmd-units/internal/domain"
 	"nilswitt.dev/tmd-units/internal/infrastructure/oidc"
@@ -20,7 +19,7 @@ func TestSyncOIDCGroups(t *testing.T) {
 
 	db := postgrestest.Open(t)
 
-	s, err := NewService(db, time.Hour, []byte(strings.Repeat("k", MinJWTSecretLength)))
+	s, err := NewService(db, []byte(strings.Repeat("k", MinJWTSecretLength)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,8 +34,12 @@ func TestSyncOIDCGroups(t *testing.T) {
 	memberOf := func(want ...string) *domain.User {
 		t.Helper()
 
-		_, user, _, err := s.LoginOIDC(ctx, id)
+		user, err := s.userForOIDCIdentity(ctx, id)
 		if err != nil {
+			t.Fatal(err)
+		}
+
+		if err := s.syncOIDCGroups(ctx, user, id); err != nil {
 			t.Fatal(err)
 		}
 

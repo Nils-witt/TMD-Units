@@ -29,7 +29,6 @@ export default function UserRow({
       <TableCell>
         <Stack direction="row" spacing={0.5} useFlexGap className="user-row__chips">
           {u.sso && <Chip size="small" color="info" variant="outlined" label={t('userRow.sso')} />}
-          {u.hasPassword && <Chip size="small" variant="outlined" label={t('userRow.password')} />}
         </Stack>
       </TableCell>
       <TableCell>
