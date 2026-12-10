@@ -13,9 +13,6 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import PlaceIcon from '@mui/icons-material/Place';
-import RouteIcon from '@mui/icons-material/Route';
-import TuneIcon from '@mui/icons-material/Tune';
 import * as maplibregl from 'maplibre-gl';
 import type { StyleSpecification } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
@@ -32,6 +29,7 @@ import { fmtDate, fmtSpeed } from '../lib/format';
 import { formatTacticalName } from '../lib/tacticalName';
 import { symbolDataUrl } from '../lib/unitSymbol';
 import './MapPage.scss';
+import SymbolIcon from '../components/symbols/SymbolIcon';
 
 // MapLibre looks for its worker next to its own module, which bundling
 // moves; without it, GeoJSON sources (the GPS track) never render.
@@ -402,13 +400,13 @@ export default function MapPage() {
         {/* Synced units can only be moved on the instance they come from. */}
         <MenuItem onClick={startMoving} disabled={menu?.unit.syncedFrom != null}>
           <ListItemIcon>
-            <PlaceIcon fontSize="small" />
+            <SymbolIcon name="location_on" fontSize="small" />
           </ListItemIcon>
           <ListItemText>Set new position</ListItemText>
         </MenuItem>
         <MenuItem onClick={toggleTrack}>
           <ListItemIcon>
-            <RouteIcon fontSize="small" />
+            <SymbolIcon name="route" fontSize="small" />
           </ListItemIcon>
           <ListItemText>
             {menu?.unit.id === trackId ? 'Hide GPS history' : 'Show GPS history'}
@@ -422,7 +420,7 @@ export default function MapPage() {
         title="Map settings"
         onClick={(e) => setSettingsAnchor(e.currentTarget)}
       >
-        <TuneIcon fontSize="small" />
+        <SymbolIcon name="tune" fontSize="small" />
       </IconButton>
       <Popover
         open={settingsAnchor !== null}

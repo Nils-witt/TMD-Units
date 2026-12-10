@@ -23,3 +23,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# The icon font, subset from node_modules by scripts/subset-icon-font.mjs
+src/styles/generated/

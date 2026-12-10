@@ -15,7 +15,6 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import type { ApiToken, CreatedApiToken, TokenOwner } from '../../api/types';
 import ErrorBanner from '../ErrorBanner';
 import Modal from '../Modal';
@@ -25,6 +24,7 @@ import { useTokens } from '../../hooks/useTokens';
 import { errorMessage } from '../../lib/errors';
 import { fmtDate } from '../../lib/format';
 import './TokenDialog.scss';
+import SymbolIcon from '../symbols/SymbolIcon';
 
 const UNIT_SECONDS = { hours: 3600, days: 86400 } as const;
 type TtlUnit = keyof typeof UNIT_SECONDS | 'never';
@@ -65,7 +65,7 @@ function CreatedToken({ created }: { created: CreatedApiToken }) {
         />
         <Tooltip title={copied ? 'Copied' : 'Copy token'}>
           <IconButton aria-label="Copy token" onClick={() => void copy()}>
-            <ContentCopyIcon fontSize="small" />
+            <SymbolIcon name="content_copy" fontSize="small" />
           </IconButton>
         </Tooltip>
       </Stack>

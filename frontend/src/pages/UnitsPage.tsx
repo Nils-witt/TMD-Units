@@ -1,8 +1,5 @@
 import { useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { Alert, Box, Button, TextField } from '@mui/material';
-import AddIcon from '@mui/icons-material/Add';
-import FileDownloadIcon from '@mui/icons-material/FileDownload';
-import FileUploadIcon from '@mui/icons-material/FileUpload';
 import type { Unit, UnitImportResult } from '../api/types';
 import ErrorBanner from '../components/ErrorBanner';
 import { useApi } from '../hooks/useApi';
@@ -16,6 +13,7 @@ import UnitHistoryDialog from './units-page/UnitHistoryDialog';
 import UnitsListCard from './units-page/UnitsListCard';
 import { filterUnits, sortUnits, type UnitSortKey } from './units-page/unitSort';
 import './units-page/UnitsToolbar.scss';
+import SymbolIcon from '../components/symbols/SymbolIcon';
 
 export default function UnitsPage() {
   const api = useApi();
@@ -144,11 +142,11 @@ export default function UnitsPage() {
           onChange={(e) => setSearch(e.target.value)}
         />
         <div className="units-toolbar__actions">
-          <Button startIcon={<FileDownloadIcon />} onClick={() => void onExport()}>
+          <Button startIcon={<SymbolIcon name="download" />} onClick={() => void onExport()}>
             Export CSV
           </Button>
           <Button
-            startIcon={<FileUploadIcon />}
+            startIcon={<SymbolIcon name="upload" />}
             disabled={importing}
             onClick={() => fileInput.current?.click()}
           >
@@ -161,7 +159,11 @@ export default function UnitsPage() {
             hidden
             onChange={(e) => void onImport(e)}
           />
-          <Button variant="contained" startIcon={<AddIcon />} onClick={() => openDialog(null)}>
+          <Button
+            variant="contained"
+            startIcon={<SymbolIcon name="add" />}
+            onClick={() => openDialog(null)}
+          >
             New unit
           </Button>
         </div>

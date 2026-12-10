@@ -1,5 +1,3 @@
-import AddIcon from '@mui/icons-material/Add';
-import DeleteIcon from '@mui/icons-material/DeleteOutlined';
 import {
   Button,
   FormControlLabel,
@@ -25,6 +23,7 @@ import {
   unitAttributeTypeLabels,
 } from '../../lib/unitAttributes';
 import './UnitAttributesFields.scss';
+import SymbolIcon from '../../components/symbols/SymbolIcon';
 
 /** Edits a unit's free attributes: one row of key, type and value each. */
 export default function UnitAttributesFields({
@@ -93,7 +92,7 @@ export default function UnitAttributesFields({
                 onClick={() => onChange(value.filter((x) => x.id !== d.id))}
                 className="unit-attributes-fields__remove"
               >
-                <DeleteIcon />
+                <SymbolIcon name="delete" />
               </IconButton>
             </Tooltip>
           </Stack>
@@ -102,7 +101,7 @@ export default function UnitAttributesFields({
       <div>
         <Button
           size="small"
-          startIcon={<AddIcon />}
+          startIcon={<SymbolIcon name="add" />}
           disabled={value.length >= MAX_ATTRIBUTES}
           onClick={() => onChange([...value, newAttributeDraft()])}
         >

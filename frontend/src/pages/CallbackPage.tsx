@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router';
 import { Alert, Box, Button, Stack } from '@mui/material';
 import RouteFallback from '../components/RouteFallback';
 import { useAuth } from '../hooks/useAuth';

@@ -1,12 +1,16 @@
 import react from '@vitejs/plugin-react';
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react()],
+  resolve: {
+    alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
+  },
   build: {
-    // maplibre-gl alone is ~1 MB minified and can't be split further.
-    chunkSizeWarningLimit: 1100,
+    // maplibre-gl alone is ~1.1 MB minified and can't be split further.
+    chunkSizeWarningLimit: 1200,
     rolldownOptions: {
       output: {
         // Stable, named vendor chunks: they change only when the dependency
@@ -15,7 +19,7 @@ export default defineConfig({
           groups: [
             {
               name: 'react-vendor',
-              test: /node_modules[\\/](react|react-dom|react-router|react-router-dom|scheduler)[\\/]/,
+              test: /node_modules[\\/](react|react-dom|react-router|scheduler)[\\/]/,
             },
             {
               name: 'mui-vendor',
@@ -38,6 +42,8 @@ export default defineConfig({
     proxy: {
       '/api': { target: 'http://localhost:8080', ws: true },
       '/ui-config': 'http://localhost:8080',
+      '/health': 'http://localhost:8080',
+      '/ready': 'http://localhost:8080',
     },
   },
 });

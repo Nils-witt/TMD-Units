@@ -1,4 +1,4 @@
-import { Link, NavLink, Outlet } from 'react-router-dom';
+import { Link, NavLink, Outlet } from 'react-router';
 import {
   AppBar,
   Box,
@@ -18,9 +18,9 @@ import type { TokenOwner } from '../api/types.ts';
 import { useAuth } from '../hooks/useAuth.ts';
 import { useInstanceName } from '../hooks/useInstanceName.ts';
 import './BaseLayout.scss';
-import MenuIcon from '@mui/icons-material/Menu';
 import { useState, type MouseEvent } from 'react';
 import { ROUTES } from '../routes.ts';
+import SymbolIcon from './symbols/SymbolIcon';
 
 const SELF_TOKENS: TokenOwner = { kind: 'self' };
 
@@ -85,7 +85,7 @@ export default function BaseLayout() {
                 onClick={handleOpenNavMenu}
                 color="inherit"
               >
-                <MenuIcon />
+                <SymbolIcon name="menu" />
               </IconButton>
               <Menu
                 id="nav-menu"

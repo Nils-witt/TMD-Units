@@ -1,7 +1,6 @@
 import { useState } from 'react';
-import { Navigate, useLocation } from 'react-router-dom';
+import { Navigate, useLocation } from 'react-router';
 import { Alert, Box, Button, Container, Paper, Typography } from '@mui/material';
-import LoginIcon from '@mui/icons-material/Login';
 import { useAuth } from '../hooks/useAuth';
 import { useInstanceName } from '../hooks/useInstanceName';
 import Footer from '../components/Footer';
@@ -9,6 +8,7 @@ import RouteFallback from '../components/RouteFallback';
 import { errorMessage } from '../lib/errors';
 import './LoginPage.scss';
 import { ROUTES } from '../routes';
+import SymbolIcon from '../components/symbols/SymbolIcon';
 
 export default function LoginPage() {
   const auth = useAuth();
@@ -52,7 +52,7 @@ export default function LoginPage() {
             fullWidth
             autoFocus
             disabled={submitting}
-            startIcon={<LoginIcon />}
+            startIcon={<SymbolIcon name="login" />}
             onClick={() => void handleSignIn()}
           >
             {submitting ? 'Signing in…' : 'Sign in'}

@@ -13,7 +13,6 @@ import {
   TableRow,
   Typography,
 } from '@mui/material';
-import AddIcon from '@mui/icons-material/Add';
 import type { SyncRemote, SyncRemoteInput } from '../api/types';
 import ErrorBanner from '../components/ErrorBanner';
 import { useApi } from '../hooks/useApi';
@@ -25,6 +24,7 @@ import SyncIdentityCard from './sync-page/SyncIdentityCard';
 import SyncLogsDialog from './sync-page/SyncLogsDialog';
 import SyncRemoteDialog from './sync-page/SyncRemoteDialog';
 import './sync-page/SyncPage.scss';
+import SymbolIcon from '../components/symbols/SymbolIcon';
 
 /** How often the remotes' sync status is refreshed while the page is open. */
 const STATUS_REFRESH_MS = 10_000;
@@ -120,7 +120,11 @@ export default function SyncPage() {
         <Typography variant="h6" component="h2">
           Sync remotes
         </Typography>
-        <Button variant="contained" startIcon={<AddIcon />} onClick={() => openDialog(null)}>
+        <Button
+          variant="contained"
+          startIcon={<SymbolIcon name="add" />}
+          onClick={() => openDialog(null)}
+        >
           Add remote
         </Button>
       </div>

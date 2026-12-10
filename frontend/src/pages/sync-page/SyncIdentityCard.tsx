@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { IconButton, Paper, Stack, TextField, Tooltip, Typography } from '@mui/material';
-import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import ErrorBanner from '../../components/ErrorBanner';
 import { useSyncIdentity } from '../../hooks/useSync';
+import SymbolIcon from '../../components/symbols/SymbolIcon';
 
 function CopyField({
   label,
@@ -42,7 +42,7 @@ function CopyField({
         <Tooltip title={copied ? 'Copied' : 'Copy'}>
           <span>
             <IconButton aria-label={`Copy ${label}`} disabled={!value} onClick={() => void copy()}>
-              <ContentCopyIcon fontSize="small" />
+              <SymbolIcon name="content_copy" fontSize="small" />
             </IconButton>
           </span>
         </Tooltip>

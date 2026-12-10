@@ -33,8 +33,7 @@ export function useAuditLog(action: AuditAction | null): AuditLogData {
         }),
       initialPageParam: undefined as number | undefined,
       // A short page is the last one; otherwise continue after its oldest entry.
-      getNextPageParam: (last) =>
-        last.length < AUDIT_LOG_PAGE_SIZE ? undefined : last[last.length - 1].id,
+      getNextPageParam: (last) => (last.length < AUDIT_LOG_PAGE_SIZE ? undefined : last.at(-1)?.id),
       // New entries appear with every change, so always show the latest.
       staleTime: 0,
     });

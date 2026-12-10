@@ -1,4 +1,4 @@
-import { Navigate, Outlet, useLocation } from 'react-router-dom';
+import { Navigate, Outlet, useLocation } from 'react-router';
 import RouteFallback from '../components/RouteFallback';
 import { useAuth } from '../hooks/useAuth';
 import { ROUTES } from '../routes';

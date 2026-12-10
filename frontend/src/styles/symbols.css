@@ -1,0 +1,29 @@
+/* The rules of material-symbols/outlined.css, with the subset font of
+   scripts/subset-icon-font.mjs: the icons of
+   src/components/symbols/iconNames.ts at weight 400, grade 0 and optical size
+   24, FILL variable. The size is left to MUI's Icon (its fontSize prop), whose
+   styles come first in the cascade. */
+@font-face {
+  font-family: 'Material Symbols Outlined';
+  font-style: normal;
+  font-weight: 400;
+  font-display: block;
+  src: url('./generated/material-symbols-outlined.woff2') format('woff2');
+}
+
+.material-symbols-outlined {
+  font-family: 'Material Symbols Outlined';
+  font-weight: normal;
+  font-style: normal;
+  line-height: 1;
+  letter-spacing: normal;
+  text-transform: none;
+  display: inline-block;
+  white-space: nowrap;
+  word-wrap: normal;
+  direction: ltr;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  font-feature-settings: 'liga';
+}

@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { Button, Paper, Typography } from '@mui/material';
 import './PageNotice.scss';
 import { ROUTES } from '../routes';

@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { Box, Button, MenuItem, TextField, Typography } from '@mui/material';
-import RefreshIcon from '@mui/icons-material/Refresh';
 import { AUDIT_ACTIONS, type AuditAction } from '../api/types';
 import ErrorBanner from '../components/ErrorBanner';
 import { auditActionLabels } from '../lib/auditLog';
@@ -8,6 +7,7 @@ import { useAuditLog } from '../hooks/useAuditLog';
 import AuditLogListCard from './audit-log-page/AuditLogListCard';
 import './users-page/UsersToolbar.scss';
 import './audit-log-page/AuditLogPage.scss';
+import SymbolIcon from '../components/symbols/SymbolIcon';
 
 const ALL = 'all';
 
@@ -39,7 +39,7 @@ export default function AuditLogPage() {
         <Typography variant="body2" color="text.secondary" className="audit-log-page__notice">
           {"Position updates are not listed here; see a unit's position history."}
         </Typography>
-        <Button startIcon={<RefreshIcon />} onClick={reload} disabled={loading}>
+        <Button startIcon={<SymbolIcon name="refresh" />} onClick={reload} disabled={loading}>
           Refresh
         </Button>
       </div>
