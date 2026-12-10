@@ -7,13 +7,11 @@ import {
   DialogContentText,
   DialogTitle,
 } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import { ConfirmContext, type ConfirmFn, type ConfirmOptions } from './ConfirmContext.ts';
 
 /** Renders one shared confirmation dialog for `useConfirm()` callers,
  * replacing the browser's blocking `window.confirm`. */
 export function ConfirmProvider({ children }: { children: ReactNode }) {
-  const { t } = useTranslation();
   // `options` outlives `open` so the text doesn't vanish during the closing
   // transition.
   const [state, setState] = useState<{ open: boolean; options: ConfirmOptions }>({
@@ -51,23 +49,21 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
         aria-labelledby="confirm-dialog-title"
         aria-describedby="confirm-dialog-message"
       >
-        <DialogTitle id="confirm-dialog-title">
-          {options.title ?? t('confirmDialog.defaultTitle')}
-        </DialogTitle>
+        <DialogTitle id="confirm-dialog-title">{options.title ?? 'Are you sure?'}</DialogTitle>
         <DialogContent>
           <DialogContentText id="confirm-dialog-message">{options.message}</DialogContentText>
         </DialogContent>
         <DialogActions>
           {/* Focus starts on Cancel so Enter can't confirm a deletion by accident. */}
           <Button autoFocus onClick={() => settle(false)}>
-            {t('confirmDialog.cancel')}
+            Cancel
           </Button>
           <Button
             variant="contained"
             color={options.destructive ? 'error' : 'primary'}
             onClick={() => settle(true)}
           >
-            {options.confirmLabel ?? t('confirmDialog.defaultConfirmLabel')}
+            {options.confirmLabel ?? 'Confirm'}
           </Button>
         </DialogActions>
       </Dialog>

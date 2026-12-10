@@ -1,18 +1,20 @@
-# Build, test and lint go-unit-mangement. Run `make` or `make help` for the targets.
+# Build, test and lint the units server (tmd-units). Run `make` or `make help` for the targets.
 #
 # frontend/embed.go embeds frontend/dist, so no Go command compiles without
 # it. Every Go target creates an empty placeholder there if it's missing, as
 # CI does, so Go-only work never needs Node. Run `make ui` (or `make ui build`)
 # for a binary with the real UI.
 
-IMAGE   ?= tmd-units:dev
-PKG     := go-unit-mangement
+IMAGE      ?= tmd-units:dev
+BUILDINFO  := nilswitt.dev/tmd-kit/buildinfo
 
 # Same build metadata as the Dockerfile and .goreleaser.yaml set. VERSION stays
-# empty unless HEAD is exactly a tag, matching an untagged release build.
-VERSION ?= $(shell git describe --tags --exact-match 2>/dev/null)
-COMMIT  ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
-LDFLAGS := -s -w -X $(PKG)/internal/version.Version=$(VERSION) -X $(PKG)/internal/version.Commit=$(COMMIT)
+# empty unless HEAD is exactly a tag, matching an untagged release build;
+# tmd-kit buildinfo reports an empty version as "dev".
+VERSION    ?= $(shell git describe --tags --exact-match 2>/dev/null)
+COMMIT     ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
+BUILD_TIME ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
+LDFLAGS    := -s -w -X $(BUILDINFO).Version=$(VERSION) -X $(BUILDINFO).Commit=$(COMMIT) -X $(BUILDINFO).BuildTime=$(BUILD_TIME)
 
 # Tool versions, pinned so local runs and CI agree. GOLANGCI_LINT_VERSION
 # must match .github/workflows/ci.yaml.
@@ -33,11 +35,11 @@ frontend/node_modules: frontend/package-lock.json
 	npm --prefix frontend ci
 	@touch $@
 
-build: frontend/dist ## Build bin/go-unit-mangement (with whatever is in frontend/dist)
-	CGO_ENABLED=0 go build -trimpath -ldflags="$(LDFLAGS)" -o bin/go-unit-mangement .
+build: frontend/dist ## Build bin/units (with whatever is in frontend/dist)
+	CGO_ENABLED=0 go build -trimpath -ldflags="$(LDFLAGS)" -o bin/ ./cmd/units
 
 run: frontend/dist ## Run the server locally (configured by environment variables)
-	go run .
+	go run ./cmd/units
 
 ui: frontend/node_modules ## Build the embedded UI into frontend/dist
 	npm --prefix frontend run build
@@ -76,7 +78,7 @@ hooks: ## Enable the versioned git hooks in .githooks/ for this clone
 	@echo "git hooks enabled (.githooks)"
 
 docker: ## Build the container image
-	docker build --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) -t $(IMAGE) .
+	docker build --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) --build-arg BUILD_TIME=$(BUILD_TIME) -t $(IMAGE) .
 
 clean: ## Remove build output and coverage
 	rm -rf bin dist coverage.out

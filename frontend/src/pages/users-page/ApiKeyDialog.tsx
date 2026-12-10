@@ -12,7 +12,6 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import type { ApiKey, CreateApiKeyInput, User } from '../../api/types';
 import ErrorBanner from '../../components/ErrorBanner';
 import Modal from '../../components/Modal';
@@ -36,17 +35,16 @@ function ApiKeysTable({
   loading: boolean;
   onDelete: (key: ApiKey) => void;
 }) {
-  const { t, i18n } = useTranslation();
   return (
     <TableContainer>
       <Table size="small">
         <TableHead>
           <TableRow>
-            <TableCell>{t('apiKeyDialog.nameLabel')}</TableCell>
-            <TableCell>{t('apiKeyDialog.idLabel')}</TableCell>
-            <TableCell>{t('apiKeyDialog.created')}</TableCell>
-            <TableCell>{t('apiKeyDialog.lastUsed')}</TableCell>
-            <TableCell>{t('common.actions')}</TableCell>
+            <TableCell>Name</TableCell>
+            <TableCell>Key ID</TableCell>
+            <TableCell>Created</TableCell>
+            <TableCell>Last used</TableCell>
+            <TableCell>Actions</TableCell>
           </TableRow>
         </TableHead>
         <TableBody>
@@ -54,18 +52,16 @@ function ApiKeysTable({
             <TableRow key={k.id} hover>
               <TableCell>{k.name}</TableCell>
               <TableCell className="api-key-dialog__mono">{k.id}</TableCell>
-              <TableCell>{fmtDate(k.createdAt, i18n.language)}</TableCell>
-              <TableCell>
-                {k.lastUsedAt ? fmtDate(k.lastUsedAt, i18n.language) : t('apiKeyDialog.never')}
-              </TableCell>
+              <TableCell>{fmtDate(k.createdAt)}</TableCell>
+              <TableCell>{k.lastUsedAt ? fmtDate(k.lastUsedAt) : 'Never'}</TableCell>
               <TableCell>
                 <Button
                   size="small"
                   color="error"
-                  aria-label={t('apiKeyDialog.deleteAria', { name: k.name })}
+                  aria-label={`Delete API key ${k.name}`}
                   onClick={() => onDelete(k)}
                 >
-                  {t('common.delete')}
+                  Delete
                 </Button>
               </TableCell>
             </TableRow>
@@ -73,7 +69,7 @@ function ApiKeysTable({
           {keys.length === 0 && (
             <TableRow>
               <TableCell colSpan={5} align="center">
-                {loading ? t('common.loading') : t('apiKeyDialog.empty')}
+                {loading ? 'Loading…' : 'No API keys'}
               </TableCell>
             </TableRow>
           )}
@@ -84,7 +80,6 @@ function ApiKeysTable({
 }
 
 function CreateApiKeyForm({ onCreate }: { onCreate: (input: CreateApiKeyInput) => Promise<void> }) {
-  const { t } = useTranslation();
   const [id, setId] = useState('');
   const [name, setName] = useState('');
   const [publicKeyPem, setPublicKeyPem] = useState('');
@@ -111,24 +106,24 @@ function CreateApiKeyForm({ onCreate }: { onCreate: (input: CreateApiKeyInput) =
 
   return (
     <Stack component="form" spacing={2} onSubmit={handleSubmit}>
-      <Typography variant="subtitle2">{t('apiKeyDialog.newKey')}</Typography>
+      <Typography variant="subtitle2">New API key</Typography>
       <ErrorBanner message={error} />
       <Stack direction="row" spacing={2} useFlexGap className="api-key-dialog__fields">
         <TextField
-          label={t('apiKeyDialog.nameLabel')}
+          label="Name"
           size="small"
           required
-          helperText={t('apiKeyDialog.nameHint')}
+          helperText="E.g. the instance using it"
           value={name}
           onChange={(e) => setName(e.target.value)}
           slotProps={{ htmlInput: { maxLength: MAX_NAME_LENGTH } }}
         />
         <TextField
-          label={t('apiKeyDialog.idLabel')}
+          label="Key ID"
           size="small"
           required
           error={idInvalid}
-          helperText={t('apiKeyDialog.idHint')}
+          helperText="A UUID; for another instance, its server UUID"
           value={id}
           onChange={(e) => setId(e.target.value)}
           className="api-key-dialog__id"
@@ -136,13 +131,13 @@ function CreateApiKeyForm({ onCreate }: { onCreate: (input: CreateApiKeyInput) =
         />
       </Stack>
       <TextField
-        label={t('apiKeyDialog.publicKeyLabel')}
+        label="Public key (PEM)"
         size="small"
         required
         multiline
         minRows={4}
         placeholder="-----BEGIN PUBLIC KEY-----"
-        helperText={t('apiKeyDialog.publicKeyHint')}
+        helperText="RSA, at least 2048 bits"
         value={publicKeyPem}
         onChange={(e) => setPublicKeyPem(e.target.value)}
         slotProps={{ htmlInput: { className: 'api-key-dialog__mono' } }}
@@ -153,7 +148,7 @@ function CreateApiKeyForm({ onCreate }: { onCreate: (input: CreateApiKeyInput) =
           variant="contained"
           disabled={submitting || idInvalid || !id.trim() || !name.trim() || !publicKeyPem.trim()}
         >
-          {t('common.create')}
+          Create
         </Button>
       </Stack>
     </Stack>
@@ -162,7 +157,6 @@ function CreateApiKeyForm({ onCreate }: { onCreate: (input: CreateApiKeyInput) =
 
 /** Mounted by the modal only while it is open, so it starts fresh each time. */
 function ApiKeyManager({ user }: { user: User }) {
-  const { t } = useTranslation();
   const api = useApi();
   const confirm = useConfirm();
   const { data: keys, loading, error: loadError, reload } = useUserApiKeys(user.id);
@@ -175,9 +169,9 @@ function ApiKeyManager({ user }: { user: User }) {
 
   const onDelete = async (key: ApiKey) => {
     const ok = await confirm({
-      title: t('apiKeyDialog.deleteTitle'),
-      message: t('apiKeyDialog.deleteMessage', { name: key.name }),
-      confirmLabel: t('common.delete'),
+      title: 'Delete API key',
+      message: `Delete API key "${key.name}"? It stops working immediately.`,
+      confirmLabel: 'Delete',
       destructive: true,
     });
     if (!ok) return;
@@ -192,7 +186,7 @@ function ApiKeyManager({ user }: { user: User }) {
 
   return (
     <Stack spacing={3} className="api-key-dialog__content">
-      <Alert severity="info">{t('apiKeyDialog.info', { name: user.username })}</Alert>
+      <Alert severity="info">{`An API key lets another program act as ${user.username} by signing its own short-lived tokens with a private key; only the public key is stored here. To let another instance of this app sync units from here, register its server UUID and public key (on its Sync page) for a user who may read units.`}</Alert>
       <ErrorBanner message={error ?? loadError} />
       <ApiKeysTable keys={keys} loading={loading} onDelete={(k) => void onDelete(k)} />
       <CreateApiKeyForm onCreate={onCreate} />
@@ -210,13 +204,8 @@ export default function ApiKeyDialog({
   user: User | null;
   onClose: () => void;
 }) {
-  const { t } = useTranslation();
   return (
-    <Modal
-      open={open}
-      title={t('apiKeyDialog.title', { name: user?.username ?? '' })}
-      onClose={onClose}
-    >
+    <Modal open={open} title={`API keys of ${user?.username ?? ''}`} onClose={onClose}>
       {user && <ApiKeyManager user={user} />}
     </Modal>
   );

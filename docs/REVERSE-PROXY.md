@@ -2,20 +2,29 @@
 
 The server speaks plain HTTP. In production, put it behind a reverse proxy
 that terminates TLS, and don't expose its port anywhere else: every request
-carries a bearer token, and the SSO callback hands a fresh sign-in token to
-the browser.
+carries a bearer token. Coming from a release with local sign-in, see
+[UPGRADING.md](UPGRADING.md#to-the-oidc-only-release) for what changed.
+
+The web UI signs in at the OpenID Connect provider itself (authorization code
+flow with PKCE) and sends the provider's access tokens; the server has no
+sign-in, callback or refresh routes of its own. The UI's own routes are
+`/callback`, where the provider sends the browser back after sign-in, and
+`/login`, where it lands after sign-out. Both are served like any other page
+of the UI.
 
 ## Must
 
-- **Terminate TLS** and redirect HTTP to HTTPS. Set `COOKIE_SECURE=true` and
-  register an `https://` `OIDC_REDIRECT_URL`
-  (`https://<host>/api/auth/oidc/callback`) at the provider.
+- **Terminate TLS** and redirect HTTP to HTTPS. Register the UI's
+  `https://<host>/callback` as the redirect URI and `https://<host>/login` as
+  the post-logout redirect URI of the `OIDC_CLIENT_ID` client with your
+  provider.
+- **Let the provider reach `POST /api/auth/backchannel-logout`**, if it sends
+  back-channel logouts: register `https://<host>/api/auth/backchannel-logout`
+  as the client's back-channel logout URI. The path needs no token.
 - **Set `X-Forwarded-For`** (or `X-Real-IP`) to the client address and list
   the proxy in `TRUSTED_PROXIES`. The client is taken from the rightmost
   `X-Forwarded-For` entry that isn't a trusted proxy; the headers are ignored
-  from anyone else. Without it, the logs show the proxy, and the password
-  sign-in throttling (10 failures in 15 minutes per IP and per username) puts
-  every client into one shared budget.
+  from anyone else. Without it, the logs and the audit log show the proxy.
 - **Pass WebSocket upgrades on `/api/units/events`** with a long idle timeout
   (e.g. 1 h). The UI, the TMD API and sync remotes keep it open to follow unit
   changes.
@@ -29,17 +38,18 @@ the browser.
 
 - Send `Strict-Transport-Security`; the server sets its own
   Content-Security-Policy but no HSTS.
-- Use `GET /api/health` as the health check.
+- Use `GET /health` as the health check, and `GET /ready` to decide whether
+  to send requests (503 while the database is unreachable or the server is
+  stopping). `GET /api/health` is gone.
 - Not cache `/api/`. The UI's hashed assets may be cached.
 
 ## Rate limiting
 
-The server only throttles failed password sign-ins. Limit by client IP on the
-proxy:
+The server has no rate limiting of its own. Limit by client IP on the proxy:
 
 | Routes | Limit |
 | --- | --- |
-| `/api/auth/login`, `/api/auth/oidc/login`, `/api/auth/oidc/callback` | Strict, e.g. 30 per minute, burst 10 |
+| `/ui-config`, `/api/auth/backchannel-logout` (no token needed) | Strict, e.g. 30 per minute, burst 10 |
 | `POST /api/units/csv` | Moderate |
 | Everything else | Generous: devices report positions often, and dispatch systems send alarms in bursts |
 
@@ -74,7 +84,7 @@ server {
     proxy_set_header Upgrade           $http_upgrade;
     proxy_set_header Connection        $connection_upgrade;
 
-    location ~ ^/api/auth/(login|oidc/) {
+    location ~ ^/(ui-config|api/auth/backchannel-logout)$ {
         limit_req zone=units_auth burst=10 nodelay;
         proxy_pass http://units:8080;
     }
@@ -99,4 +109,4 @@ server {
 
 With Traefik (as in the TMD compose stack), Traefik sets the forwarded headers
 and passes WebSockets itself; add a `rateLimit` middleware (and a stricter one
-on a separate router for `/api/auth/`) and a `headers` middleware for HSTS.
+on a separate router for `/ui-config` and `/api/auth/backchannel-logout`) and a `headers` middleware for HSTS.

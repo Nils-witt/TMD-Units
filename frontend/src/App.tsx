@@ -1,5 +1,5 @@
 import { lazy, Suspense, useMemo, useState } from 'react';
-import { Route, Routes } from 'react-router-dom';
+import { Route, Routes } from 'react-router';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { CssBaseline, StyledEngineProvider, ThemeProvider, useMediaQuery } from '@mui/material';
 import { AuthProvider } from './contexts/AuthProvider';
@@ -7,6 +7,7 @@ import ProtectedRoute from './auth/ProtectedRoute';
 import AdminOnlyRoute from './auth/AdminOnlyRoute';
 import RouteFallback from './components/RouteFallback';
 import DocumentTitle from './components/DocumentTitle';
+import CallbackPage from './pages/CallbackPage';
 import LoginPage from './pages/LoginPage';
 import NotFoundPage from './pages/NotFoundPage';
 import { createAppTheme } from './theme';
@@ -49,6 +50,7 @@ export default function App() {
                 <Suspense fallback={<RouteFallback />}>
                   <Routes>
                     <Route path={ROUTE_SEGMENTS.login} element={<LoginPage />} />
+                    <Route path={ROUTE_SEGMENTS.callback} element={<CallbackPage />} />
                     <Route element={<ProtectedRoute />}>
                       <Route element={<BaseLayout />}>
                         <Route index element={<HomePage />} />

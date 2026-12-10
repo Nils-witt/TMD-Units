@@ -7,7 +7,6 @@ import {
   TableRow,
   Typography,
 } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import type { Unit } from '../../api/types';
 import ErrorBanner from '../../components/ErrorBanner';
 import Modal from '../../components/Modal';
@@ -16,7 +15,6 @@ import { fmtDate, fmtSpeed } from '../../lib/format';
 
 /** Mounted by the modal only while it is open, so it fetches fresh each time. */
 function HistoryTable({ unit }: { unit: Unit }) {
-  const { t, i18n } = useTranslation();
   const { data: history, loading, error } = useUnitPositions(unit.id);
   return (
     <>
@@ -25,42 +23,30 @@ function HistoryTable({ unit }: { unit: Unit }) {
         <Table size="small">
           <TableHead>
             <TableRow>
-              <TableCell>{t('unitHistory.measured')}</TableCell>
-              <TableCell>{t('unitsListCard.position')}</TableCell>
-              <TableCell>{t('unitHistory.height')}</TableCell>
-              <TableCell>{t('unitHistory.accuracy')}</TableCell>
-              <TableCell>{t('unitHistory.speed')}</TableCell>
-              <TableCell>{t('unitHistory.course')}</TableCell>
-              <TableCell>{t('unitHistory.recorded')}</TableCell>
+              <TableCell>Measured</TableCell>
+              <TableCell>Position</TableCell>
+              <TableCell>Height</TableCell>
+              <TableCell>Accuracy</TableCell>
+              <TableCell>Speed</TableCell>
+              <TableCell>Course</TableCell>
+              <TableCell>Recorded</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
             {history.map((p, i) => (
               <TableRow key={`${p.recordedAt}-${i}`} hover>
-                <TableCell>{fmtDate(p.timestamp, i18n.language)}</TableCell>
+                <TableCell>{fmtDate(p.timestamp)}</TableCell>
                 <TableCell>
                   {p.lat.toFixed(6)}, {p.lon.toFixed(6)}
                 </TableCell>
+                <TableCell>{p.height != null ? `${p.height.toFixed(1)} m` : '–'}</TableCell>
+                <TableCell>{p.accuracy != null ? `±${p.accuracy.toFixed(1)} m` : '–'}</TableCell>
+                <TableCell>{p.speed != null ? `${fmtSpeed(p.speed)} km/h` : '–'}</TableCell>
+                <TableCell>{p.course != null ? `${p.course.toFixed(0)}°` : '–'}</TableCell>
                 <TableCell>
-                  {p.height != null ? t('unitRow.height', { height: p.height.toFixed(1) }) : '–'}
-                </TableCell>
-                <TableCell>
-                  {p.accuracy != null
-                    ? t('unitRow.accuracy', { accuracy: p.accuracy.toFixed(1) })
-                    : '–'}
-                </TableCell>
-                <TableCell>
-                  {p.speed != null ? t('unitRow.speed', { speed: fmtSpeed(p.speed) }) : '–'}
-                </TableCell>
-                <TableCell>
-                  {p.course != null ? t('unitRow.course', { course: p.course.toFixed(0) }) : '–'}
-                </TableCell>
-                <TableCell>
-                  {fmtDate(p.recordedAt, i18n.language)}
+                  {fmtDate(p.recordedAt)}
                   <Typography variant="caption" color="text.secondary" component="div">
-                    {t('unitRow.by', {
-                      name: p.recordedBy?.username ?? t('unitRow.deletedUser'),
-                    })}
+                    {`by ${p.recordedBy?.username ?? 'deleted user'}`}
                   </Typography>
                 </TableCell>
               </TableRow>
@@ -68,7 +54,7 @@ function HistoryTable({ unit }: { unit: Unit }) {
             {history.length === 0 && (
               <TableRow>
                 <TableCell colSpan={4} align="center">
-                  {loading ? t('common.loading') : t('unitHistory.empty')}
+                  {loading ? 'Loading…' : 'No positions recorded yet'}
                 </TableCell>
               </TableRow>
             )}
@@ -89,9 +75,8 @@ export default function UnitHistoryDialog({
   unit: Unit | null;
   onClose: () => void;
 }) {
-  const { t } = useTranslation();
   return (
-    <Modal open={open} title={t('unitHistory.title', { name: unit?.name ?? '' })} onClose={onClose}>
+    <Modal open={open} title={`Position history of ${unit?.name ?? ''}`} onClose={onClose}>
       {unit && <HistoryTable unit={unit} />}
     </Modal>
   );

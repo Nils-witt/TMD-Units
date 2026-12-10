@@ -13,7 +13,7 @@ export default function UnitSymbolIcon({
   size?: 'small' | 'large';
   tacticalName: TacticalName | null;
 }) {
-  const src = useMemo(() => symbolDataUrl(symbol, tacticalName), [symbol]);
+  const src = useMemo(() => symbolDataUrl(symbol, tacticalName), [symbol, tacticalName]);
   const className = `unit-symbol-icon unit-symbol-icon--${size}`;
   if (!src) return <span className={className} aria-hidden />;
   return <img className={className} src={src} alt="" />;

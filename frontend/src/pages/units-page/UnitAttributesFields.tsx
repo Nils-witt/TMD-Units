@@ -1,5 +1,3 @@
-import AddIcon from '@mui/icons-material/Add';
-import DeleteIcon from '@mui/icons-material/DeleteOutlined';
 import {
   Button,
   FormControlLabel,
@@ -11,7 +9,6 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import type { UnitAttributeType } from '../../api/types';
 import {
   type AttributeDraft,
@@ -22,8 +19,11 @@ import {
   MAX_ATTRIBUTES,
   newAttributeDraft,
   unitAttributeTypes,
+  attributeErrorMessages,
+  unitAttributeTypeLabels,
 } from '../../lib/unitAttributes';
 import './UnitAttributesFields.scss';
+import SymbolIcon from '../../components/symbols/SymbolIcon';
 
 /** Edits a unit's free attributes: one row of key, type and value each. */
 export default function UnitAttributesFields({
@@ -35,7 +35,6 @@ export default function UnitAttributesFields({
   errors: AttributeDraftErrors[];
   onChange: (value: AttributeDraft[]) => void;
 }) {
-  const { t } = useTranslation();
   const update = (id: number, change: Partial<AttributeDraft>) =>
     onChange(value.map((d) => (d.id === id ? { ...d, ...change } : d)));
 
@@ -43,7 +42,7 @@ export default function UnitAttributesFields({
     <Stack spacing={1.5}>
       {value.length === 0 && (
         <Typography variant="body2" color="text.secondary">
-          {t('unitAttributes.none')}
+          No attributes
         </Typography>
       )}
       {value.map((d, i) => {
@@ -58,25 +57,25 @@ export default function UnitAttributesFields({
           >
             <TextField
               size="small"
-              label={t('unitAttributes.key')}
+              label="Name"
               value={d.key}
               onChange={(e) => update(d.id, { key: e.target.value })}
               error={err.key != null}
-              helperText={err.key && t(`unitAttributes.errors.${err.key}`)}
+              helperText={err.key && attributeErrorMessages[err.key]}
               slotProps={{ htmlInput: { maxLength: MAX_ATTRIBUTE_KEY_LENGTH } }}
               className="unit-attributes-fields__key"
             />
             <TextField
               select
               size="small"
-              label={t('unitAttributes.type')}
+              label="Type"
               value={d.type}
               onChange={(e) => update(d.id, { type: e.target.value as UnitAttributeType })}
               className="unit-attributes-fields__type"
             >
               {unitAttributeTypes.map((type) => (
                 <MenuItem key={type} value={type}>
-                  {t(`unitAttributes.types.${type}`)}
+                  {unitAttributeTypeLabels[type]}
                 </MenuItem>
               ))}
             </TextField>
@@ -87,13 +86,13 @@ export default function UnitAttributesFields({
                 onChange={(change) => update(d.id, change)}
               />
             </div>
-            <Tooltip title={t('unitAttributes.remove')}>
+            <Tooltip title="Remove attribute">
               <IconButton
-                aria-label={t('unitAttributes.remove')}
+                aria-label="Remove attribute"
                 onClick={() => onChange(value.filter((x) => x.id !== d.id))}
                 className="unit-attributes-fields__remove"
               >
-                <DeleteIcon />
+                <SymbolIcon name="delete" />
               </IconButton>
             </Tooltip>
           </Stack>
@@ -102,11 +101,11 @@ export default function UnitAttributesFields({
       <div>
         <Button
           size="small"
-          startIcon={<AddIcon />}
+          startIcon={<SymbolIcon name="add" />}
           disabled={value.length >= MAX_ATTRIBUTES}
           onClick={() => onChange([...value, newAttributeDraft()])}
         >
-          {t('unitAttributes.add')}
+          Add attribute
         </Button>
       </div>
     </Stack>
@@ -122,26 +121,25 @@ function AttributeValueField({
   error: AttributeDraftErrors['value'];
   onChange: (change: Partial<AttributeDraft>) => void;
 }) {
-  const { t } = useTranslation();
   if (draft.type === 'boolean') {
     return (
       <FormControlLabel
         control={
           <Switch checked={draft.flag} onChange={(e) => onChange({ flag: e.target.checked })} />
         }
-        label={draft.flag ? t('unitAttributes.yes') : t('unitAttributes.no')}
+        label={draft.flag ? 'Yes' : 'No'}
       />
     );
   }
   const common = {
     size: 'small' as const,
     fullWidth: true,
-    label: t('unitAttributes.value'),
+    label: 'Value',
     value: draft.text,
     onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
       onChange({ text: e.target.value }),
     error: error != null,
-    helperText: error && t(`unitAttributes.errors.${error}`),
+    helperText: error && attributeErrorMessages[error],
   };
   switch (draft.type) {
     case 'number':

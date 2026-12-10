@@ -13,8 +13,6 @@ import {
   TableRow,
   Typography,
 } from '@mui/material';
-import AddIcon from '@mui/icons-material/Add';
-import { useTranslation } from 'react-i18next';
 import type { SyncRemote, SyncRemoteInput } from '../api/types';
 import ErrorBanner from '../components/ErrorBanner';
 import { useApi } from '../hooks/useApi';
@@ -26,17 +24,17 @@ import SyncIdentityCard from './sync-page/SyncIdentityCard';
 import SyncLogsDialog from './sync-page/SyncLogsDialog';
 import SyncRemoteDialog from './sync-page/SyncRemoteDialog';
 import './sync-page/SyncPage.scss';
+import SymbolIcon from '../components/symbols/SymbolIcon';
 
 /** How often the remotes' sync status is refreshed while the page is open. */
 const STATUS_REFRESH_MS = 10_000;
 
 function StatusChip({ remote }: { remote: SyncRemote }) {
-  const { t } = useTranslation();
   if (!remote.enabled) {
-    return <Chip size="small" variant="outlined" label={t('syncPage.statusDisabled')} />;
+    return <Chip size="small" variant="outlined" label="Disabled" />;
   }
   if (remote.lastSyncStatus === 'ok') {
-    return <Chip size="small" color="success" variant="outlined" label={t('syncPage.statusOk')} />;
+    return <Chip size="small" color="success" variant="outlined" label="OK" />;
   }
   if (remote.lastSyncStatus === 'error') {
     return (
@@ -45,17 +43,16 @@ function StatusChip({ remote }: { remote: SyncRemote }) {
         color="error"
         variant="outlined"
         title={remote.lastSyncError}
-        label={t('syncPage.statusError')}
+        label="Error"
       />
     );
   }
-  return <Chip size="small" variant="outlined" label={t('syncPage.statusPending')} />;
+  return <Chip size="small" variant="outlined" label="Pending" />;
 }
 
 /** Other instances whose units are mirrored here, and this instance's
  * identity for letting it sync from them. */
 export default function SyncPage() {
-  const { t, i18n } = useTranslation();
   const api = useApi();
   const confirm = useConfirm();
   const { data: remotes, loading, error: loadError, reload } = useSyncRemotes();
@@ -104,9 +101,9 @@ export default function SyncPage() {
 
   const onDelete = async (remote: SyncRemote) => {
     const ok = await confirm({
-      title: t('syncPage.deleteTitle'),
-      message: t('syncPage.deleteMessage', { name: remote.name }),
-      confirmLabel: t('common.delete'),
+      title: 'Delete sync remote',
+      message: `Delete sync remote "${remote.name}"? Its units stay here as local units.`,
+      confirmLabel: 'Delete',
       destructive: true,
     });
     if (!ok) return;
@@ -121,25 +118,31 @@ export default function SyncPage() {
       <SyncIdentityCard />
       <div className="sync-page__toolbar">
         <Typography variant="h6" component="h2">
-          {t('syncPage.remotesTitle')}
+          Sync remotes
         </Typography>
-        <Button variant="contained" startIcon={<AddIcon />} onClick={() => openDialog(null)}>
-          {t('syncPage.newRemote')}
+        <Button
+          variant="contained"
+          startIcon={<SymbolIcon name="add" />}
+          onClick={() => openDialog(null)}
+        >
+          Add remote
         </Button>
       </div>
       <Typography variant="body2" color="text.secondary">
-        {t('syncPage.remotesHelp')}
+        {
+          'Units of these instances are mirrored here and follow their changes live. Mirrored units can only be changed on their instance; deleting a remote keeps its units as local ones.'
+        }
       </Typography>
       <ErrorBanner message={error ?? loadError} />
       <TableContainer component={Paper}>
         <Table size="small">
           <TableHead>
             <TableRow>
-              <TableCell>{t('syncPage.name')}</TableCell>
-              <TableCell>{t('syncPage.baseUrl')}</TableCell>
-              <TableCell>{t('syncPage.interval')}</TableCell>
-              <TableCell>{t('syncPage.status')}</TableCell>
-              <TableCell>{t('common.actions')}</TableCell>
+              <TableCell>Name</TableCell>
+              <TableCell>URL</TableCell>
+              <TableCell>Full sync</TableCell>
+              <TableCell>Status</TableCell>
+              <TableCell>Actions</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
@@ -147,12 +150,16 @@ export default function SyncPage() {
               <TableRow key={r.id} hover>
                 <TableCell>{r.name}</TableCell>
                 <TableCell className="sync-page__mono">{r.baseUrl}</TableCell>
-                <TableCell>{t('syncPage.intervalValue', { count: r.pollIntervalSec })}</TableCell>
+                <TableCell>
+                  {r.pollIntervalSec === 1
+                    ? `every ${r.pollIntervalSec} second`
+                    : `every ${r.pollIntervalSec} seconds`}
+                </TableCell>
                 <TableCell>
                   <StatusChip remote={r} />
                   {r.lastSyncAt && (
                     <Typography variant="caption" color="text.secondary" component="div">
-                      {fmtDate(r.lastSyncAt, i18n.language)}
+                      {fmtDate(r.lastSyncAt)}
                     </Typography>
                   )}
                   {r.enabled && r.lastSyncStatus === 'error' && (
@@ -166,35 +173,35 @@ export default function SyncPage() {
                     <Button
                       size="small"
                       disabled={!r.enabled}
-                      aria-label={t('syncPage.syncNowAria', { name: r.name })}
+                      aria-label={`Sync ${r.name} now`}
                       onClick={() => void onTrigger(r)}
                     >
-                      {t('syncPage.syncNow')}
+                      Sync now
                     </Button>
                     <Button
                       size="small"
-                      aria-label={t('syncPage.logsAria', { name: r.name })}
+                      aria-label={`Sync log of ${r.name}`}
                       onClick={() => {
                         setLogsRemote(r);
                         setLogsOpen(true);
                       }}
                     >
-                      {t('syncPage.logs')}
+                      Log
                     </Button>
                     <Button
                       size="small"
-                      aria-label={t('syncPage.editAria', { name: r.name })}
+                      aria-label={`Edit ${r.name}`}
                       onClick={() => openDialog(r)}
                     >
-                      {t('common.edit')}
+                      Edit
                     </Button>
                     <Button
                       size="small"
                       color="error"
-                      aria-label={t('syncPage.deleteAria', { name: r.name })}
+                      aria-label={`Delete ${r.name}`}
                       onClick={() => void onDelete(r)}
                     >
-                      {t('common.delete')}
+                      Delete
                     </Button>
                   </Stack>
                 </TableCell>
@@ -203,7 +210,7 @@ export default function SyncPage() {
             {remotes.length === 0 && (
               <TableRow>
                 <TableCell colSpan={5} align="center">
-                  {loading ? t('common.loading') : t('syncPage.empty')}
+                  {loading ? 'Loading…' : 'No sync remotes'}
                 </TableCell>
               </TableRow>
             )}

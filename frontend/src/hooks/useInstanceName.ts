@@ -1,4 +1,3 @@
-import { useTranslation } from 'react-i18next';
 import { useApi } from './useApi';
 import { queryKeys } from '../api/queryKeys';
 import { useApiQuery } from './useApiQuery';
@@ -9,11 +8,10 @@ const NO_INSTANCE: InstanceInfo = {};
 /** The configured instance name (GET /api/instance), falling back to the
  * product name when none is set or it hasn't loaded yet. */
 export function useInstanceName(): string {
-  const { t } = useTranslation();
   const api = useApi();
   const { data } = useApiQuery(
     { queryKey: queryKeys.instance, queryFn: () => api.getInstance() },
     NO_INSTANCE,
   );
-  return data.name || t('app.name');
+  return data.name || 'Unit Management';
 }

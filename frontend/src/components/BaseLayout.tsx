@@ -1,4 +1,4 @@
-import { Link, NavLink, Outlet } from 'react-router-dom';
+import { Link, NavLink, Outlet } from 'react-router';
 import {
   AppBar,
   Box,
@@ -11,35 +11,37 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import AlarmSnackbar from './AlarmSnackbar.tsx';
 import Footer from './Footer.tsx';
-import LanguageSwitcher from './LanguageSwitcher.tsx';
+import TokenDialog from './tokens/TokenDialog.tsx';
+import type { TokenOwner } from '../api/types.ts';
 import { useAuth } from '../hooks/useAuth.ts';
 import { useInstanceName } from '../hooks/useInstanceName.ts';
 import './BaseLayout.scss';
-import MenuIcon from '@mui/icons-material/Menu';
 import { useState, type MouseEvent } from 'react';
 import { ROUTES } from '../routes.ts';
+import SymbolIcon from './symbols/SymbolIcon';
+
+const SELF_TOKENS: TokenOwner = { kind: 'self' };
 
 export default function BaseLayout() {
-  const { t } = useTranslation();
   const instanceName = useInstanceName();
   const { user, logout } = useAuth();
   const [anchorElNav, setAnchorElNav] = useState<null | HTMLElement>(null);
   const [anchorElUser, setAnchorElUser] = useState<null | HTMLElement>(null);
+  const [tokensOpen, setTokensOpen] = useState(false);
 
   const tabs: { to: string; label: string }[] = [
-    { to: ROUTES.home, label: t('nav.home') },
-    { to: ROUTES.units, label: t('nav.units') },
-    { to: ROUTES.map, label: t('nav.map') },
+    { to: ROUTES.home, label: 'Home' },
+    { to: ROUTES.units, label: 'Units' },
+    { to: ROUTES.map, label: 'Map' },
     ...(user?.isAdmin
       ? [
-          { to: ROUTES.users, label: t('nav.users') },
-          { to: ROUTES.groups, label: t('nav.groups') },
-          { to: ROUTES.auditLog, label: t('nav.auditLog') },
-          { to: ROUTES.sync, label: t('nav.sync') },
-          { to: ROUTES.settings, label: t('nav.settings') },
+          { to: ROUTES.users, label: 'Users' },
+          { to: ROUTES.groups, label: 'Groups' },
+          { to: ROUTES.auditLog, label: 'Audit log' },
+          { to: ROUTES.sync, label: 'Sync' },
+          { to: ROUTES.settings, label: 'Settings' },
         ]
       : []),
   ];
@@ -59,6 +61,11 @@ export default function BaseLayout() {
     setAnchorElUser(null);
   };
 
+  const handleOpenTokens = () => {
+    handleCloseUserMenu();
+    setTokensOpen(true);
+  };
+
   const handleLogout = () => {
     handleCloseUserMenu();
     void logout();
@@ -72,13 +79,13 @@ export default function BaseLayout() {
             <Box className="base-layout__nav-toggle">
               <IconButton
                 size="large"
-                aria-label={t('nav.openNavMenu')}
+                aria-label="Open navigation menu"
                 aria-controls="nav-menu"
                 aria-haspopup="true"
                 onClick={handleOpenNavMenu}
                 color="inherit"
               >
-                <MenuIcon />
+                <SymbolIcon name="menu" />
               </IconButton>
               <Menu
                 id="nav-menu"
@@ -132,8 +139,7 @@ export default function BaseLayout() {
               ))}
             </Box>
             <Box className="base-layout__actions">
-              <LanguageSwitcher />
-              <Tooltip title={t('nav.account')}>
+              <Tooltip title="Account">
                 <Button
                   onClick={handleOpenUserMenu}
                   aria-controls="user-menu"
@@ -158,7 +164,8 @@ export default function BaseLayout() {
                 open={Boolean(anchorElUser)}
                 onClose={handleCloseUserMenu}
               >
-                <MenuItem onClick={handleLogout}>{t('nav.logout')}</MenuItem>
+                <MenuItem onClick={handleOpenTokens}>API tokens</MenuItem>
+                <MenuItem onClick={handleLogout}>Logout</MenuItem>
               </Menu>
             </Box>
           </Toolbar>
@@ -168,6 +175,7 @@ export default function BaseLayout() {
       <Container maxWidth={false} className="base-layout__content">
         <Outlet />
       </Container>
+      <TokenDialog open={tokensOpen} owner={SELF_TOKENS} onClose={() => setTokensOpen(false)} />
       <AlarmSnackbar />
       <Footer />
     </Box>

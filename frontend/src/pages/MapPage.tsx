@@ -13,10 +13,6 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import PlaceIcon from '@mui/icons-material/Place';
-import RouteIcon from '@mui/icons-material/Route';
-import TuneIcon from '@mui/icons-material/Tune';
-import { useTranslation } from 'react-i18next';
 import * as maplibregl from 'maplibre-gl';
 import type { StyleSpecification } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
@@ -33,6 +29,7 @@ import { fmtDate, fmtSpeed } from '../lib/format';
 import { formatTacticalName } from '../lib/tacticalName';
 import { symbolDataUrl } from '../lib/unitSymbol';
 import './MapPage.scss';
+import SymbolIcon from '../components/symbols/SymbolIcon';
 
 // MapLibre looks for its worker next to its own module, which bundling
 // moves; without it, GeoJSON sources (the GPS track) never render.
@@ -162,7 +159,6 @@ function saveSymbolHeight(height: number) {
 }
 
 export default function MapPage() {
-  const { t } = useTranslation();
   const api = useApi();
   const { units, loading, error: loadError, reloadUnits } = useUnits();
   const { settings, loading: settingsLoading } = useSettings();
@@ -404,27 +400,27 @@ export default function MapPage() {
         {/* Synced units can only be moved on the instance they come from. */}
         <MenuItem onClick={startMoving} disabled={menu?.unit.syncedFrom != null}>
           <ListItemIcon>
-            <PlaceIcon fontSize="small" />
+            <SymbolIcon name="location_on" fontSize="small" />
           </ListItemIcon>
-          <ListItemText>{t('map.setPosition')}</ListItemText>
+          <ListItemText>Set new position</ListItemText>
         </MenuItem>
         <MenuItem onClick={toggleTrack}>
           <ListItemIcon>
-            <RouteIcon fontSize="small" />
+            <SymbolIcon name="route" fontSize="small" />
           </ListItemIcon>
           <ListItemText>
-            {menu?.unit.id === trackId ? t('map.hideHistory') : t('map.showHistory')}
+            {menu?.unit.id === trackId ? 'Hide GPS history' : 'Show GPS history'}
           </ListItemText>
         </MenuItem>
       </Menu>
       <IconButton
         size="small"
         className="map-page__settings-button"
-        aria-label={t('map.settings')}
-        title={t('map.settings')}
+        aria-label="Map settings"
+        title="Map settings"
         onClick={(e) => setSettingsAnchor(e.currentTarget)}
       >
-        <TuneIcon fontSize="small" />
+        <SymbolIcon name="tune" fontSize="small" />
       </IconButton>
       <Popover
         open={settingsAnchor !== null}
@@ -435,7 +431,7 @@ export default function MapPage() {
       >
         <div className="map-page__settings">
           <Typography variant="body2" id="map-symbol-size">
-            {t('map.symbolSize')}
+            Symbol size
           </Typography>
           <Slider
             size="small"
@@ -452,7 +448,9 @@ export default function MapPage() {
       {trackUnit && (
         <div className="map-page__hint map-page__hint--top">
           <Typography variant="body2">
-            {t('map.historyOf', { name: trackUnit.name, count: track.length })}
+            {track.length === 1
+              ? `GPS history of ${trackUnit.name}: ${track.length} position`
+              : `GPS history of ${trackUnit.name}: ${track.length} positions`}
           </Typography>
           <TextField
             select
@@ -461,7 +459,7 @@ export default function MapPage() {
             // Matches the text next to it.
             sx={{ '& .MuiInputBase-root': { typography: 'body2' } }}
             slotProps={{ select: { MenuProps: { container: overlayContainer } } }}
-            aria-label={t('map.historySpan')}
+            aria-label="Time span"
             value={String(trackSpan)}
             onChange={(e) =>
               changeTrackSpan(
@@ -472,26 +470,32 @@ export default function MapPage() {
             {TRACK_SPANS.map((span) => (
               <MenuItem key={String(span)} value={String(span)}>
                 {span === 'custom'
-                  ? t('map.spanCustom')
+                  ? 'Custom timeframe'
                   : span === null
-                    ? t('map.spanAll')
+                    ? 'All'
                     : span < 60
-                      ? t('map.spanMinutes', { count: span })
+                      ? span === 1
+                        ? 'Last minute'
+                        : `Last ${span} minutes`
                       : span < 24 * 60
-                        ? t('map.spanHours', { count: span / 60 })
-                        : t('map.spanDays', { count: span / (24 * 60) })}
+                        ? span / 60 === 1
+                          ? 'Last hour'
+                          : `Last ${span / 60} hours`
+                        : span / (24 * 60) === 1
+                          ? 'Last day'
+                          : `Last ${span / (24 * 60)} days`}
               </MenuItem>
             ))}
           </TextField>
           <Button size="small" onClick={() => setTrackId(null)}>
-            {t('map.hideHistory')}
+            Hide GPS history
           </Button>
           {isCustom && (
             <div className="map-page__range">
               <TextField
                 type="datetime-local"
                 size="small"
-                label={t('map.rangeFrom')}
+                label="From"
                 value={trackRange.from}
                 onChange={(e) => setTrackRange({ ...trackRange, from: e.target.value })}
                 slotProps={{ inputLabel: { shrink: true } }}
@@ -499,11 +503,11 @@ export default function MapPage() {
               <TextField
                 type="datetime-local"
                 size="small"
-                label={t('map.rangeTo')}
+                label="To"
                 value={trackRange.to}
                 onChange={(e) => setTrackRange({ ...trackRange, to: e.target.value })}
                 error={rangeInvalid}
-                helperText={rangeInvalid ? t('map.rangeInvalid') : undefined}
+                helperText={rangeInvalid ? 'Must not be before From' : undefined}
                 slotProps={{ inputLabel: { shrink: true } }}
               />
             </div>
@@ -513,16 +517,16 @@ export default function MapPage() {
       {movingUnit && (
         <div className="map-page__hint">
           <Typography variant="body2">
-            {t('map.pickPosition', { name: movingUnit.name })}
+            {`Click on the map to set the position of ${movingUnit.name}`}
           </Typography>
           <Button size="small" onClick={() => setMovingId(null)}>
-            {t('common.cancel')}
+            Cancel
           </Button>
         </div>
       )}
       {!loading && placed.length === 0 && (
         <Typography variant="body2" color="text.secondary" className="map-page__empty">
-          {t('map.empty')}
+          No unit has a position yet
         </Typography>
       )}
     </Paper>
@@ -672,21 +676,19 @@ function GpsTrack({ map, positions }: { map: maplibregl.Map; positions: Position
 }
 
 function TrackPointPopupContent({ entry }: { entry: PositionHistoryEntry }) {
-  const { t, i18n } = useTranslation();
   const { lat, lon, height, accuracy, speed, course, timestamp, recordedAt, recordedBy } = entry;
   return (
     <>
-      <strong>{fmtDate(timestamp, i18n.language)}</strong>
+      <strong>{fmtDate(timestamp)}</strong>
       <div>
         {lat.toFixed(5)}, {lon.toFixed(5)}
-        {height !== null && ` · ${t('unitRow.height', { height })}`}
-        {accuracy !== null && ` · ${t('unitRow.accuracy', { accuracy })}`}
-        {speed !== null && ` · ${t('unitRow.speed', { speed: fmtSpeed(speed) })}`}
-        {course !== null && ` · ${t('unitRow.course', { course: course.toFixed(0) })}`}
+        {height !== null && ` · ${`${height} m`}`}
+        {accuracy !== null && ` · ${`±${accuracy} m`}`}
+        {speed !== null && ` · ${`${fmtSpeed(speed)} km/h`}`}
+        {course !== null && ` · ${`${course.toFixed(0)}°`}`}
       </div>
       <div className="map-page__popup-time">
-        {t('unitHistory.recorded')}: {fmtDate(recordedAt, i18n.language)}{' '}
-        {t('unitRow.by', { name: recordedBy?.username ?? t('unitRow.deletedUser') })}
+        Recorded: {fmtDate(recordedAt)} {`by ${recordedBy?.username ?? 'deleted user'}`}
       </div>
     </>
   );
@@ -694,7 +696,6 @@ function TrackPointPopupContent({ entry }: { entry: PositionHistoryEntry }) {
 
 /** A red pin where a unit is alarmed to, with the alarm in its popup. */
 function AlarmMarker({ map, alarm }: { map: maplibregl.Map; alarm: UnitAlarm }) {
-  const { t, i18n } = useTranslation();
   const [popupContent] = useState(() => document.createElement('div'));
   const [marker] = useState(() =>
     new maplibregl.Marker({ color: ALARM_COLOR }).setPopup(
@@ -717,13 +718,11 @@ function AlarmMarker({ map, alarm }: { map: maplibregl.Map; alarm: UnitAlarm }) 
 
   return createPortal(
     <>
-      <strong>
-        {t('unitAlarms.alarm')}: {alarm.title}
-      </strong>
+      <strong>Alarm: {alarm.title}</strong>
       {alarm.address && <div>{alarm.address}</div>}
       {alarm.details && <div className="map-page__popup-details">{alarm.details}</div>}
       <div className="map-page__popup-time">
-        {fmtDate(alarm.timestamp, i18n.language)}
+        {fmtDate(alarm.timestamp)}
         {alarm.referenceId && ` · ${alarm.referenceId}`}
       </div>
     </>,
@@ -797,7 +796,6 @@ function UnitMarker({
 }
 
 function UnitPopupContent({ unit }: { unit: PlacedUnit }) {
-  const { t, i18n } = useTranslation();
   const tacticalName = formatTacticalName(unit.tacticalName);
   const { lat, lon, height, accuracy, speed, course, timestamp } = unit.position;
   return (
@@ -806,12 +804,12 @@ function UnitPopupContent({ unit }: { unit: PlacedUnit }) {
       {tacticalName && <div>{tacticalName}</div>}
       <div>
         {lat.toFixed(5)}, {lon.toFixed(5)}
-        {height !== null && ` · ${t('unitRow.height', { height })}`}
-        {accuracy !== null && ` · ${t('unitRow.accuracy', { accuracy })}`}
-        {speed !== null && ` · ${t('unitRow.speed', { speed: fmtSpeed(speed) })}`}
-        {course !== null && ` · ${t('unitRow.course', { course: course.toFixed(0) })}`}
+        {height !== null && ` · ${`${height} m`}`}
+        {accuracy !== null && ` · ${`±${accuracy} m`}`}
+        {speed !== null && ` · ${`${fmtSpeed(speed)} km/h`}`}
+        {course !== null && ` · ${`${course.toFixed(0)}°`}`}
       </div>
-      <div className="map-page__popup-time">{fmtDate(timestamp, i18n.language)}</div>
+      <div className="map-page__popup-time">{fmtDate(timestamp)}</div>
     </>
   );
 }

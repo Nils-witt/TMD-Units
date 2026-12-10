@@ -1,10 +1,10 @@
 // Every query key in one place, so what is cached (and cleared on logout) is
 // visible at a glance and two hooks can't collide on a key by accident.
 export const queryKeys = {
-  authMethods: ['auth', 'methods'] as const,
   instance: ['instance'] as const,
   users: ['users', 'list'] as const,
-  userTokens: (id: number) => ['users', 'tokens', id] as const,
+  // The signed-in user's own tokens, or a service account's by name.
+  tokens: (owner: string | null) => ['tokens', owner] as const,
   userApiKeys: (id: number) => ['users', 'apiKeys', id] as const,
   groups: ['groups', 'list'] as const,
   settings: ['settings'] as const,

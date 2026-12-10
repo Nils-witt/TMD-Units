@@ -1,5 +1,4 @@
 import { Button, Chip, Stack, TableCell, TableRow, Typography } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import type { Unit } from '../../api/types';
 import UnitSymbolIcon from '../../components/UnitSymbolIcon';
 import { fmsStatusColor } from '../../lib/fmsStatus';
@@ -22,15 +21,15 @@ export default function UnitRow({
   onAlarms: () => void;
   onDelete: () => void;
 }) {
-  const { t, i18n } = useTranslation();
   const p = u.position;
   // Synced units have no local creator or editor; the remote's aren't mirrored.
   const byName = (username: string | undefined) =>
-    username ??
-    (u.syncedFrom ? t('unitRow.syncUser', { name: u.syncedFrom.name }) : t('unitRow.deletedUser'));
+    username ?? (u.syncedFrom ? `sync from ${u.syncedFrom.name}` : 'deleted user');
   const tacticalName = formatTacticalName(u.tacticalName);
   const synced = u.syncedFrom !== null;
-  const syncedTitle = synced ? t('unitRow.syncedHint', { name: u.syncedFrom?.name }) : undefined;
+  const syncedTitle = synced
+    ? `Mirrored from ${u.syncedFrom?.name}; it can only be changed there.`
+    : undefined;
   return (
     <TableRow hover>
       <TableCell>
@@ -56,7 +55,7 @@ export default function UnitRow({
                 variant="outlined"
                 color="info"
                 title={syncedTitle}
-                label={t('unitRow.syncedFrom', { name: u.syncedFrom.name })}
+                label={`Synced from ${u.syncedFrom.name}`}
                 className="unit-row__synced"
               />
             )}
@@ -74,7 +73,7 @@ export default function UnitRow({
         </Stack>
         {u.status && (
           <Typography variant="caption" color="text.secondary" component="div">
-            {fmtDate(u.status.timestamp, i18n.language)}
+            {fmtDate(u.status.timestamp)}
           </Typography>
         )}
         <UnitRequestChips unit={u} />
@@ -83,31 +82,30 @@ export default function UnitRow({
         {p ? (
           <>
             {p.lat.toFixed(6)}, {p.lon.toFixed(6)}
-            {p.height != null && ` · ${t('unitRow.height', { height: p.height.toFixed(1) })}`}
-            {p.accuracy != null &&
-              ` · ${t('unitRow.accuracy', { accuracy: p.accuracy.toFixed(1) })}`}
-            {p.speed != null && ` · ${t('unitRow.speed', { speed: fmtSpeed(p.speed) })}`}
-            {p.course != null && ` · ${t('unitRow.course', { course: p.course.toFixed(0) })}`}
+            {p.height != null && ` · ${`${p.height.toFixed(1)} m`}`}
+            {p.accuracy != null && ` · ${`±${p.accuracy.toFixed(1)} m`}`}
+            {p.speed != null && ` · ${`${fmtSpeed(p.speed)} km/h`}`}
+            {p.course != null && ` · ${`${p.course.toFixed(0)}°`}`}
             <Typography variant="caption" color="text.secondary" component="div">
-              {fmtDate(p.timestamp, i18n.language)}
+              {fmtDate(p.timestamp)}
             </Typography>
           </>
         ) : (
           <Typography variant="body2" color="text.secondary" component="span">
-            {t('unitRow.noPosition')}
+            No position
           </Typography>
         )}
       </TableCell>
       <TableCell>
-        {fmtDate(u.updatedAt, i18n.language)}
+        {fmtDate(u.updatedAt)}
         <Typography variant="caption" color="text.secondary" component="div">
-          {t('unitRow.by', { name: byName(u.updatedBy?.username) })}
+          {`by ${byName(u.updatedBy?.username)}`}
         </Typography>
       </TableCell>
       <TableCell>
-        {fmtDate(u.createdAt, i18n.language)}
+        {fmtDate(u.createdAt)}
         <Typography variant="caption" color="text.secondary" component="div">
-          {t('unitRow.by', { name: byName(u.createdBy?.username) })}
+          {`by ${byName(u.createdBy?.username)}`}
         </Typography>
       </TableCell>
       <TableCell className="unit-row__actions">
@@ -117,33 +115,25 @@ export default function UnitRow({
             onClick={onEdit}
             disabled={synced}
             title={syncedTitle}
-            aria-label={t('unitRow.editAria', { name: u.name })}
+            aria-label={`Edit ${u.name}`}
           >
-            {t('common.edit')}
+            Edit
           </Button>
-          <Button
-            size="small"
-            onClick={onHistory}
-            aria-label={t('unitRow.historyAria', { name: u.name })}
-          >
-            {t('unitRow.history')}
+          <Button size="small" onClick={onHistory} aria-label={`Position history of ${u.name}`}>
+            History
           </Button>
-          <Button
-            size="small"
-            onClick={onAlarms}
-            aria-label={t('unitRow.alarmsAria', { name: u.name })}
-          >
-            {t('unitRow.alarms')}
+          <Button size="small" onClick={onAlarms} aria-label={`Alarms of ${u.name}`}>
+            Alarms
           </Button>
           <Button
             size="small"
             color="error"
             disabled={synced}
             title={syncedTitle}
-            aria-label={t('unitRow.deleteAria', { name: u.name })}
+            aria-label={`Delete ${u.name}`}
             onClick={onDelete}
           >
-            {t('common.delete')}
+            Delete
           </Button>
         </Stack>
       </TableCell>

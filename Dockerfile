@@ -18,21 +18,24 @@ COPY --from=frontend /src/frontend/dist ./frontend/dist
 ARG TARGETOS TARGETARCH
 ARG VERSION=
 ARG COMMIT=unknown
+ARG BUILD_TIME=
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
-    go build -trimpath -ldflags="-s -w -X go-unit-mangement/internal/version.Version=${VERSION} -X go-unit-mangement/internal/version.Commit=${COMMIT}" -o /server .
+    go build -trimpath \
+    -ldflags="-s -w -X nilswitt.dev/tmd-kit/buildinfo.Version=${VERSION} -X nilswitt.dev/tmd-kit/buildinfo.Commit=${COMMIT} -X nilswitt.dev/tmd-kit/buildinfo.BuildTime=${BUILD_TIME}" \
+    -o /units ./cmd/units
 # Keys directory owned by nonroot (distroless has no shell to create it later);
 # a fresh volume mounted at /data takes over its owner.
 RUN mkdir -p /out/data/keys
 
 FROM gcr.io/distroless/static-debian13:nonroot
 LABEL org.opencontainers.image.source="https://github.com/Nils-witt/TMD-Units"
-COPY --from=backend /server /server
+COPY --from=backend /units /units
 COPY --from=backend --chown=nonroot:nonroot /out/data /data
 EXPOSE 8080
 USER nonroot:nonroot
-# The image has no shell or curl, so the binary probes /api/health itself.
+# The image has no shell or curl, so the binary probes /health itself.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
-    CMD ["/server", "healthcheck"]
-ENTRYPOINT ["/server"]
+    CMD ["/units", "healthcheck"]
+ENTRYPOINT ["/units"]

@@ -32,3 +32,11 @@ export function formatTacticalName(name: TacticalName | null): string {
   const code = [localFunction, name.number].filter(Boolean).join('-');
   return [...words, code].filter(Boolean).join(' ');
 }
+
+export const tacticalNamePartLabels: Record<(typeof tacticalNameParts)[number], string> = {
+  organisation: 'Organization',
+  regionalAssociation: 'Regional association',
+  localAssociation: 'Local association',
+  function: 'Function',
+  number: 'Number',
+};

@@ -1,0 +1,37 @@
+import { useEffect, useRef, useState } from 'react';
+import { Link, useNavigate } from 'react-router';
+import { Alert, Box, Button, Stack } from '@mui/material';
+import RouteFallback from '../components/RouteFallback';
+import { useAuth } from '../hooks/useAuth';
+import { errorMessage } from '../lib/errors';
+import { ROUTES } from '../routes';
+
+/** Where the OpenID provider sends the user back to: trades the
+ * authorization code for tokens, then continues where they started. */
+export default function CallbackPage() {
+  const { completeLogin } = useAuth();
+  const navigate = useNavigate();
+  const [error, setError] = useState<string | null>(null);
+  // The code is single-use; StrictMode's second effect run must not redeem it again.
+  const started = useRef(false);
+
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    completeLogin()
+      .then((from) => navigate(from ?? ROUTES.home, { replace: true }))
+      .catch((err: unknown) => setError(errorMessage(err)));
+  }, [completeLogin, navigate]);
+
+  if (!error) return <RouteFallback />;
+  return (
+    <Box className="route-fallback">
+      <Stack spacing={2}>
+        <Alert severity="error">{`Sign-in could not be completed: ${error}`}</Alert>
+        <Button component={Link} to={ROUTES.login} replace>
+          Back to sign-in
+        </Button>
+      </Stack>
+    </Box>
+  );
+}

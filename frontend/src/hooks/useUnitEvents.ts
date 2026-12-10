@@ -8,7 +8,7 @@ import { useApi } from './useApi';
 const MIN_RETRY_MS = 1_000;
 
 function sameGroups(a: GroupRef[], b: GroupRef[]): boolean {
-  return a.length === b.length && a.every((g, i) => g.id === b[i].id);
+  return a.length === b.length && a.every((g, i) => g.id === b[i]?.id);
 }
 const MAX_RETRY_MS = 30_000;
 

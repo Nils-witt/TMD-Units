@@ -1,6 +1,6 @@
-# TMD-Units (go-unit-mangement)
+# TMD-Units (tmd-units)
 
-The units server of Universam: units with FMS status, status requests, positions with history, alarms, users and groups, SSO, and sync between instances. A React UI is embedded in the binary.
+The units server of Universam: units with FMS status, status requests, positions with history, alarms, users and groups from an OpenID Connect provider, and sync between instances. A React UI is embedded in the binary.
 
 <!-- BEGIN TMD SHARED: identical in every TMD repository's CLAUDE.md; change it in all of them at once. -->
 ## TMD: shared instructions
@@ -46,20 +46,26 @@ Each directory is its own Git repository with its own `main`. The TMD root does 
 
 ## This repository
 
-- `main.go` reads the configuration (`internal/config`, environment variables only), opens the database, runs the sync manager and starts `internal/server`. `discovery.go` wires service discovery (`internal/servicebus`).
-- `internal/server`: HTTP handlers on the standard library `ServeMux` (method patterns such as `GET /api/units`), one file per resource, plus CORS, rate limiting, trusted proxies and the SPA fallback.
-- `internal/database` and `internal/models`: GORM on PostgreSQL. `internal/units` is the unit domain, `internal/auth` password, session, API key and OIDC auth, `internal/remotesync` the sync remotes, `internal/serverid` and `internal/serverkey` the instance's persistent identity in `KEYS_DIR`, `internal/audit` the audit log, `internal/settings` the instance settings.
+- `cmd/units` is the command (module `nilswitt.dev/tmd-units`, binary `units`): `main.go` reads the configuration (`internal/config`: a caarlos0/env struct, from environment variables and an optional `.env`), opens the database, runs the sync manager and serves `internal/delivery/http`. `discovery.go` wires service discovery (tmd-kit `servicebus`), `auth.go` the provider (tmd-kit `oidcauth`) and back-channel logouts (tmd-kit `logout` and `logoutbus`). Logging (`LOG_LEVEL`, `LOG_FORMAT`), the probes `/health`, `/ready` and `/api/status` and the `units healthcheck` subcommand come from tmd-kit `logging` and `health`.
+- Build metadata comes from tmd-kit `buildinfo` (`-X nilswitt.dev/tmd-kit/buildinfo.{Version,Commit,BuildTime}`, set by the Makefile, the Dockerfile and GoReleaser); `GET /api/version` serves it.
+- `internal/delivery/http` (imported as `httpdelivery`): the route table on one Gin engine (`routes.go`), with the handlers, one file per resource, plus CORS, trusted proxies and the SPA fallback. Handlers stay plain `http.HandlerFunc`s that read `r.PathValue`: register them through the `routeGroup` helpers in `gin.go` (`get` also answers HEAD), in the group whose auth they need (`public`, `authed` or `admin`), not as `gin.Context` handlers. Unknown `/api/` paths, and known ones with another method, get a JSON 404 from the `NoRoute` fallback, which serves the SPA for everything else. `routes_test.go` pins this.
+- Layout (clean architecture, as in the other TMD services): `internal/domain` holds the entities and rules without I/O (the rows, tagged `db:"column"`, relations loaded by explicit queries are `db:"-"`; units, attributes, alarms, CSV, settings). `internal/usecase` holds the use cases, one package each (`units`, `settings`, `audit`, `events`, the in-process broker), with the store interfaces they need. `internal/infrastructure` holds the adapters: `postgres`, `oidc`, `accounts`, `remotesync`. `internal/delivery/http` is the HTTP adapter. Use cases import only `domain` (and `units` the `events` broker); `delivery` may import `infrastructure` where there is no use case (accounts, OIDC, sync remotes). `postgres/ports.go` checks that the stores implement the use-case interfaces.
+- `internal/infrastructure/postgres`: pgx (`pgxpool`) on PostgreSQL, the query helpers (`All`, `One`, `Column`, `Exists`, `Where`, `JSONOrNull`), the stores, and the goose migrations in `migrations/`, which `Migrate` applies on start. `00001_baseline.sql` is the schema the last GORM release left, idempotent so it adopts such a database; change the schema only with a new numbered migration, never by editing an applied one. `TestMigrateAdoptsGormSchema` checks the baseline against `testdata/schema_gorm.sql`. `postgres/postgrestest` gives other packages' database tests a migrated pool and fixtures.
+- Sign-in is OIDC only: the web UI signs in at the provider itself (oidc-client-ts, `frontend/src/api/oidc.ts`, reading `GET /ui-config`) and sends its access tokens. `internal/infrastructure/accounts`: the accounts behind those tokens (provisioning, group sync, `ADMIN_GROUP`, back-channel logout revocations), API keys, and the accounts behind tmd-kit `tokens`' API tokens (`tmd_units_api_…`: a user's by OIDC subject, a service account's `service:<name>`, provisioned on first use; `ReplaceServiceToken` for discovery; `RevokeOwner` for userbus and deleted accounts). tmd-kit's `apitoken` stores the tokens and `tokenhttp` serves their routes (`delivery/http/tokens.go`, which also audits them); there is no MCP endpoint, so no MCP tokens. `cmd/units/users.go` subscribes to userbus (`tmd.users.units`) to revoke the tokens of disabled or deleted users. `internal/infrastructure/oidc`: the access-token verifier (tmd-kit `oidcauth`) with its cache; `oidctest` fakes a provider. `postgres/provider_logouts.go` stores the back-channel logouts for tmd-kit `logout`. `internal/delivery/http/auth`: the bearer middleware (`RequireAuth` takes any `Authenticate`, and puts tmd-kit's `auth.Principal` in the context for `tokenhttp`; read-only tokens may only GET and HEAD), `RequireAdmin` (which also refuses read-only tokens) and the user in the request context.
+- `internal/infrastructure/remotesync` holds the sync remotes, tmd-kit `serverid` and `serverkey` the instance's persistent identity in `KEYS_DIR`.
 - `api/openapi.yaml`: the API description. Update it with every API change.
-- `frontend/`: Vite + React + MUI + TanStack Query + i18next + MapLibre. `go build` embeds `frontend/dist`, so build the UI first.
-- Configuration: document each new environment variable in `.env.example` and the Configuration table in `README.md`.
+- `frontend/`: Vite + React 19 + MUI + TanStack Query + react-router 8 + MapLibre, English only (no i18n library), icons from material-symbols through `SymbolIcon` (`src/components/symbols/iconNames.ts` lists them), tests with vitest. Its conventions are in `frontend/README.md`. `go build` embeds `frontend/dist`, so build the UI first.
+- Configuration: a new environment variable is a tagged field of `config.Config`; document it in `.env.example` and the Configuration table in `README.md` (one row each, with the tag's default or `required`). `internal/config/example_test.go` fails when they drift.
+- Docs: the README keeps the standard sections of every TMD repository (Features, Dependencies, Quick start, Configuration, Development, Releasing, License). Sign-in and tokens are in `docs/AUTH.md`; sync, alarms, the audit log and the route table in `docs/DOMAIN.md`; the reverse proxy in `docs/REVERSE-PROXY.md`. A change an operator has to act on (a renamed variable, a removed route, new tokens) goes into `docs/UPGRADING.md`, newest release first.
 
 ## Commands
 
 ```sh
-docker compose up -d postgres                 # local database (the DATABASE_URL default)
+cp .env.example .env                          # local settings, read by go run (DATABASE_URL is required)
+docker compose up -d postgres                 # local database (the DATABASE_URL in .env.example)
 npm --prefix frontend ci && npm --prefix frontend run build
-ADMIN_PASSWORD=change-me go run .             # :8080
-npm --prefix frontend run dev                 # UI with hot reload on :5173, proxies /api to :8080
+go run ./cmd/units                            # :8080; needs OIDC_ISSUER and OIDC_CLIENT_ID in .env
+npm --prefix frontend run dev                 # UI with hot reload on :5173, proxies /api and /ui-config to :8080
 
 make help                                     # list the targets
 make test                                     # go test -race -shuffle=on ./...
@@ -70,6 +76,6 @@ make fmt                                      # golangci-lint fmt + prettier
 go mod tidy -diff                             # CI fails if go.mod isn't tidy
 ```
 
-- Database tests skip unless `TEST_DATABASE_URL` points at a throwaway PostgreSQL; CI runs them against a PostgreSQL service. They run in parallel and keep apart by random names, so a test that touches every row (such as the history pruning or the startup migration) must stay sequential. The broker test needs `TEST_AMQP_URL`.
+- Database tests skip unless `TEST_DATABASE_URL` points at a throwaway PostgreSQL; CI runs them against a PostgreSQL service. They run in parallel and keep apart by random names, so a test that touches every row (such as the history pruning) must stay sequential. The migration tests each migrate a schema of their own. The broker test needs `TEST_AMQP_URL`.
 - The lint config is strict (`wsl_v5`, `godot`, `funlen`, `gocyclo` 13, `paralleltest`, `gosec`, `goconst`, ...). Split a function that grows too complex rather than suppressing the finding; any `//nolint` names the linter and gives a reason. Literals several tests share go into the package's `consts_test.go`.
 - `make hooks` enables the pre-commit hook in `.githooks/` (hygiene, secrets, `go mod tidy -diff`, format, lint, short tests; oxlint and Prettier when `frontend/` changed).

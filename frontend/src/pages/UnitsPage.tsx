@@ -1,9 +1,5 @@
 import { useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { Alert, Box, Button, TextField } from '@mui/material';
-import AddIcon from '@mui/icons-material/Add';
-import FileDownloadIcon from '@mui/icons-material/FileDownload';
-import FileUploadIcon from '@mui/icons-material/FileUpload';
-import { useTranslation } from 'react-i18next';
 import type { Unit, UnitImportResult } from '../api/types';
 import ErrorBanner from '../components/ErrorBanner';
 import { useApi } from '../hooks/useApi';
@@ -17,9 +13,9 @@ import UnitHistoryDialog from './units-page/UnitHistoryDialog';
 import UnitsListCard from './units-page/UnitsListCard';
 import { filterUnits, sortUnits, type UnitSortKey } from './units-page/unitSort';
 import './units-page/UnitsToolbar.scss';
+import SymbolIcon from '../components/symbols/SymbolIcon';
 
 export default function UnitsPage() {
-  const { t } = useTranslation();
   const api = useApi();
   const confirm = useConfirm();
   const { units, loading, error: loadError, reloadUnits } = useUnits();
@@ -88,9 +84,9 @@ export default function UnitsPage() {
 
   const onDelete = async (u: Unit) => {
     const ok = await confirm({
-      title: t('units.deleteUnitTitle'),
-      message: t('units.deleteUnitMessage', { name: u.name }),
-      confirmLabel: t('common.delete'),
+      title: 'Delete unit',
+      message: `Delete unit "${u.name}"?`,
+      confirmLabel: 'Delete',
       destructive: true,
     });
     if (!ok) return;
@@ -140,21 +136,21 @@ export default function UnitsPage() {
     <Box className="units-page">
       <div className="units-toolbar">
         <TextField
-          label={t('units.searchLabel')}
+          label="Search units"
           size="small"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
         <div className="units-toolbar__actions">
-          <Button startIcon={<FileDownloadIcon />} onClick={() => void onExport()}>
-            {t('units.exportCsv')}
+          <Button startIcon={<SymbolIcon name="download" />} onClick={() => void onExport()}>
+            Export CSV
           </Button>
           <Button
-            startIcon={<FileUploadIcon />}
+            startIcon={<SymbolIcon name="upload" />}
             disabled={importing}
             onClick={() => fileInput.current?.click()}
           >
-            {importing ? t('units.importing') : t('units.importCsv')}
+            {importing ? 'Importing…' : 'Import CSV'}
           </Button>
           <input
             ref={fileInput}
@@ -163,8 +159,12 @@ export default function UnitsPage() {
             hidden
             onChange={(e) => void onImport(e)}
           />
-          <Button variant="contained" startIcon={<AddIcon />} onClick={() => openDialog(null)}>
-            {t('units.newUnit')}
+          <Button
+            variant="contained"
+            startIcon={<SymbolIcon name="add" />}
+            onClick={() => openDialog(null)}
+          >
+            New unit
           </Button>
         </div>
       </div>
@@ -175,7 +175,7 @@ export default function UnitsPage() {
           className="units-toolbar__notice"
           onClose={() => setImportResult(null)}
         >
-          {t('units.importResult', { ...importResult })}
+          {`Import finished: ${importResult.created} created, ${importResult.updated} updated, ${importResult.unchanged} unchanged.`}
         </Alert>
       )}
       <UnitsListCard

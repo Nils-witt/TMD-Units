@@ -25,7 +25,7 @@ export interface AttributeDraft {
   flag: boolean;
 }
 
-/** What is wrong with a draft, as translation keys under `unitAttributes.errors`. */
+/** What is wrong with a draft; `attributeErrorMessages` words it. */
 export interface AttributeDraftErrors {
   key?: 'keyRequired' | 'keyDuplicate' | 'keyInvalid';
   value?: 'text' | 'number' | 'date' | 'url';
@@ -138,3 +138,24 @@ export function attributesFromDrafts(drafts: AttributeDraft[]): UnitAttribute[] 
       }
     });
 }
+
+export const unitAttributeTypeLabels: Record<UnitAttributeType, string> = {
+  text: 'Text',
+  number: 'Number',
+  boolean: 'Yes/No',
+  date: 'Date',
+  url: 'Link',
+};
+
+export const attributeErrorMessages: Record<
+  NonNullable<AttributeDraftErrors['key'] | AttributeDraftErrors['value']>,
+  string
+> = {
+  keyRequired: 'Name required',
+  keyDuplicate: 'Name used twice',
+  keyInvalid: 'Invalid name',
+  text: 'Text too long or has invalid characters',
+  number: 'Enter a number',
+  date: 'Enter a valid date',
+  url: 'Enter an http(s) link',
+};

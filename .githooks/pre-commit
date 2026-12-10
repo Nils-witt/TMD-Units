@@ -153,6 +153,17 @@ if [ ${#ui_files[@]} -gt 0 ]; then
 		if ! (cd frontend && npx --no-install prettier --check --ignore-unknown "${ui_files[@]}") 2>&1 | sed 's/^/    /'; then
 			fail "unformatted UI files (run: make fmt)"
 		fi
+
+		# Like lint, these see the working tree, unstaged changes included.
+		step "ui type-check"
+		if ! (cd frontend && npx --no-install tsc -b) 2>&1 | sed 's/^/    /'; then
+			fail "TypeScript reported errors"
+		fi
+
+		step "ui test"
+		if ! npm --prefix frontend test --silent 2>&1 | tail -5 | sed 's/^/    /'; then
+			fail "UI tests failed"
+		fi
 	fi
 fi
 

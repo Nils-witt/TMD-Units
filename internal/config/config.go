@@ -1,231 +1,270 @@
-// Package config reads the server configuration from the environment.
+// Package config reads the server configuration from environment variables
+// (and an optional .env file), the only way to configure the server.
 package config
 
 import (
 	"errors"
 	"fmt"
-	"go-unit-mangement/internal/auth"
+	"net"
 	"net/netip"
 	"net/url"
 	"os"
-	"strconv"
+	"slices"
 	"strings"
 	"time"
+
+	"github.com/caarlos0/env/v11"
+	"github.com/joho/godotenv"
+
+	"nilswitt.dev/tmd-kit/logging"
+	"nilswitt.dev/tmd-kit/oidcauth"
 )
 
 // Config is the server configuration.
 type Config struct {
-	Addr        string
-	DatabaseURL string
-	SessionTTL  time.Duration
-	// JWTSecret signs access tokens. Empty means main generates a random
-	// one, so tokens stop working when the server restarts.
-	JWTSecret []byte
-	// CookieSecure marks the short-lived SSO sign-in cookie as HTTPS-only.
-	CookieSecure bool
+	// Log is LOG_LEVEL and LOG_FORMAT.
+	Log logging.Config
+
+	// Addr is the listen address, host:port; an empty host listens on every
+	// interface.
+	Addr        string `env:"HTTP_ADDR"    envDefault:":8080"`
+	DatabaseURL string `env:"DATABASE_URL,required,notEmpty"`
 
 	// InstanceName labels this deployment in the UI (page title, header,
-	// login page). Empty means the UI shows the product name.
-	InstanceName string
+	// sign-in page). Empty means the UI shows the product name.
+	InstanceName string `env:"INSTANCE_NAME"`
 
 	// TrustedProxies are the reverse proxies whose X-Forwarded-For and
 	// X-Real-IP headers are believed. Empty means the headers are ignored.
-	TrustedProxies []netip.Prefix
+	TrustedProxies Prefixes `env:"TRUSTED_PROXIES"`
 
 	// CORSAllowedOrigins are the origins ("scheme://host[:port]", lower
-	// case) of other web apps allowed to call the API from the browser,
-	// including the unit event WebSocket. Empty means same-origin only.
-	CORSAllowedOrigins []string
+	// case once loaded) of other web apps allowed to call the API from the
+	// browser, including the unit event WebSocket. Empty means same-origin
+	// only.
+	CORSAllowedOrigins []string `env:"CORS_ALLOWED_ORIGINS" envSeparator:","`
 
 	// KeysDir holds this instance's server UUID and RSA key pair, which it
-	// authenticates to sync remotes with (see internal/remotesync). Both are
-	// generated on first startup and must persist, or every remote has to
-	// register the new identity.
-	KeysDir string
-
-	// Initial admin account, created on startup if no users exist yet.
-	AdminUsername string
-	AdminPassword string
+	// authenticates to sync remotes with (see
+	// internal/infrastructure/remotesync). Both are generated on first
+	// startup and must persist, or every remote has to register the new
+	// identity.
+	KeysDir string `env:"KEYS_DIR" envDefault:"./data/keys"`
 
 	// AuditLogRetention is how long audit log entries are kept; zero keeps
 	// them forever.
-	AuditLogRetention time.Duration
+	AuditLogRetention time.Duration `env:"AUDIT_LOG_RETENTION" envDefault:"0"`
 	// PositionHistoryRetention is how long unit position history entries are
 	// kept; zero keeps them forever. Each unit's newest entry is always kept.
-	PositionHistoryRetention time.Duration
+	PositionHistoryRetention time.Duration `env:"POSITION_HISTORY_RETENTION" envDefault:"0"`
 
-	// OIDC enables SSO login when set (see OIDCEnabled).
-	OIDC auth.OIDCConfig
-	// OIDCDisplayName labels the SSO button on the login page.
-	OIDCDisplayName string
+	// OIDC is the identity provider everyone signs in at.
+	OIDC OIDC
+
+	// Logout shares the provider's back-channel logouts with the other
+	// services.
+	Logout Logout
 
 	// Discovery announces this server on the message broker and hands
 	// API tokens to the other services.
 	Discovery Discovery
+
+	// Renamed lists the variables of earlier versions that are still set,
+	// each with what replaced it. They are not read.
+	Renamed []string `env:"-"`
 }
 
-// Load reads the configuration from the environment and validates it.
-func Load() (*Config, error) {
-	ttl, err := time.ParseDuration(getEnv("SESSION_TTL", "24h"))
-	if err != nil {
-		return nil, fmt.Errorf("invalid SESSION_TTL: %w", err)
-	}
+// OIDC configures the identity provider: the public client the web UI signs
+// in with (authorization code flow with PKCE), and the access tokens
+// accepted as bearer tokens, with tmd-kit's variable names.
+type OIDC struct {
+	oidcauth.Config
 
-	secure, err := strconv.ParseBool(getEnv("COOKIE_SECURE", "false"))
-	if err != nil {
-		return nil, fmt.Errorf("invalid COOKIE_SECURE: %w", err)
-	}
-
-	jwtSecret := []byte(os.Getenv("JWT_SECRET"))
-	if len(jwtSecret) > 0 && len(jwtSecret) < auth.MinJWTSecretLength {
-		return nil, fmt.Errorf("JWT_SECRET must be at least %d bytes long", auth.MinJWTSecretLength)
-	}
-
-	retention, err := parseRetention("AUDIT_LOG_RETENTION")
-	if err != nil {
-		return nil, err
-	}
-
-	historyRetention, err := parseRetention("POSITION_HISTORY_RETENTION")
-	if err != nil {
-		return nil, err
-	}
-
-	// bcrypt can't hash longer passwords. The bootstrap admin skips the
-	// password policy, so this is the only place to catch it.
-	adminPassword := os.Getenv("ADMIN_PASSWORD")
-	if len(adminPassword) > auth.MaxPasswordBytes {
-		return nil, fmt.Errorf("ADMIN_PASSWORD must be at most %d bytes long", auth.MaxPasswordBytes)
-	}
-
-	proxies, err := parsePrefixes(os.Getenv("TRUSTED_PROXIES"))
-	if err != nil {
-		return nil, fmt.Errorf("invalid TRUSTED_PROXIES: %w", err)
-	}
-
-	origins, err := parseOrigins(os.Getenv("CORS_ALLOWED_ORIGINS"))
-	if err != nil {
-		return nil, fmt.Errorf("invalid CORS_ALLOWED_ORIGINS: %w", err)
-	}
-
-	discovery, err := loadDiscovery()
-	if err != nil {
-		return nil, err
-	}
-
-	cfg := &Config{
-		Discovery:                discovery,
-		Addr:                     getEnv("ADDR", ":8080"),
-		DatabaseURL:              getEnv("DATABASE_URL", "postgres://app:app@localhost:5432/app?sslmode=disable"),
-		SessionTTL:               ttl,
-		JWTSecret:                jwtSecret,
-		CookieSecure:             secure,
-		InstanceName:             strings.TrimSpace(os.Getenv("INSTANCE_NAME")),
-		TrustedProxies:           proxies,
-		CORSAllowedOrigins:       origins,
-		AuditLogRetention:        retention,
-		PositionHistoryRetention: historyRetention,
-		KeysDir:                  getEnv("KEYS_DIR", "./data/keys"),
-		AdminUsername:            getEnv("ADMIN_USERNAME", "admin"),
-		AdminPassword:            adminPassword,
-		OIDC: auth.OIDCConfig{
-			IssuerURL:    os.Getenv("OIDC_ISSUER_URL"),
-			ClientID:     os.Getenv("OIDC_CLIENT_ID"),
-			ClientSecret: os.Getenv("OIDC_CLIENT_SECRET"),
-			RedirectURL:  os.Getenv("OIDC_REDIRECT_URL"),
-			ExtraScopes:  strings.Fields(strings.ReplaceAll(os.Getenv("OIDC_EXTRA_SCOPES"), ",", " ")),
-			AdminGroup:   strings.TrimSpace(os.Getenv("OIDC_ADMIN_GROUP")),
-			GroupsClaim:  getEnv("OIDC_GROUPS_CLAIM", "groups"),
-
-			AccessTokenAudiences: splitList(os.Getenv("OIDC_ACCESS_TOKEN_AUDIENCE")),
-			AccessTokenIssuers:   splitList(os.Getenv("OIDC_ACCESS_TOKEN_ISSUERS")),
-		},
-		OIDCDisplayName: getEnv("OIDC_DISPLAY_NAME", "SSO"),
-	}
-
-	if err := validateOIDC(cfg.OIDC); err != nil {
-		return nil, err
-	}
-
-	return cfg, nil
+	// Scopes is what the web UI asks the provider for.
+	Scopes []string `env:"OIDC_SCOPES" envSeparator:" " envDefault:"openid profile email offline_access"`
+	// AdminGroup, when set, makes the provider the source of truth for the
+	// administrator role: on every request with a token that lists groups,
+	// the account is an administrator exactly if it is in this group. Empty
+	// leaves the role to the administrators in the app.
+	AdminGroup string `env:"ADMIN_GROUP"`
 }
 
-// validateOIDC checks that SSO is either fully configured or off, and that
-// access tokens have an issuer and an audience to check.
-func validateOIDC(o auth.OIDCConfig) error {
-	sso, err := validateSSO(o)
+// Issuers are every issuer whose access tokens are accepted: the primary,
+// the trusted and the read-only ones.
+func (o OIDC) Issuers() []string {
+	return slices.Concat([]string{o.Issuer}, o.TrustedIssuers, o.ReadOnlyIssuers)
+}
+
+// Logout shares the provider's back-channel logouts with the other services
+// over RabbitMQ (Discovery.AMQPURL). Without AMQP_URL they stay on this
+// server.
+type Logout struct {
+	Exchange string `env:"AMQP_LOGOUT_EXCHANGE" envDefault:"oidc.logout"`
+	Queue    string `env:"AMQP_LOGOUT_QUEUE"    envDefault:"oidc.logout.units"`
+	// Retention is how long a logout is remembered: longer than the
+	// provider's access tokens live.
+	Retention time.Duration `env:"OIDC_LOGOUT_RETENTION" envDefault:"24h"`
+}
+
+// renamedVars are the variables earlier versions read, with what replaced
+// them. Most are optional, so a deployment that still sets one would
+// otherwise run without them and without a word.
+var renamedVars = map[string]string{ //nolint:gosec // G101: variable names, not credentials
+	"ADDR":                       "HTTP_ADDR",
+	"OIDC_ISSUER_URL":            "OIDC_ISSUER",
+	"OIDC_ACCESS_TOKEN_AUDIENCE": "OIDC_AUDIENCE",
+	"OIDC_ACCESS_TOKEN_ISSUERS":  "OIDC_TRUSTED_ISSUERS or OIDC_READONLY_ISSUERS",
+	"OIDC_ADMIN_GROUP":           "ADMIN_GROUP",
+	"OIDC_EXTRA_SCOPES":          "OIDC_SCOPES, the full list",
+	"OIDC_CLIENT_SECRET":         "nothing: the web UI is a public client",
+	"OIDC_REDIRECT_URL":          "nothing: the web UI's redirect URI is <origin>/callback",
+	"OIDC_DISPLAY_NAME":          "nothing: sign-in is OIDC only",
+	"ADMIN_USERNAME":             "nothing: sign-in is OIDC only, use ADMIN_GROUP",
+	"ADMIN_PASSWORD":             "nothing: sign-in is OIDC only, use ADMIN_GROUP",
+	"SESSION_TTL":                "nothing: the provider's tokens set the session",
+	"COOKIE_SECURE":              "nothing: there are no cookies",
+	"JWT_SECRET":                 "nothing: API tokens are tmd-kit's, stored hashed",
+}
+
+// Load reads the configuration from the environment and validates it. An
+// envFile that exists (".env" for local development) fills in the variables
+// the environment doesn't set.
+func Load(envFile string) (*Config, error) {
+	if envFile != "" {
+		if err := godotenv.Load(envFile); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("load %s: %w", envFile, err)
+		}
+	}
+
+	return load(env.ToMap(os.Environ()))
+}
+
+// load reads the configuration from environ, so tests needn't touch the
+// process environment.
+func load(environ map[string]string) (*Config, error) {
+	c, err := env.ParseAsWithOptions[Config](env.Options{Environment: environ})
 	if err != nil {
+		return nil, fmt.Errorf("parse environment: %w", err)
+	}
+
+	c.normalize()
+	c.Renamed = renamedIn(environ)
+
+	if err := c.Validate(); err != nil {
+		return nil, err
+	}
+
+	return &c, nil
+}
+
+func (c *Config) normalize() {
+	c.Addr = strings.TrimSpace(c.Addr)
+	c.InstanceName = strings.TrimSpace(c.InstanceName)
+	c.CORSAllowedOrigins = trimList(c.CORSAllowedOrigins)
+
+	o := &c.OIDC
+	o.Issuer = strings.TrimSpace(o.Issuer)
+	o.ClientID = strings.TrimSpace(o.ClientID)
+	o.Audience = strings.TrimSpace(o.Audience)
+	o.GroupsClaim = strings.TrimSpace(o.GroupsClaim)
+	o.TrustedIssuers = trimList(o.TrustedIssuers)
+	o.ReadOnlyIssuers = trimList(o.ReadOnlyIssuers)
+	o.Scopes = strings.Fields(strings.Join(o.Scopes, " "))
+	o.AdminGroup = strings.TrimSpace(o.AdminGroup)
+
+	c.Logout.Exchange = strings.TrimSpace(c.Logout.Exchange)
+	c.Logout.Queue = strings.TrimSpace(c.Logout.Queue)
+
+	d := &c.Discovery
+	d.AMQPURL = strings.TrimSpace(d.AMQPURL)
+	d.Secret = strings.TrimSpace(d.Secret)
+	d.URL = strings.TrimSpace(d.URL)
+	d.Clients = trimList(d.Clients)
+}
+
+// Validate rejects a configuration the server can't start with, before it
+// touches the database or the keys directory. It normalizes the CORS
+// origins.
+func (c *Config) Validate() error {
+	if _, _, err := net.SplitHostPort(c.Addr); err != nil {
+		return fmt.Errorf("HTTP_ADDR %q must be host:port, e.g. :8080: %w", c.Addr, err)
+	}
+
+	for name, d := range map[string]time.Duration{"AUDIT_LOG_RETENTION": c.AuditLogRetention, "POSITION_HISTORY_RETENTION": c.PositionHistoryRetention} {
+		if d < 0 {
+			return fmt.Errorf("%s %s is negative", name, d)
+		}
+	}
+
+	origins, err := normalizeOrigins(c.CORSAllowedOrigins)
+	if err != nil {
+		return fmt.Errorf("invalid CORS_ALLOWED_ORIGINS: %w", err)
+	}
+
+	c.CORSAllowedOrigins = origins
+
+	if err := c.OIDC.validate(); err != nil {
 		return err
 	}
 
-	if len(o.AccessTokenAudiences) == 0 && len(o.AccessTokenIssuers) > 0 {
-		return errors.New("OIDC_ACCESS_TOKEN_ISSUERS requires OIDC_ACCESS_TOKEN_AUDIENCE to be set")
+	if err := c.Logout.validate(); err != nil {
+		return err
 	}
 
-	if len(o.AccessTokenAudiences) > 0 && !sso && len(o.AccessTokenIssuers) == 0 {
-		return errors.New("OIDC_ACCESS_TOKEN_AUDIENCE requires an issuer to trust: configure SSO (OIDC_ISSUER_URL, ...) or set OIDC_ACCESS_TOKEN_ISSUERS")
+	return c.Discovery.validate()
+}
+
+func (o OIDC) validate() error {
+	if !strings.Contains(" "+strings.Join(o.Scopes, " ")+" ", " openid ") {
+		return errors.New("OIDC_SCOPES must include openid")
+	}
+
+	if o.GroupsClaim == "" {
+		return errors.New("OIDC_GROUPS_CLAIM must not be empty")
+	}
+
+	if o.DiscoveryTimeout <= 0 {
+		return fmt.Errorf("OIDC_DISCOVERY_TIMEOUT %s must be positive", o.DiscoveryTimeout)
 	}
 
 	return nil
 }
 
-// validateSSO reports whether SSO sign-in is configured, which takes all
-// four of its settings or none.
-func validateSSO(o auth.OIDCConfig) (bool, error) {
-	set := 0
+func (l Logout) validate() error {
+	if l.Retention <= 0 {
+		return fmt.Errorf("OIDC_LOGOUT_RETENTION %s must be positive", l.Retention)
+	}
 
-	for _, v := range []string{o.IssuerURL, o.ClientID, o.ClientSecret, o.RedirectURL} {
-		if v != "" {
-			set++
+	if l.Exchange == "" || l.Queue == "" {
+		return errors.New("AMQP_LOGOUT_EXCHANGE and AMQP_LOGOUT_QUEUE must not be empty")
+	}
+
+	return nil
+}
+
+// renamedIn returns the renamed variables environ still sets, each with
+// what replaced it, sorted.
+func renamedIn(environ map[string]string) []string {
+	var found []string
+
+	for old, now := range renamedVars {
+		if _, ok := environ[old]; ok {
+			found = append(found, old+" (now "+now+")")
 		}
 	}
 
-	if set == 0 {
-		return false, nil
-	}
+	slices.Sort(found)
 
-	if set != 4 {
-		return false, errors.New("OIDC_ISSUER_URL, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET and OIDC_REDIRECT_URL must all be set to enable SSO")
-	}
-
-	// A redirect URL pointing anywhere else lands the provider's response on
-	// the single-page app, and sign-in silently never completes.
-	u, err := url.Parse(o.RedirectURL)
-	if err != nil || !u.IsAbs() || u.Path != auth.OIDCCallbackPath {
-		return false, fmt.Errorf("OIDC_REDIRECT_URL must be <public URL>%s, got %q", auth.OIDCCallbackPath, o.RedirectURL)
-	}
-
-	return true, nil
+	return found
 }
 
-// OIDCEnabled reports whether SSO login is configured.
-func (c *Config) OIDCEnabled() bool { return c.OIDC.IssuerURL != "" }
-
-// OIDCAccessTokensEnabled reports whether OIDC access tokens are accepted
-// directly as API bearer tokens.
-func (c *Config) OIDCAccessTokensEnabled() bool { return len(c.OIDC.AccessTokenAudiences) > 0 }
-
-// splitList splits a comma-separated list, trimming whitespace around each
-// entry and skipping blank ones.
-func splitList(raw string) []string {
-	var values []string
-
-	for entry := range strings.SplitSeq(raw, ",") {
-		if entry = strings.TrimSpace(entry); entry != "" {
-			values = append(values, entry)
-		}
-	}
-
-	return values
-}
-
-// parseOrigins parses a comma-separated list of web origins such as
-// https://maps.example.com, normalized to lower case without a trailing
-// slash. Wildcards are rejected: the API would then answer any site.
-func parseOrigins(list string) ([]string, error) {
+// normalizeOrigins checks web origins such as https://maps.example.com and
+// returns them in lower case without a trailing slash. Wildcards are
+// rejected: the API would then answer any site.
+func normalizeOrigins(items []string) ([]string, error) {
 	var origins []string
 
-	for _, item := range splitList(list) {
+	for _, item := range items {
 		u, err := url.Parse(item)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" ||
 			strings.Contains(u.Host, "*") || (u.Path != "" && u.Path != "/") ||
@@ -239,21 +278,20 @@ func parseOrigins(list string) ([]string, error) {
 	return origins, nil
 }
 
-// parsePrefixes parses a comma-separated list of IP addresses and CIDR
-// ranges; a bare address becomes a single-host prefix.
-func parsePrefixes(list string) ([]netip.Prefix, error) {
-	var prefixes []netip.Prefix
+// Prefixes is a comma-separated list of IP addresses and CIDR ranges; a bare
+// address is a single-host prefix, since a list of trusted proxies is often
+// just their addresses.
+type Prefixes []netip.Prefix
 
-	for item := range strings.SplitSeq(list, ",") {
-		item = strings.TrimSpace(item)
-		if item == "" {
-			continue
-		}
+// UnmarshalText implements encoding.TextUnmarshaler.
+func (p *Prefixes) UnmarshalText(text []byte) error {
+	var prefixes Prefixes
 
+	for _, item := range trimList(strings.Split(string(text), ",")) {
 		if !strings.Contains(item, "/") {
 			addr, err := netip.ParseAddr(item)
 			if err != nil {
-				return nil, err
+				return err
 			}
 
 			addr = addr.Unmap()
@@ -264,30 +302,26 @@ func parsePrefixes(list string) ([]netip.Prefix, error) {
 
 		prefix, err := netip.ParsePrefix(item)
 		if err != nil {
-			return nil, err
+			return err
 		}
 
 		prefixes = append(prefixes, prefix.Masked())
 	}
 
-	return prefixes, nil
+	*p = prefixes
+
+	return nil
 }
 
-// parseRetention reads the environment variable key as a non-negative
-// duration, zero when unset.
-func parseRetention(key string) (time.Duration, error) {
-	d, err := time.ParseDuration(getEnv(key, "0"))
-	if err != nil || d < 0 {
-		return 0, fmt.Errorf("invalid %s: must be a non-negative duration such as 2160h", key)
+// trimList trims whitespace around each entry and drops blank ones.
+func trimList(items []string) []string {
+	var out []string
+
+	for _, it := range items {
+		if it = strings.TrimSpace(it); it != "" {
+			out = append(out, it)
+		}
 	}
 
-	return d, nil
-}
-
-func getEnv(key, fallback string) string {
-	if v, ok := os.LookupEnv(key); ok && v != "" {
-		return v
-	}
-
-	return fallback
+	return out
 }

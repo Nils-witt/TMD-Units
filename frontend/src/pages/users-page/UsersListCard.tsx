@@ -8,7 +8,6 @@ import {
   TableRow,
   TableSortLabel,
 } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import type { User } from '../../api/types';
 import type { SortDirection } from '../../lib/sort';
 import UserRow from './UserRow';
@@ -22,7 +21,7 @@ export default function UsersListCard({
   sortDirection,
   onSort,
   onEdit,
-  onCreateToken,
+  onTokens,
   onApiKeys,
   onDelete,
 }: {
@@ -33,12 +32,10 @@ export default function UsersListCard({
   sortDirection: SortDirection;
   onSort: (key: UserSortKey) => void;
   onEdit: (u: User) => void;
-  onCreateToken: (u: User) => void;
+  onTokens: (serviceName: string) => void;
   onApiKeys: (u: User) => void;
   onDelete: (u: User) => void;
 }) {
-  const { t } = useTranslation();
-
   const sortCell = (key: UserSortKey, label: string) => (
     <TableCell sortDirection={sortKey === key ? sortDirection : false}>
       <TableSortLabel
@@ -56,12 +53,12 @@ export default function UsersListCard({
       <Table size="small">
         <TableHead>
           <TableRow>
-            {sortCell('username', t('login.usernameLabel'))}
-            <TableCell>{t('usersListCard.signIn')}</TableCell>
-            <TableCell>{t('usersListCard.role')}</TableCell>
-            <TableCell>{t('usersListCard.groups')}</TableCell>
-            {sortCell('createdAt', t('usersListCard.created'))}
-            <TableCell>{t('common.actions')}</TableCell>
+            {sortCell('username', 'Username')}
+            <TableCell>Sign-in</TableCell>
+            <TableCell>Role</TableCell>
+            <TableCell>Groups</TableCell>
+            {sortCell('createdAt', 'Created')}
+            <TableCell>Actions</TableCell>
           </TableRow>
         </TableHead>
         <TableBody>
@@ -71,7 +68,7 @@ export default function UsersListCard({
               u={u}
               self={u.id === currentUserId}
               onEdit={() => onEdit(u)}
-              onCreateToken={() => onCreateToken(u)}
+              onTokens={onTokens}
               onApiKeys={() => onApiKeys(u)}
               onDelete={() => onDelete(u)}
             />
@@ -79,7 +76,7 @@ export default function UsersListCard({
           {users.length === 0 && (
             <TableRow>
               <TableCell colSpan={6} align="center">
-                {loading ? t('common.loading') : t('usersListCard.empty')}
+                {loading ? 'Loading…' : 'No users found'}
               </TableCell>
             </TableRow>
           )}

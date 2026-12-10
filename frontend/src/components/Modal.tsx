@@ -1,8 +1,7 @@
 import type { ReactNode } from 'react';
 import { Dialog, DialogContent, DialogTitle, IconButton, Stack } from '@mui/material';
-import CloseIcon from '@mui/icons-material/Close';
-import { useTranslation } from 'react-i18next';
 import './Modal.scss';
+import SymbolIcon from './symbols/SymbolIcon';
 
 interface ModalProps {
   open: boolean;
@@ -26,15 +25,14 @@ export default function Modal({
   noPadding,
   children,
 }: ModalProps) {
-  const { t } = useTranslation();
   return (
     <Dialog open={open} onClose={onClose} maxWidth="lg" fullWidth fullScreen={variant === 'full'}>
       <DialogTitle className="modal__title">
         {title}
         <Stack direction="row" spacing={1} className="modal__header-extra">
           {headerExtra}
-          <IconButton aria-label={t('common.close')} onClick={onClose} size="small">
-            <CloseIcon fontSize="small" />
+          <IconButton aria-label="Close" onClick={onClose} size="small">
+            <SymbolIcon name="close" fontSize="small" />
           </IconButton>
         </Stack>
       </DialogTitle>
