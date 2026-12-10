@@ -20,6 +20,8 @@ import (
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
 	"github.com/pressly/goose/v3/lock"
+
+	"nilswitt.dev/tmd-kit/tokens"
 )
 
 // ErrNotFound means a query that needs a row found none.
@@ -57,8 +59,9 @@ func Open(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
 	return pool, nil
 }
 
-// Migrate applies the pending migrations of migrations/. It is safe to run
-// on each startup: goose holds a PostgreSQL advisory lock while it migrates,
+// Migrate applies the pending migrations of migrations/, then tmd-kit's
+// token tables (tokens.Migrate), which 00003 dropped the old API tokens for.
+// It is safe to run on each startup: goose holds a PostgreSQL advisory lock while it migrates,
 // so instances (and test binaries) starting together apply them one after
 // the other.
 func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
@@ -72,6 +75,10 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 
 	if _, err := provider.Up(ctx); err != nil {
 		return fmt.Errorf("apply migrations: %w", err)
+	}
+
+	if err := tokens.Migrate(ctx, pool); err != nil {
+		return fmt.Errorf("apply token migrations: %w", err)
 	}
 
 	return nil

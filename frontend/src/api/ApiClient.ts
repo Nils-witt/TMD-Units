@@ -15,6 +15,7 @@ import type {
   CreateApiKeyInput,
   CreateTokenInput,
   CreatedApiToken,
+  TokenOwner,
   Group,
   InstanceInfo,
   PositionHistoryEntry,
@@ -33,6 +34,13 @@ import type {
   User,
   VersionInfo,
 } from './types';
+
+/** tmd-kit's token routes for owner. */
+function tokensPath(owner: TokenOwner): string {
+  return owner.kind === 'self'
+    ? '/api/tokens'
+    : `/api/service-accounts/${encodeURIComponent(owner.name)}/tokens`;
+}
 
 export class ApiError extends Error {
   /** HTTP status of the failed response; 0 if there was none. */
@@ -117,8 +125,16 @@ export class ApiClient {
 
     if (!res.ok) {
       if (res.status === 401) this.options.onSessionExpired?.();
-      const body = (await res.json().catch(() => null)) as { error?: string } | null;
-      throw new ApiError(body?.error || `request failed with status ${res.status}`, res.status);
+      // Our handlers answer {"error"}, tmd-kit's routes problem+json.
+      const body = (await res.json().catch(() => null)) as {
+        error?: string;
+        detail?: string;
+        title?: string;
+      } | null;
+      throw new ApiError(
+        body?.error || body?.detail || body?.title || `request failed with status ${res.status}`,
+        res.status,
+      );
     }
 
     return res;
@@ -184,18 +200,19 @@ export class ApiClient {
     return this.del(`/api/users/${id}`);
   }
 
-  /** The user's unexpired API tokens, newest first. */
-  listUserTokens(id: number): Promise<ApiToken[]> {
-    return this.getJson(`/api/users/${id}/tokens`);
+  /** The owner's unexpired API tokens. */
+  async listTokens(owner: TokenOwner): Promise<ApiToken[]> {
+    const { tokens } = await this.getJson<{ tokens: ApiToken[] }>(tokensPath(owner));
+    return tokens;
   }
 
-  /** Issues an access token in the user's name; the token is only returned here. */
-  createUserToken(id: number, input: CreateTokenInput): Promise<CreatedApiToken> {
-    return this.sendJsonForJson(`/api/users/${id}/tokens`, 'POST', input);
+  /** Issues an API token to the owner; its secret is only returned here. */
+  createToken(owner: TokenOwner, input: CreateTokenInput): Promise<CreatedApiToken> {
+    return this.sendJsonForJson(tokensPath(owner), 'POST', input);
   }
 
-  revokeUserToken(id: number, tokenId: number): Promise<void> {
-    return this.del(`/api/users/${id}/tokens/${tokenId}`);
+  revokeToken(owner: TokenOwner, id: string): Promise<void> {
+    return this.del(`${tokensPath(owner)}/${encodeURIComponent(id)}`);
   }
 
   /** The public keys that act as the user, newest first. */

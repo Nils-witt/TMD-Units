@@ -117,6 +117,7 @@ func (a *AccessTokens) Verify(ctx context.Context, raw string) (Identity, time.T
 		ReadOnly:          p.ReadOnly,
 		SID:               p.SID,
 		IssuedAt:          p.IssuedAt,
+		ExpiresAt:         p.ExpiresAt,
 	}
 
 	// The claim is read again rather than taken from p.Groups, so a string

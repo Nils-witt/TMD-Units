@@ -3,7 +3,6 @@ package accounts
 import (
 	"crypto/rand"
 	"slices"
-	"strings"
 	"testing"
 
 	"nilswitt.dev/tmd-units/internal/domain"
@@ -19,10 +18,7 @@ func TestSyncOIDCGroups(t *testing.T) {
 
 	db := postgrestest.Open(t)
 
-	s, err := NewService(db, []byte(strings.Repeat("k", MinJWTSecretLength)))
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := newTestService(db)
 
 	ctx := t.Context()
 

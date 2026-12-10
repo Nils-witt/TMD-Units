@@ -12,7 +12,7 @@ In the TMD stack it is the units server of Universam: the [TMD-API](https://gith
 - **CSV import and export** of units.
 - **Map** of the units (MapLibre; OpenStreetMap or any style an administrator sets).
 - **Sync between instances**: mirror the units of other instances, signed with each instance's key pair.
-- **Users** from an OpenID Connect provider, with group sync and an admin group; API tokens and RS256 API keys for API clients, and the access tokens of other trusted applications.
+- **Users** from an OpenID Connect provider, with group sync and an admin group; API tokens (for users and service accounts) and RS256 API keys for API clients, and the access tokens of other trusted applications.
 - **Service discovery** over RabbitMQ: hands the TMD API its token automatically.
 - **Audit log** of changes, with optional retention.
 - **Web UI** embedded in the binary, in English and German.
@@ -53,11 +53,17 @@ Everyone signs in at the OpenID Connect provider (Keycloak, Authentik, Entra ID,
 
 The UI's Content-Security-Policy allows it to connect to the provider's origins (discovery, token and userinfo endpoints).
 
-A token's subject (`sub`) resolves to an account, created on first use and named after the `preferred_username` claim (or the email, or the subject). Anyone who can sign in at the provider gets an account, so restrict access to the client at the provider if needed. Accounts of earlier versions with a password, but not linked to the provider, can no longer sign in; administrators can still issue API tokens for them, or delete them.
+A token's subject (`sub`) resolves to an account, created on first use and named after the `preferred_username` claim (or the email, or the subject). Anyone who can sign in at the provider gets an account, so restrict access to the client at the provider if needed. Accounts of earlier versions with a password, but not linked to the provider, can no longer sign in; administrators can delete them.
 
 Groups are synced from the provider: each access token that carries the `OIDC_GROUPS_CLAIM` claim (default `groups`) makes the user a member of exactly those groups, creating groups seen for the first time; a token without the claim leaves them alone. Groups are kept after their last member leaves. Administrators see them on the read-only **Groups** page and as chips on the **Users** page. Some providers only send groups when asked for them: add `groups` to `OIDC_SCOPES` (Dex), or a groups mapper to the client (Keycloak).
 
-Set `ADMIN_GROUP` to a group name: its members get the administrator role, and everyone else signing in through the provider loses it. The Users page then locks the role of provider accounts. Without `ADMIN_GROUP` the server logs a warning, and only existing administrators can grant the role. Administrators manage accounts on the **Users** page: grant or revoke the administrator role (where `ADMIN_GROUP` doesn't decide it), issue API tokens and delete accounts. They can't remove their own role or delete their own account.
+Set `ADMIN_GROUP` to a group name: its members get the administrator role, and everyone else signing in through the provider loses it. The Users page then locks the role of provider accounts. Without `ADMIN_GROUP` the server logs a warning, and only existing administrators can grant the role. Administrators manage accounts on the **Users** page: grant or revoke the administrator role (where `ADMIN_GROUP` doesn't decide it), manage service accounts' API tokens and delete accounts. They can't remove their own role or delete their own account.
+
+### API tokens
+
+Signed-in users issue themselves API tokens (`tmd_units_api_…`) under **API tokens** in the account menu, or at `/api/tokens`, for devices and scripts: a token acts as its user, with a name and an expiry of the user's choice (or none). Members of `ADMIN_GROUP` (from the access token's groups claim) issue tokens to service accounts on the **Users** page (**New service account**), or at `/api/service-accounts/{name}/tokens`: a service account `service:<name>` is another program, acting as an account without administrator rights that is created on the first use of one of its tokens. Tokens are managed only after a sign-in at the provider, never with a token. The server keeps only their hashes; a token is shown once, when it is created.
+
+A user's tokens stop working when their account is deleted, or, with `AMQP_URL` set, when the identity provider's sync reports the user disabled or deleted (tmd-kit's userbus, fanout exchange `tmd.users`, queue `tmd.users.units`). The token routes and their storage come from tmd-kit's `tokens`, the same in every TMD service. Tokens issued by earlier versions (signed with `JWT_SECRET`) no longer work; see [docs/UPGRADING.md](docs/UPGRADING.md).
 
 ### Access tokens of other applications
 
@@ -134,9 +140,9 @@ Try a local build without publishing with `goreleaser release --snapshot --clean
 
 ## Configuration
 
-See `.env.example`. Set `JWT_SECRET` to a random string of at least 32 bytes (e.g. `openssl rand -base64 48`) so API tokens survive restarts; without it the server signs them with a random key per start.
+See `.env.example`.
 
-Variables of earlier versions that are no longer read (`ADMIN_USERNAME`, `ADMIN_PASSWORD`, `SESSION_TTL`, `COOKIE_SECURE`, `OIDC_ISSUER_URL`, `OIDC_CLIENT_SECRET`, `OIDC_REDIRECT_URL`, `OIDC_DISPLAY_NAME`, `OIDC_ADMIN_GROUP`, `OIDC_EXTRA_SCOPES`, `OIDC_ACCESS_TOKEN_AUDIENCE`, `OIDC_ACCESS_TOKEN_ISSUERS`) are logged as a warning at startup, with what replaced them.
+Variables of earlier versions that are no longer read (`ADMIN_USERNAME`, `ADMIN_PASSWORD`, `SESSION_TTL`, `COOKIE_SECURE`, `JWT_SECRET`, `OIDC_ISSUER_URL`, `OIDC_CLIENT_SECRET`, `OIDC_REDIRECT_URL`, `OIDC_DISPLAY_NAME`, `OIDC_ADMIN_GROUP`, `OIDC_EXTRA_SCOPES`, `OIDC_ACCESS_TOKEN_AUDIENCE`, `OIDC_ACCESS_TOKEN_ISSUERS`) are logged as a warning at startup, with what replaced them.
 
 Set `INSTANCE_NAME` to label the deployment (e.g. `Kreis Nord`); it replaces the product name in the page title and header.
 
@@ -152,7 +158,6 @@ The unit position history is kept forever unless `POSITION_HISTORY_RETENTION` is
 |---|---|---|
 | `ADDR` | `:8080` | Listen address |
 | `DATABASE_URL` | required | PostgreSQL connection string, e.g. `postgres://app:app@localhost:5432/app?sslmode=disable` |
-| `JWT_SECRET` | random per start | Signs the API tokens, at least 32 bytes |
 | `INSTANCE_NAME` | empty | Deployment name in the title and header |
 | `LOG_LEVEL` | `info` | Minimum log level: `debug`, `info`, `warn` or `error` |
 | `LOG_FORMAT` | `json` | Log output format: `json` or `text` |
@@ -184,11 +189,11 @@ Behind a reverse proxy, see [docs/REVERSE-PROXY.md](docs/REVERSE-PROXY.md) for `
 
 ### Service discovery
 
-With `AMQP_URL` and `SERVICE_DISCOVERY_SECRET` (shared by the TMD services, at least 32 bytes) set, the server announces itself at `SERVICE_URL` (e.g. `http://units:8080`) on the RabbitMQ topic exchange `tmd.services` every `SERVICE_ANNOUNCE_INTERVAL` (default `1m`), and hands API tokens to the services listed in `SERVICE_TOKEN_CLIENTS` (default `api`): the TMD API finds the units server this way, without a hand-made token. Requests and replies are signed with the secret, and the token travels encrypted. Each token acts as the account `service:<client>` (created on first use; not an administrator, and not linked to the provider, so nobody can sign in as it), lasts `SERVICE_TOKEN_TTL` (default `168h`) and replaces the token that instance of the service had before. Issued tokens appear in the audit log. Deleting the account ends its tokens; the service gets a new one on its next 401. The protocol comes from tmd-kit's `servicebus`, shared with the other TMD services.
+With `AMQP_URL` and `SERVICE_DISCOVERY_SECRET` (shared by the TMD services, at least 32 bytes) set, the server announces itself at `SERVICE_URL` (e.g. `http://units:8080`) on the RabbitMQ topic exchange `tmd.services` every `SERVICE_ANNOUNCE_INTERVAL` (default `1m`), and hands API tokens to the services listed in `SERVICE_TOKEN_CLIENTS` (default `api`): the TMD API finds the units server this way, without a hand-made token. Requests and replies are signed with the secret, and the token travels encrypted. Each token acts as the account `service:<client>` (created on first use; not an administrator, and not linked to the provider, so nobody can sign in as it), lasts `SERVICE_TOKEN_TTL` (default `168h`) and replaces the token that instance of the service had before (named `auto:<instance>` among the service account's tokens). Issued tokens appear in the audit log. Deleting the account ends its tokens; the service gets a new one on its next 401. The protocol comes from tmd-kit's `servicebus`, shared with the other TMD services.
 
 ### Alarms
 
-Other systems, such as a dispatch system, alarm a unit with `POST /api/units/{id}/alarms`, authenticated like any API client (an API token, an OIDC access token or a service token). An alarm needs coordinates (`lat`, `lon`) and a `title`; an `address`, free-text `details` (line breaks allowed), a `referenceId` (the sender's own ID, e.g. the incident number) and the `timestamp` it was raised (default: now) are optional. Alarms are kept as a history per unit and need no acknowledgement. The `referenceId` is unique per unit: sending an alarm with it again updates that alarm instead of adding another, so senders can resend and correct alarms safely.
+Other systems, such as a dispatch system, alarm a unit with `POST /api/units/{id}/alarms`, authenticated like any API client (an API token, for instance a service account's, or an OIDC access token). An alarm needs coordinates (`lat`, `lon`) and a `title`; an `address`, free-text `details` (line breaks allowed), a `referenceId` (the sender's own ID, e.g. the incident number) and the `timestamp` it was raised (default: now) are optional. Alarms are kept as a history per unit and need no acknowledgement. The `referenceId` is unique per unit: sending an alarm with it again updates that alarm instead of adding another, so senders can resend and correct alarms safely.
 
 Each alarm is pushed on the unit event stream as `{type: "alarm", id: <unit id>, alarm}`; the UI then shows it in a notification, under **Alarms** on the Units page, and as an orange pin while the unit's track is shown on the map. Alarms are deleted with their unit, and are not synced: an alarm sent to a mirrored unit stays on the instance that received it. Receiving and updating alarms is recorded in the audit log (`unit.alarm_create`, `unit.alarm_update`), without the coordinates.
 
@@ -211,9 +216,12 @@ The full API is described in [`api/openapi.yaml`](api/openapi.yaml) (OpenAPI 3.1
 | GET    | `/api/users/{id}/api-keys` | List the user's API keys (admin) |
 | POST   | `/api/users/{id}/api-keys` | `{id, name, publicKeyPem}`: register a public key (admin) |
 | DELETE | `/api/users/{id}/api-keys/{keyId}` | Delete an API key (admin) |
-| GET    | `/api/users/{id}/tokens` | List the user's API tokens (admin) |
-| POST   | `/api/users/{id}/tokens` | Issue an API token (admin) |
-| DELETE | `/api/users/{id}/tokens/{tokenId}` | Revoke an API token (admin) |
+| GET    | `/api/tokens` | `{tokens}`: your API tokens (signed in at the provider) |
+| POST   | `/api/tokens` | `{name, expires_at}`: issue yourself an API token |
+| DELETE | `/api/tokens/{id}` | Revoke one of your API tokens |
+| GET    | `/api/service-accounts/{name}/tokens` | A service account's API tokens (`ADMIN_GROUP`) |
+| POST   | `/api/service-accounts/{name}/tokens` | `{name, expires_at}`: issue a service account a token (`ADMIN_GROUP`) |
+| DELETE | `/api/service-accounts/{name}/tokens/{id}` | Revoke a service account's token (`ADMIN_GROUP`) |
 | GET    | `/api/groups`      | List groups with members (admin)     |
 | GET    | `/api/settings`    | `{mapStyleUrl}`: instance-wide settings |
 | PUT    | `/api/settings`    | `{mapStyleUrl}`; empty restores the default (admin) |

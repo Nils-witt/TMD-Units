@@ -56,7 +56,6 @@ func TestLoadRejects(t *testing.T) {
 	tests := map[string]map[string]string{
 		"no database URL":        {envDatabaseURL: ""},
 		"bare port":              {"ADDR": "8080"},
-		"short JWT secret":       {"JWT_SECRET": "short"},
 		"negative retention":     {"AUDIT_LOG_RETENTION": "-1h"},
 		"bad trusted proxy":      {"TRUSTED_PROXIES": "10.0.0.0/8, proxy"},
 		"bad log level":          {"LOG_LEVEL": "loud"},

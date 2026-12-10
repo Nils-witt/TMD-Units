@@ -27,6 +27,7 @@ func (s *Server) Handler(frontend fs.FS, ready *health.Readiness, status *health
 	admin := routeGroup{engine.Group("", fromMiddleware(auth.RequireAuth(s.auth)), fromMiddleware(auth.RequireAdmin))}
 
 	s.registerAuthRoutes(public, authed)
+	s.registerTokenRoutes(engine.Group("", fromMiddleware(auth.RequireAuth(s.auth)), s.recordTokenChanges))
 	s.registerAdminRoutes(admin)
 	s.registerUnitRoutes(authed)
 
@@ -60,15 +61,16 @@ func (s *Server) registerAdminRoutes(admin routeGroup) {
 	admin.get("/api/users", s.handleListUsers)
 	admin.put("/api/users/:id", s.handleUpdateUser)
 	admin.delete("/api/users/:id", s.handleDeleteUser)
-	admin.get("/api/users/:id/tokens", s.handleListTokens)
-	admin.post("/api/users/:id/tokens", s.handleCreateToken)
-	admin.delete("/api/users/:id/tokens/:tokenId", s.handleRevokeToken)
 	admin.get("/api/users/:id/api-keys", s.handleListAPIKeys)
 	admin.post("/api/users/:id/api-keys", s.handleCreateAPIKey)
 	admin.delete("/api/users/:id/api-keys/:keyId", s.handleDeleteAPIKey)
 	admin.get("/api/groups", s.handleListGroups)
 	admin.get("/api/audit-log", s.handleListAuditLog)
 	admin.put("/api/settings", s.handleUpdateSettings)
+	s.registerSyncRoutes(admin)
+}
+
+func (s *Server) registerSyncRoutes(admin routeGroup) {
 	admin.get("/api/sync/identity", s.handleSyncIdentity)
 	admin.get("/api/sync/remotes", s.handleListSyncRemotes)
 	admin.post("/api/sync/remotes", s.handleCreateSyncRemote)

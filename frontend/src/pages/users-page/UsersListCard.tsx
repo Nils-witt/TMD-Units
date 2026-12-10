@@ -22,7 +22,7 @@ export default function UsersListCard({
   sortDirection,
   onSort,
   onEdit,
-  onCreateToken,
+  onTokens,
   onApiKeys,
   onDelete,
 }: {
@@ -33,7 +33,7 @@ export default function UsersListCard({
   sortDirection: SortDirection;
   onSort: (key: UserSortKey) => void;
   onEdit: (u: User) => void;
-  onCreateToken: (u: User) => void;
+  onTokens: (serviceName: string) => void;
   onApiKeys: (u: User) => void;
   onDelete: (u: User) => void;
 }) {
@@ -71,7 +71,7 @@ export default function UsersListCard({
               u={u}
               self={u.id === currentUserId}
               onEdit={() => onEdit(u)}
-              onCreateToken={() => onCreateToken(u)}
+              onTokens={onTokens}
               onApiKeys={() => onApiKeys(u)}
               onDelete={() => onDelete(u)}
             />

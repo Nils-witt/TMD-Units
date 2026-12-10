@@ -8,7 +8,10 @@ import (
 	"net/http"
 	"strings"
 
+	kitauth "nilswitt.dev/tmd-kit/auth"
+
 	"nilswitt.dev/tmd-units/internal/domain"
+	"nilswitt.dev/tmd-units/internal/infrastructure/accounts"
 )
 
 // WebSocketProtocol is the WebSocket subprotocol that marks the next one as
@@ -60,15 +63,15 @@ func TokenFromRequest(r *http.Request) string {
 
 // Users resolves access tokens to the accounts they authenticate as.
 type Users interface {
-	// Authenticate returns the account token authenticates as and whether
-	// the token may only read, or an error if it doesn't authenticate
-	// anyone.
-	Authenticate(ctx context.Context, token string) (user *domain.User, readOnly bool, err error)
+	// Authenticate returns who token authenticates as, or an error if it
+	// doesn't authenticate anyone.
+	Authenticate(ctx context.Context, token string) (accounts.Caller, error)
 }
 
 // RequireAuth returns a middleware that rejects requests without an access
 // token users accept, and stores the authenticated user in the request
-// context. A read-only token (one from an OIDC_READONLY_ISSUERS issuer) may
+// context, with tmd-kit's principal for the token routes (tokenhttp). A
+// read-only token (one from an OIDC_READONLY_ISSUERS issuer) may
 // only GET and HEAD; anything else is refused with 403, and so is any
 // request RequireAdmin guards.
 func RequireAuth(users Users) func(http.Handler) http.Handler {
@@ -87,7 +90,7 @@ func requireAuth(users Users, next http.Handler) http.Handler {
 			return
 		}
 
-		user, readOnly, err := users.Authenticate(r.Context(), token)
+		caller, err := users.Authenticate(r.Context(), token)
 		if err != nil {
 			w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
 			writeAuthError(w, http.StatusUnauthorized, "unauthorized")
@@ -95,14 +98,18 @@ func requireAuth(users Users, next http.Handler) http.Handler {
 			return
 		}
 
-		if readOnly && r.Method != http.MethodGet && r.Method != http.MethodHead {
+		if caller.ReadOnly && r.Method != http.MethodGet && r.Method != http.MethodHead {
 			writeAuthError(w, http.StatusForbidden, "read-only token")
 			return
 		}
 
-		ctx := context.WithValue(r.Context(), ctxKey{}, user)
-		if readOnly {
+		ctx := context.WithValue(r.Context(), ctxKey{}, caller.User)
+		if caller.ReadOnly {
 			ctx = context.WithValue(ctx, readOnlyKey{}, true)
+		}
+
+		if caller.Principal != nil {
+			ctx = kitauth.WithPrincipal(ctx, *caller.Principal)
 		}
 
 		next.ServeHTTP(w, r.WithContext(ctx))

@@ -4,7 +4,6 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/rsa"
 	"errors"
 	"log/slog"
@@ -19,6 +18,7 @@ import (
 	"nilswitt.dev/tmd-kit/logging"
 	"nilswitt.dev/tmd-kit/serverid"
 	"nilswitt.dev/tmd-kit/serverkey"
+	"nilswitt.dev/tmd-kit/tokens/apitoken"
 	"nilswitt.dev/tmd-units/frontend"
 	"nilswitt.dev/tmd-units/internal/config"
 	httpdelivery "nilswitt.dev/tmd-units/internal/delivery/http"
@@ -69,10 +69,8 @@ func run() error {
 
 	warnRenamed(cfg)
 
-	authService, err := newAuthService(cfg, db)
-	if err != nil {
-		return err
-	}
+	apiTokens := apitoken.New(db, accounts.TokenService, slog.Default())
+	authService := accounts.NewService(db, apiTokens)
 
 	authn, err := setupOIDC(ctx, cfg, db, authService)
 	if err != nil {
@@ -81,7 +79,7 @@ func run() error {
 
 	auditService := audit.NewService(postgres.NewAuditStore(db))
 	unitService := units.NewService(postgres.NewUnitStore(db))
-	startCleanups(ctx, cfg, authService, auditService, unitService)
+	startCleanups(ctx, cfg, auditService, unitService)
 
 	settingsService, err := settings.NewService(ctx, postgres.NewSettingsStore(db))
 	if err != nil {
@@ -97,6 +95,9 @@ func run() error {
 		return err
 	}
 
+	host, _ := os.Hostname()
+	startUserEvents(ctx, cfg.Discovery.AMQPURL, authService, host)
+
 	syncManager := remotesync.NewManager(db, unitService, serverKey, serverUUID)
 
 	syncDone := make(chan struct{})
@@ -109,7 +110,7 @@ func run() error {
 	ready, status := newProbes(db, serverUUID, cfg.InstanceName)
 
 	app := httpdelivery.New(cfg, httpdelivery.Deps{
-		Auth: authService, AccessTokens: authn.accessTokens, Logouts: authn.logouts, ProviderOrigins: authn.providerOrigins,
+		Auth: authService, APITokens: apiTokens, AccessTokens: authn.accessTokens, Logouts: authn.logouts, ProviderOrigins: authn.providerOrigins,
 		Units: unitService, Audit: auditService, Settings: settingsService, Sync: syncManager,
 	})
 	srv := &http.Server{
@@ -163,21 +164,6 @@ func newProbes(db *pgxpool.Pool, serverUUID uuid.UUID, instanceName string) (*he
 	return ready, status
 }
 
-// newAuthService returns the service behind the API tokens.
-func newAuthService(cfg *config.Config, db *pgxpool.Pool) (*accounts.Service, error) {
-	jwtSecret := []byte(cfg.JWTSecret)
-	if len(jwtSecret) == 0 {
-		jwtSecret = make([]byte, accounts.MinJWTSecretLength)
-		if _, err := rand.Read(jwtSecret); err != nil {
-			return nil, err
-		}
-
-		slog.Warn("JWT_SECRET is not set; using a random key, so API tokens stop working when the server restarts")
-	}
-
-	return accounts.NewService(db, jwtSecret)
-}
-
 // warnRenamed logs the configuration that is set but no longer read, so an
 // upgrade doesn't silently drop it.
 func warnRenamed(cfg *config.Config) {
@@ -190,11 +176,9 @@ func warnRenamed(cfg *config.Config) {
 	}
 }
 
-// startCleanups runs the hourly removal of expired sessions and of audit
-// entries and position history past their retention, if one is set.
-func startCleanups(ctx context.Context, cfg *config.Config, authService *accounts.Service, auditService *audit.Service, unitService *units.Service) {
-	go authService.CleanupExpiredSessions(ctx, time.Hour)
-
+// startCleanups runs the hourly removal of audit entries and position
+// history past their retention, if one is set.
+func startCleanups(ctx context.Context, cfg *config.Config, auditService *audit.Service, unitService *units.Service) {
 	if cfg.AuditLogRetention > 0 {
 		go auditService.Cleanup(ctx, cfg.AuditLogRetention, time.Hour)
 	}

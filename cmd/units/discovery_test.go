@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"nilswitt.dev/tmd-kit/servicebus"
-	"nilswitt.dev/tmd-units/internal/domain"
 	"nilswitt.dev/tmd-units/internal/usecase/audit"
 )
 
@@ -17,13 +16,13 @@ type fakeTokens struct {
 	ttl          time.Duration
 }
 
-func (f *fakeTokens) ReplaceServiceToken(_ context.Context, client, instance string, ttl time.Duration) (string, *domain.Session, error) {
+func (f *fakeTokens) ReplaceServiceToken(_ context.Context, client, instance string, ttl time.Duration) (string, time.Time, error) {
 	f.client, f.inst, f.ttl = client, instance, ttl
 	if f.err != nil {
-		return "", nil, f.err
+		return "", time.Time{}, f.err
 	}
 
-	return "tok", &domain.Session{ID: 7, Name: "auto:" + instance, ExpiresAt: time.Unix(100, 0)}, nil
+	return "tok", time.Unix(100, 0), nil
 }
 
 type fakeAudit struct{ entries []audit.Entry }

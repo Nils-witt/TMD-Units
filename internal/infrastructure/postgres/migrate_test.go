@@ -173,12 +173,15 @@ func TestMigrateAdoptsGormSchema(t *testing.T) {
 	}
 
 	// 00002_oidc_only: passwords are gone, logouts are remembered.
+	// 00003_kit_tokens: the API tokens live in tmd-kit's tables.
 	for _, want := range []struct {
 		line string
 		has  bool
 	}{
 		{"column users.password_hash", false},
 		{"column provider_logouts.issuer", true},
+		{"column sessions.token_hash", false},
+		{"column api_tokens.owner", true},
 	} {
 		if has := slices.ContainsFunc(migrated, func(l string) bool { return strings.HasPrefix(l, want.line+" ") }); has != want.has {
 			t.Errorf("%s present = %t, want %t", want.line, has, want.has)
@@ -236,4 +239,52 @@ func diffLines(a, b []string) string {
 	}
 
 	return out.String()
+}
+
+// TestMigrateKitTokensDown rolls 00003 back and forward again: the sessions
+// table must come back, and tmd-kit's tables be created afresh.
+func TestMigrateKitTokensDown(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+
+	db, _ := openIsolatedDB(t)
+	if err := Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+
+	sqlDB := stdlib.OpenDBFromPool(db)
+
+	t.Cleanup(func() { _ = sqlDB.Close() })
+
+	provider, err := newMigrationProvider(sqlDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := provider.DownTo(ctx, 2); err != nil {
+		t.Fatalf("migrate down to 00002: %v", err)
+	}
+
+	hasTable := func(table string) bool {
+		has, err := Exists(ctx, db, `SELECT EXISTS (SELECT 1 FROM information_schema.tables
+			WHERE table_schema = current_schema() AND table_name = $1)`, table)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return has
+	}
+
+	if !hasTable("sessions") || hasTable("api_tokens") {
+		t.Fatal("down did not restore sessions and drop tmd-kit's tables")
+	}
+
+	if err := Migrate(ctx, db); err != nil {
+		t.Fatalf("migrate up again: %v", err)
+	}
+
+	if hasTable("sessions") || !hasTable("api_tokens") {
+		t.Fatal("up did not replace sessions with tmd-kit's tables")
+	}
 }

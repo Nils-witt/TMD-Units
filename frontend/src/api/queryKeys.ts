@@ -3,7 +3,8 @@
 export const queryKeys = {
   instance: ['instance'] as const,
   users: ['users', 'list'] as const,
-  userTokens: (id: number) => ['users', 'tokens', id] as const,
+  // The signed-in user's own tokens, or a service account's by name.
+  tokens: (owner: string | null) => ['tokens', owner] as const,
   userApiKeys: (id: number) => ['users', 'apiKeys', id] as const,
   groups: ['groups', 'list'] as const,
   settings: ['settings'] as const,

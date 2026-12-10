@@ -12,7 +12,8 @@
     "close": "Schließen",
     "actions": "Aktionen",
     "loading": "Lädt…",
-    "retry": "Erneut versuchen"
+    "retry": "Erneut versuchen",
+    "next": "Weiter"
   },
   "nav": {
     "home": "Start",
@@ -25,7 +26,8 @@
     "groups": "Gruppen",
     "auditLog": "Protokoll",
     "settings": "Einstellungen",
-    "sync": "Synchronisation"
+    "sync": "Synchronisation",
+    "apiTokens": "API-Tokens"
   },
   "auth": {
     "sessionExpired": "Ihre Sitzung ist abgelaufen. Bitte melden Sie sich erneut an.",
@@ -65,7 +67,8 @@
   "users": {
     "searchLabel": "Benutzer suchen",
     "deleteUserTitle": "Benutzer löschen",
-    "deleteUserMessage": "Benutzer „{{username}}“ löschen? Seine Sitzungen enden sofort."
+    "deleteUserMessage": "Benutzer „{{username}}“ löschen? Seine Sitzungen enden sofort.",
+    "newServiceAccount": "Neues Dienstkonto"
   },
   "userDialog": {
     "isAdmin": "Administrator",
@@ -74,13 +77,11 @@
     "editTitle": "{{name}} bearbeiten"
   },
   "tokenDialog": {
-    "title": "API-Tokens von {{name}}",
-    "info": "API-Tokens melden sich als {{name}} an, bis sie ablaufen oder widerrufen werden. Sie werden außerdem ungültig, wenn der Benutzer gelöscht oder sein Passwort geändert wird.",
     "newToken": "Neues Token",
     "nameLabel": "Name",
-    "nameHint": "Z. B. das Gerät, das es verwendet",
+    "nameHint": "Z. B. das Gerät oder Programm, das es verwendet",
     "ttlLabel": "Gültig für",
-    "ttlHint": "1 Minute bis 10 Jahre",
+    "ttlHint": "Bis zu 10 Jahre",
     "unitLabel": "Einheit",
     "hours": "Stunden",
     "days": "Tage",
@@ -96,7 +97,16 @@
     "shownOnce": "Token „{{name}}“ wurde erstellt. Kopieren Sie es jetzt; es wird nicht erneut angezeigt.",
     "copy": "Token kopieren",
     "copied": "Kopiert",
-    "copyFailed": "Kopieren in die Zwischenablage fehlgeschlagen. Markieren und kopieren Sie das Token manuell."
+    "copyFailed": "Kopieren in die Zwischenablage fehlgeschlagen. Markieren und kopieren Sie das Token manuell.",
+    "titleSelf": "Meine API-Tokens",
+    "titleService": "API-Tokens von service:{{name}}",
+    "infoSelf": "Ein API-Token handelt als Sie, mit Ihren Rechten, bis es abläuft oder widerrufen wird. Es wird ungültig, wenn Ihr Konto gelöscht oder im Verzeichnis deaktiviert wird. Tokens lassen sich nur nach einer Anmeldung verwalten, nicht mit einem Token.",
+    "infoService": "Diese Tokens handeln als das Dienstkonto service:{{name}}, das keine Administratorrechte hat. Sie zu verwalten erfordert die Mitgliedschaft in der Administratorgruppe (ADMIN_GROUP) beim Identitätsanbieter.",
+    "never": "Nie",
+    "neverExpires": "Läuft nie ab",
+    "hint": "Token",
+    "lastUsed": "Zuletzt verwendet",
+    "notUsed": "Nie verwendet"
   },
   "apiKeyDialog": {
     "title": "API-Schlüssel von {{name}}",
@@ -442,5 +452,11 @@
     "acknowledgeAria": "Status {{code}} von {{name}} quittieren",
     "chip": "Anfrage {{code}}",
     "chipHint": "{{label}}, {{at}}. Klicken zum Quittieren."
+  },
+  "serviceAccount": {
+    "title": "Neues Dienstkonto",
+    "info": "Ein Dienstkonto ist ein Programm (ein anderer Dienst oder ein Skript), das diesen Server mit eigenen API-Tokens aufruft. Sein Konto entsteht, wenn eines seiner Tokens zum ersten Mal verwendet wird.",
+    "nameLabel": "Name",
+    "nameHint": "Ein Kleinbuchstabe, dann Kleinbuchstaben, Ziffern und Bindestriche (höchstens 63); das Konto heißt service:<Name>"
   }
 }

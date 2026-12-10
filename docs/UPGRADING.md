@@ -1,5 +1,23 @@
 # Upgrading
 
+## To the tmd-kit tokens release
+
+API tokens are now tmd-kit's (`tmd_units_api_…`, stored hashed), the same as in the other TMD services. The migration
+`00003_kit_tokens` drops the table `sessions`: **every API token issued before stops working**, and none are carried
+over. `JWT_SECRET` is no longer read (the server logs a warning while it is set); remove it.
+
+- Users issue themselves new tokens under **API tokens** in the account menu (`/api/tokens`). Administrators no longer
+  issue tokens to other users: the routes `/api/users/{id}/tokens` are gone.
+- Programs get a service account: a member of `ADMIN_GROUP` issues its tokens on the **Users** page (**New service
+  account**) or at `/api/service-accounts/{name}/tokens`. `ADMIN_GROUP` must reach the server in the access token's
+  groups claim (`OIDC_GROUPS_CLAIM`), since these routes read the groups from the token, not from the account.
+- The TMD API's `UNITS_TOKEN`, where it is set by hand, must be replaced with a new token (for instance a service
+  account `api`'s). With service discovery, the API gets a new token by itself on its next 401.
+- With `AMQP_URL` set, the server now also listens on the fanout exchange `tmd.users` (queue `tmd.users.units`) and
+  revokes the tokens of users the identity provider's sync reports disabled or deleted.
+
+Rolling back restores the table `sessions` empty; tokens issued in the meantime are lost with the tmd-kit tables.
+
 ## To the OIDC-only release
 
 Everyone signs in at the OpenID Connect provider now, and the web UI does so itself (oidc-client-ts, authorization
@@ -33,7 +51,8 @@ Accounts already linked to the provider keep working on their next sign-in. Acco
 sign in any more: delete them, or keep them for their API tokens. Set `ADMIN_GROUP`, or make sure an administrator's
 account is linked to the provider before upgrading: there is no local administrator to fall back on.
 
-`JWT_SECRET` now only signs API tokens; keep it, or the issued API tokens stop working.
+`JWT_SECRET` now only signs API tokens; keep it, or the issued API tokens stop working (until the tmd-kit tokens
+release above, which retires it).
 
 ### Back-channel logout
 

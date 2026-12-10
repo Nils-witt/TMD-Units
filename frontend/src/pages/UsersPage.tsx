@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
-import { Box, TextField } from '@mui/material';
+import { Box, Button, TextField } from '@mui/material';
 import { useTranslation } from 'react-i18next';
-import type { User } from '../api/types';
+import type { TokenOwner, User } from '../api/types';
 import ErrorBanner from '../components/ErrorBanner';
+import TokenDialog from '../components/tokens/TokenDialog';
 import { useApi } from '../hooks/useApi';
 import { useAuth } from '../hooks/useAuth';
 import { useConfirm } from '../hooks/useConfirm';
@@ -10,7 +11,7 @@ import { useUsers } from '../hooks/useUsers';
 import { errorMessage } from '../lib/errors';
 import type { SortDirection } from '../lib/sort';
 import ApiKeyDialog from './users-page/ApiKeyDialog';
-import TokenDialog from './users-page/TokenDialog';
+import ServiceAccountDialog from './users-page/ServiceAccountDialog';
 import UserDialog, { type UserFormValues } from './users-page/UserDialog';
 import UsersListCard from './users-page/UsersListCard';
 import { filterUsers, sortUsers, type UserSortKey } from './users-page/userSort';
@@ -31,7 +32,8 @@ export default function UsersPage() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<User | null>(null);
   const [tokenDialogOpen, setTokenDialogOpen] = useState(false);
-  const [tokenUser, setTokenUser] = useState<User | null>(null);
+  const [tokenOwner, setTokenOwner] = useState<TokenOwner | null>(null);
+  const [serviceDialogOpen, setServiceDialogOpen] = useState(false);
   const [apiKeyDialogOpen, setApiKeyDialogOpen] = useState(false);
   const [apiKeyUser, setApiKeyUser] = useState<User | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -62,9 +64,16 @@ export default function UsersPage() {
     await reloadUsers();
   };
 
-  const openTokenDialog = (user: User) => {
-    setTokenUser(user);
+  const openTokenDialog = (serviceName: string) => {
+    setServiceDialogOpen(false);
+    setTokenOwner({ kind: 'service', name: serviceName });
     setTokenDialogOpen(true);
+  };
+
+  const closeTokenDialog = () => {
+    setTokenDialogOpen(false);
+    // A service account appears once one of its tokens is first used.
+    void reloadUsers();
   };
 
   const openApiKeyDialog = (user: User) => {
@@ -98,6 +107,9 @@ export default function UsersPage() {
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
+        <Button variant="outlined" onClick={() => setServiceDialogOpen(true)}>
+          {t('users.newServiceAccount')}
+        </Button>
       </div>
       <ErrorBanner message={error ?? loadError} />
       <UsersListCard
@@ -108,7 +120,7 @@ export default function UsersPage() {
         sortDirection={sortDirection}
         onSort={onSort}
         onEdit={openDialog}
-        onCreateToken={openTokenDialog}
+        onTokens={openTokenDialog}
         onApiKeys={openApiKeyDialog}
         onDelete={(u) => void onDelete(u)}
       />
@@ -119,11 +131,12 @@ export default function UsersPage() {
         onClose={() => setDialogOpen(false)}
         onSubmit={onSubmit}
       />
-      <TokenDialog
-        open={tokenDialogOpen}
-        user={tokenUser}
-        onClose={() => setTokenDialogOpen(false)}
+      <ServiceAccountDialog
+        open={serviceDialogOpen}
+        onClose={() => setServiceDialogOpen(false)}
+        onSubmit={openTokenDialog}
       />
+      <TokenDialog open={tokenDialogOpen} owner={tokenOwner} onClose={closeTokenDialog} />
       <ApiKeyDialog
         open={apiKeyDialogOpen}
         user={apiKeyUser}

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"nilswitt.dev/tmd-units/internal/domain"
+	"nilswitt.dev/tmd-units/internal/infrastructure/accounts"
 )
 
 func TestRequireAdmin(t *testing.T) {
@@ -85,14 +86,14 @@ func TestTokenFromRequest(t *testing.T) {
 // user.
 type fakeUsers struct{}
 
-func (fakeUsers) Authenticate(_ context.Context, token string) (*domain.User, bool, error) {
+func (fakeUsers) Authenticate(_ context.Context, token string) (accounts.Caller, error) {
 	switch token {
 	case "rw":
-		return &domain.User{Username: "rw"}, false, nil
+		return accounts.Caller{User: &domain.User{Username: "rw"}}, nil
 	case "ro":
-		return &domain.User{Username: "ro"}, true, nil
+		return accounts.Caller{User: &domain.User{Username: "ro"}, ReadOnly: true}, nil
 	default:
-		return nil, false, errors.New("invalid token")
+		return accounts.Caller{}, errors.New("invalid token")
 	}
 }
 

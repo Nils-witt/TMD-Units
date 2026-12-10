@@ -7,14 +7,13 @@ import (
 	"log/slog"
 	"os"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
 	"nilswitt.dev/tmd-kit/buildinfo"
 	"nilswitt.dev/tmd-kit/servicebus"
+	kittokens "nilswitt.dev/tmd-kit/tokens"
 	"nilswitt.dev/tmd-units/internal/config"
-	"nilswitt.dev/tmd-units/internal/domain"
 	"nilswitt.dev/tmd-units/internal/usecase/audit"
 )
 
@@ -27,7 +26,7 @@ var errClientNotAllowed = errors.New("this service may not get a token here")
 
 // serviceTokenStore issues service tokens; *accounts.Service implements it.
 type serviceTokenStore interface {
-	ReplaceServiceToken(ctx context.Context, client, instance string, ttl time.Duration) (string, *domain.Session, error)
+	ReplaceServiceToken(ctx context.Context, client, instance string, ttl time.Duration) (string, time.Time, error)
 }
 
 // auditRecorder records issued tokens; *audit.Service implements it.
@@ -84,19 +83,20 @@ func tokenIssuer(tokens serviceTokenStore, auditLog auditRecorder, clients []str
 			return "", time.Time{}, fmt.Errorf("%w: %q", errClientNotAllowed, req.Client)
 		}
 
-		token, session, err := tokens.ReplaceServiceToken(ctx, req.Client, req.ClientInstance, ttl)
+		token, expiresAt, err := tokens.ReplaceServiceToken(ctx, req.Client, req.ClientInstance, ttl)
 		if err != nil {
 			slog.Error("service discovery: issuing a token failed", "client", req.Client, "err", err)
 			return "", time.Time{}, errors.New("issuing the token failed")
 		}
 
-		slog.Info("service discovery: issued a token", "client", req.Client, "instance", req.ClientInstance, "token_id", session.ID)
+		hint := kittokens.Hint(token)
+		slog.Info("service discovery: issued a token", "client", req.Client, "instance", req.ClientInstance, "hint", hint)
 		auditLog.Record(ctx, audit.Entry{
 			Action: audit.ActionTokenCreate, ActorName: "service discovery",
-			TargetType: audit.TargetToken, TargetID: strconv.FormatUint(uint64(session.ID), 10), TargetName: session.Name,
-			Details: map[string]any{"user": session.User.Username},
+			TargetType: audit.TargetToken, TargetName: "auto:" + req.ClientInstance,
+			Details: map[string]any{"user": "service:" + req.Client, "hint": hint},
 		})
 
-		return token, session.ExpiresAt, nil
+		return token, expiresAt, nil
 	}
 }

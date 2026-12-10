@@ -15,8 +15,12 @@ info:
     - An access token of an issuer in `OIDC_READONLY_ISSUERS`, for any
       audience. It may only make GET and HEAD requests and never reaches the
       administrator routes: anything else is answered with 403.
-    - An API token an administrator issued (`POST /api/users/{id}/tokens`),
-      valid until it expires or is revoked.
+    - An API token (`tmd_units_api_…`, tmd-kit's tokens): a user's own
+      (`POST /api/tokens`) acts as that user, a service account's
+      (`POST /api/service-accounts/{name}/tokens`) as the account
+      `service:<name>`. It is valid until it expires or is revoked, and a
+      user's stops working when their account is deleted or disabled at the
+      provider.
 
     A token issued before the provider's back-channel logout of its user or
     session (`POST /api/auth/backchannel-logout`) is refused.
@@ -27,7 +31,9 @@ info:
     `exp` no more than an hour apart, and be unexpired. Other instances
     syncing units from this one authenticate this way (see the `sync` tag).
 
-    Errors are returned as `{"error": "<message>"}`.
+    Errors are returned as `{"error": "<message>"}`, except on the token
+    routes (the `api-tokens` tag), which are tmd-kit's and answer with
+    `application/problem+json`.
     Request bodies are limited to 1 MiB.
   version: 1.0.0
 servers:
@@ -37,6 +43,12 @@ tags:
     description: The web UI's sign-in configuration, back-channel logout and the current user.
   - name: users
     description: User management (administrators only).
+  - name: api-tokens
+    description: >-
+      Static API tokens (tmd-kit's token routes, the same in every TMD
+      service). They need a sign-in with the OpenID provider: an API token,
+      an API key or a read-only issuer's access token is refused with 403,
+      so a leaked token can't mint more.
   - name: groups
     description: Groups synced from the OpenID Connect provider (administrators only).
   - name: units
@@ -204,98 +216,150 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
-  /api/users/{id}/tokens:
-    parameters:
-      - $ref: "#/components/parameters/UserId"
+  /api/tokens:
     get:
-      tags: [users]
-      summary: List a user's API tokens
+      tags: [api-tokens]
+      summary: List your API tokens
       description: >-
-        The user's unexpired API tokens, newest first. Sign-in sessions are
-        not included, and token values are never returned again.
-      operationId: listUserTokens
+        The caller's own active (not revoked, not expired) API tokens, newest
+        first, without the tokens themselves.
+      operationId: listAPITokens
       responses:
         "200":
-          description: The user's API tokens.
+          description: The caller's API tokens.
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: "#/components/schemas/ApiToken"
+                $ref: "#/components/schemas/APITokenList"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/UserNotFound"
-        "500":
-          $ref: "#/components/responses/InternalError"
+          $ref: "#/components/responses/KitProblem"
     post:
-      tags: [users]
-      summary: Create an API token for a user
-      description: |
-        Issues a named access token that authenticates as the user until it
-        expires, e.g. for a device or integration. The lifetime is chosen
-        freely between one minute and ten years. The token ends early when it
-        is revoked or the user is deleted. Its
-        value is only returned in this response.
-      operationId: createUserToken
+      tags: [api-tokens]
+      summary: Create an API token
+      description: >-
+        Issues the caller a token (`tmd_units_api_…`) that authenticates as
+        them. The response is the only time the token is shown; the server
+        keeps just its hash.
+      operationId: createAPIToken
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/CreateTokenRequest"
+              $ref: "#/components/schemas/APITokenInput"
       responses:
         "201":
-          description: The token was created.
+          description: The created token, including the token itself.
+          headers:
+            Location:
+              schema:
+                type: string
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/CreatedApiToken"
+                $ref: "#/components/schemas/CreatedAPIToken"
         "400":
-          $ref: "#/components/responses/BadRequest"
+          $ref: "#/components/responses/KitProblem"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/UserNotFound"
-        "500":
-          $ref: "#/components/responses/InternalError"
+          $ref: "#/components/responses/KitProblem"
 
-  /api/users/{id}/tokens/{tokenId}:
+  /api/tokens/{id}:
     parameters:
-      - $ref: "#/components/parameters/UserId"
-      - name: tokenId
-        in: path
-        required: true
-        schema:
-          type: integer
-          minimum: 1
+      - $ref: "#/components/parameters/TokenID"
     delete:
-      tags: [users]
-      summary: Revoke an API token
-      description: The token stops working immediately.
-      operationId: revokeUserToken
+      tags: [api-tokens]
+      summary: Revoke one of your API tokens
+      description: It stops working at once.
+      operationId: deleteAPIToken
       responses:
         "204":
           description: The token was revoked.
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          $ref: "#/components/responses/KitProblem"
         "404":
-          description: No such API token for this user.
+          $ref: "#/components/responses/KitProblem"
+
+  /api/service-accounts/{name}/tokens:
+    parameters:
+      - $ref: "#/components/parameters/ServiceAccountName"
+    get:
+      tags: [api-tokens]
+      summary: List a service account's API tokens
+      description: >-
+        For members of the admin group (`ADMIN_GROUP`, from the access
+        token's groups claim) only. A service account (`service:<name>`) is
+        another service or a script; it acts as a user without
+        administrator rights, whose account is created on the first use of
+        one of its tokens. The tokens service discovery hands out are listed
+        here too, named `auto:<instance>`. A name that an account other than
+        a service account already holds is refused with 400.
+      operationId: listServiceAccountTokens
+      responses:
+        "200":
+          description: The service account's API tokens.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Error"
-              example:
-                error: token not found
-        "500":
-          $ref: "#/components/responses/InternalError"
+                $ref: "#/components/schemas/APITokenList"
+        "400":
+          $ref: "#/components/responses/KitProblem"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/KitProblem"
+    post:
+      tags: [api-tokens]
+      summary: Create an API token for a service account
+      description: For members of the admin group only. The token is shown only in this response.
+      operationId: createServiceAccountToken
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/APITokenInput"
+      responses:
+        "201":
+          description: The created token, including the token itself.
+          headers:
+            Location:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreatedAPIToken"
+        "400":
+          $ref: "#/components/responses/KitProblem"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/KitProblem"
+
+  /api/service-accounts/{name}/tokens/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ServiceAccountName"
+      - $ref: "#/components/parameters/TokenID"
+    delete:
+      tags: [api-tokens]
+      summary: Revoke a service account's API token
+      description: For members of the admin group only. It stops working at once.
+      operationId: deleteServiceAccountToken
+      responses:
+        "204":
+          description: The token was revoked.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/KitProblem"
+        "404":
+          $ref: "#/components/responses/KitProblem"
 
   /api/users/{id}/api-keys:
     parameters:
@@ -1411,9 +1475,25 @@ components:
       bearerFormat: JWT
       description: |
         An access token of the OpenID Connect provider or of a trusted or
-        read-only issuer, or an API token from `POST /api/users/{id}/tokens`.
+        read-only issuer, or an API token (`tmd_units_api_…`) from
+        `POST /api/tokens` or `POST /api/service-accounts/{name}/tokens`.
 
   parameters:
+    TokenID:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    ServiceAccountName:
+      name: name
+      in: path
+      required: true
+      description: The service account, without `service:`.
+      schema:
+        type: string
+        pattern: "^[a-z][a-z0-9-]{0,62}$"
     UserId:
       name: id
       in: path
@@ -1440,6 +1520,16 @@ components:
         format: uuid
 
   responses:
+    KitProblem:
+      description: >-
+        Refused by tmd-kit's token routes: 400 for an invalid request, 403
+        without a sign-in with the OpenID provider (or, on the service
+        account routes, outside the admin group), 404 for a token that isn't
+        the owner's.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
     BadRequest:
       description: The request body is malformed or fails validation.
       content:
@@ -1610,50 +1700,74 @@ components:
             The new role. Omitting it removes the administrator role. Must
             equal the current role when the user's adminManaged is true.
 
-    CreateTokenRequest:
+    APITokenList:
       type: object
-      required: [name, ttlSeconds]
+      required: [tokens]
+      properties:
+        tokens:
+          type: array
+          items:
+            $ref: "#/components/schemas/APIToken"
+
+    APITokenInput:
+      type: object
+      required: [name]
+      additionalProperties: false
       properties:
         name:
           type: string
-          description: Identifies the token, e.g. the device using it. Surrounding whitespace is trimmed.
-          minLength: 1
-          maxLength: 64
-        ttlSeconds:
-          type: integer
-          description: How long the token is valid, in seconds.
-          minimum: 60
-          maximum: 315360000
-          example: 2592000
+          maxLength: 200
+          example: import script
+        expires_at:
+          type: [string, "null"]
+          format: date-time
+          description: When the token stops working; must be in the future. Omit or null for no expiry.
+          example: "2027-01-01T00:00:00Z"
 
-    ApiToken:
+    APIToken:
       type: object
-      required: [id, name, createdAt, expiresAt]
+      description: A static token as tmd-kit's token routes describe it.
+      required: [id, name, owner, owner_kind, hint, created_by, created_at, expires_at, last_used_at]
       properties:
         id:
-          type: integer
-          minimum: 1
+          type: string
+          format: uuid
         name:
           type: string
-        createdAt:
+          example: import script
+        owner:
+          type: string
+          description: The owner's OIDC subject, or `service:<name>` for a service account.
+        owner_kind:
+          type: string
+          enum: [user, service]
+        hint:
+          type: string
+          description: The token's prefix and last characters, to tell tokens apart.
+          example: "tmd_units_api_…a1B2"
+        created_by:
+          type: string
+          description: The OIDC subject of who issued the token, or `servicebus` for service discovery.
+        created_at:
           type: string
           format: date-time
-        expiresAt:
-          type: string
+        expires_at:
+          type: [string, "null"]
           format: date-time
+        last_used_at:
+          type: [string, "null"]
+          format: date-time
+          description: Approximate (recorded at most once a minute).
 
-    CreatedApiToken:
+    CreatedAPIToken:
       allOf:
-        - $ref: "#/components/schemas/ApiToken"
+        - $ref: "#/components/schemas/APIToken"
         - type: object
-          required: [token, tokenType]
+          required: [token]
           properties:
             token:
               type: string
-              description: "JWT access token, sent as `Authorization: Bearer <token>`. Only returned here."
-            tokenType:
-              type: string
-              const: Bearer
+              description: "The bearer token, sent as `Authorization: Bearer <token>`. Shown only in this response."
 
     GroupRef:
       type: object
@@ -1762,8 +1876,10 @@ components:
           additionalProperties: true
           description: >-
             Action-specific values: `isAdmin` for user updates (and
-            `passwordChanged` in entries of earlier versions), `userId`,
-            `username` and `expiresAt` for API tokens, `changed` (the changed
+            `passwordChanged` in entries of earlier versions), `owner` for
+            API tokens (`user` and `hint` for those service discovery issues;
+            `userId`, `username` and `expiresAt` in entries of earlier
+            versions), `changed` (the changed
             fields among name, symbol, tacticalName, attributes and groups) for unit updates.
         remoteAddr:
           type: string

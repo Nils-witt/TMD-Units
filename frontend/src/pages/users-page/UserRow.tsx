@@ -2,24 +2,26 @@ import { Button, Chip, Stack, TableCell, TableRow } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import type { User } from '../../api/types';
 import { fmtDate } from '../../lib/format';
+import { serviceAccountName } from './serviceAccount';
 import './UserRow.scss';
 
 export default function UserRow({
   u,
   self,
   onEdit,
-  onCreateToken,
+  onTokens,
   onApiKeys,
   onDelete,
 }: {
   u: User;
   self: boolean;
   onEdit: () => void;
-  onCreateToken: () => void;
+  onTokens: (serviceName: string) => void;
   onApiKeys: () => void;
   onDelete: () => void;
 }) {
   const { t, i18n } = useTranslation();
+  const serviceName = serviceAccountName(u);
   return (
     <TableRow hover>
       <TableCell>
@@ -55,13 +57,15 @@ export default function UserRow({
           >
             {t('common.edit')}
           </Button>
-          <Button
-            size="small"
-            onClick={onCreateToken}
-            aria-label={t('userRow.createTokenAria', { name: u.username })}
-          >
-            {t('userRow.createToken')}
-          </Button>
+          {serviceName != null && (
+            <Button
+              size="small"
+              onClick={() => onTokens(serviceName)}
+              aria-label={t('userRow.createTokenAria', { name: u.username })}
+            >
+              {t('userRow.createToken')}
+            </Button>
+          )}
           <Button
             size="small"
             onClick={onApiKeys}

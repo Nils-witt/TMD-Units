@@ -31,6 +31,8 @@ type Identity struct {
 	// with Subject.
 	SID      string
 	IssuedAt time.Time
+	// ExpiresAt is the token's exp.
+	ExpiresAt time.Time
 }
 
 // parseGroups accepts a list of group names or, as some providers send for

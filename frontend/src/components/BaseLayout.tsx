@@ -15,6 +15,8 @@ import { useTranslation } from 'react-i18next';
 import AlarmSnackbar from './AlarmSnackbar.tsx';
 import Footer from './Footer.tsx';
 import LanguageSwitcher from './LanguageSwitcher.tsx';
+import TokenDialog from './tokens/TokenDialog.tsx';
+import type { TokenOwner } from '../api/types.ts';
 import { useAuth } from '../hooks/useAuth.ts';
 import { useInstanceName } from '../hooks/useInstanceName.ts';
 import './BaseLayout.scss';
@@ -22,12 +24,15 @@ import MenuIcon from '@mui/icons-material/Menu';
 import { useState, type MouseEvent } from 'react';
 import { ROUTES } from '../routes.ts';
 
+const SELF_TOKENS: TokenOwner = { kind: 'self' };
+
 export default function BaseLayout() {
   const { t } = useTranslation();
   const instanceName = useInstanceName();
   const { user, logout } = useAuth();
   const [anchorElNav, setAnchorElNav] = useState<null | HTMLElement>(null);
   const [anchorElUser, setAnchorElUser] = useState<null | HTMLElement>(null);
+  const [tokensOpen, setTokensOpen] = useState(false);
 
   const tabs: { to: string; label: string }[] = [
     { to: ROUTES.home, label: t('nav.home') },
@@ -57,6 +62,11 @@ export default function BaseLayout() {
 
   const handleCloseUserMenu = () => {
     setAnchorElUser(null);
+  };
+
+  const handleOpenTokens = () => {
+    handleCloseUserMenu();
+    setTokensOpen(true);
   };
 
   const handleLogout = () => {
@@ -158,6 +168,7 @@ export default function BaseLayout() {
                 open={Boolean(anchorElUser)}
                 onClose={handleCloseUserMenu}
               >
+                <MenuItem onClick={handleOpenTokens}>{t('nav.apiTokens')}</MenuItem>
                 <MenuItem onClick={handleLogout}>{t('nav.logout')}</MenuItem>
               </Menu>
             </Box>
@@ -168,6 +179,7 @@ export default function BaseLayout() {
       <Container maxWidth={false} className="base-layout__content">
         <Outlet />
       </Container>
+      <TokenDialog open={tokensOpen} owner={SELF_TOKENS} onClose={() => setTokensOpen(false)} />
       <AlarmSnackbar />
       <Footer />
     </Box>

@@ -66,22 +66,6 @@ type UnitGroup struct {
 // SSO reports whether the account is linked to an SSO identity.
 func (u *User) SSO() bool { return u.OIDCSubject != nil }
 
-// Session backs an API token (a JWT whose "jti" is the session ID). Rows
-// without APIToken were the sign-ins of earlier versions. Only the SHA-256 hash of the ID is stored,
-// so a database leak does not expose live sessions.
-type Session struct {
-	ID        uint      `db:"id"`
-	TokenHash string    `db:"token_hash"`
-	UserID    uint      `db:"user_id"`
-	User      User      `db:"-"`
-	ExpiresAt time.Time `db:"expires_at"`
-	// APIToken marks the tokens an administrator or service discovery
-	// issued (see accounts.Service.CreateToken).
-	APIToken  bool      `db:"api_token"`
-	Name      string    `db:"name"`
-	CreatedAt time.Time `db:"created_at"`
-}
-
 // Unit is a tracked unit. Its last known position is optional: the Position
 // columns are either all set (Height, Accuracy, Speed and Course may still be
 // nil) or all nil.

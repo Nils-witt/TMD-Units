@@ -6,7 +6,6 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
-	"strings"
 	"testing"
 	"time"
 
@@ -87,10 +86,7 @@ func TestAPIKeyAuthentication(t *testing.T) {
 
 	db := postgrestest.Open(t)
 
-	s, err := NewService(db, []byte(strings.Repeat("k", MinJWTSecretLength)))
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := newTestService(db)
 
 	ctx := t.Context()
 

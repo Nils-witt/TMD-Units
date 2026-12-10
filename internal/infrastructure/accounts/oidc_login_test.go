@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"nilswitt.dev/tmd-kit/tokens"
+
 	"nilswitt.dev/tmd-units/internal/infrastructure/oidc"
 	"nilswitt.dev/tmd-units/internal/infrastructure/oidc/oidctest"
 	"nilswitt.dev/tmd-units/internal/infrastructure/postgres/postgrestest"
@@ -40,20 +42,15 @@ func TestAccessTokenNotHandled(t *testing.T) {
 
 	a, _, mint := oidctest.NewAccessTokens(t, "", false)
 
-	signer, err := newTokenSigner([]byte(strings.Repeat("k", MinJWTSecretLength)))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	own, err := signer.sign("session", 1, time.Now(), time.Now().Add(time.Hour))
+	own, err := tokens.Generate(TokenService, tokens.KindAPI)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	for name, raw := range map[string]string{
-		"own session token": own,
-		"untrusted issuer":  mint(map[string]any{"iss": "https://evil.example"}),
-		"not a jwt":         "opaque-token",
+		"own api token":    own,
+		"untrusted issuer": mint(map[string]any{"iss": "https://evil.example"}),
+		"not a jwt":        "opaque-token",
 	} {
 		if a.Handles(raw) {
 			t.Errorf("%s: handled", name)
@@ -74,10 +71,7 @@ func TestUserForAccessToken(t *testing.T) {
 
 	db := postgrestest.Open(t)
 
-	s, err := NewService(db, []byte(strings.Repeat("k", MinJWTSecretLength)))
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := newTestService(db)
 
 	a, _, mint := oidctest.NewAccessTokens(t, "", false)
 	s.SetOIDCAccessTokens(a, nil)

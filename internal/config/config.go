@@ -18,7 +18,6 @@ import (
 
 	"nilswitt.dev/tmd-kit/logging"
 	"nilswitt.dev/tmd-kit/oidcauth"
-	"nilswitt.dev/tmd-units/internal/infrastructure/accounts"
 )
 
 // Config is the server configuration.
@@ -30,11 +29,6 @@ type Config struct {
 	// interface.
 	Addr        string `env:"ADDR"         envDefault:":8080"`
 	DatabaseURL string `env:"DATABASE_URL,required,notEmpty"`
-	// JWTSecret signs the API tokens issued on the Users page and to the
-	// services (discovery). Empty means main generates a random one, so
-	// those tokens stop working when the server restarts. It goes when the
-	// tokens move to tmd-kit.
-	JWTSecret string `env:"JWT_SECRET"`
 
 	// InstanceName labels this deployment in the UI (page title, header,
 	// sign-in page). Empty means the UI shows the product name.
@@ -128,6 +122,7 @@ var renamedVars = map[string]string{ //nolint:gosec // G101: variable names, not
 	"ADMIN_PASSWORD":             "nothing: sign-in is OIDC only, use ADMIN_GROUP",
 	"SESSION_TTL":                "nothing: the provider's tokens set the session",
 	"COOKIE_SECURE":              "nothing: there are no cookies",
+	"JWT_SECRET":                 "nothing: API tokens are tmd-kit's, stored hashed",
 }
 
 // Load reads the configuration from the environment and validates it. An
@@ -192,10 +187,6 @@ func (c *Config) normalize() {
 func (c *Config) Validate() error {
 	if _, _, err := net.SplitHostPort(c.Addr); err != nil {
 		return fmt.Errorf("ADDR %q must be host:port, e.g. :8080: %w", c.Addr, err)
-	}
-
-	if len(c.JWTSecret) > 0 && len(c.JWTSecret) < accounts.MinJWTSecretLength {
-		return fmt.Errorf("JWT_SECRET must be at least %d bytes long", accounts.MinJWTSecretLength)
 	}
 
 	for name, d := range map[string]time.Duration{"AUDIT_LOG_RETENTION": c.AuditLogRetention, "POSITION_HISTORY_RETENTION": c.PositionHistoryRetention} {

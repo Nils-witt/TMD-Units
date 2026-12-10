@@ -4,11 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
+
+	"nilswitt.dev/tmd-kit/tokens"
 
 	"nilswitt.dev/tmd-units/internal/domain"
 	"nilswitt.dev/tmd-units/internal/infrastructure/postgres"
@@ -84,8 +87,30 @@ func (s *Service) DeleteUser(ctx context.Context, id uint) (*domain.User, error)
 	if err != nil {
 		return nil, fmt.Errorf("delete user %d: %w", id, err)
 	}
+	// Otherwise the tokens would work again once the person signs in anew,
+	// or a service's next token request recreates its account.
+	if owner := tokenOwner(&user); owner != "" {
+		if _, err := s.RevokeOwner(ctx, owner); err != nil {
+			slog.Error("the deleted user's api tokens were not revoked", "user", user.Username, "err", err)
+		}
+	}
 
 	return &user, nil
+}
+
+// tokenOwner returns the owner of user's API tokens: the OIDC subject of a
+// person, the username of a service account, or "" for an account that
+// owns none.
+func tokenOwner(u *domain.User) string {
+	if u.OIDCSubject != nil {
+		return *u.OIDCSubject
+	}
+
+	if tokens.OwnerKindOf(u.Username) == tokens.OwnerService {
+		return u.Username
+	}
+
+	return ""
 }
 
 func normalizeUsername(username string) (string, error) {

@@ -28,26 +28,38 @@ export interface UpdateUserInput {
   isAdmin: boolean;
 }
 
+/** Whose API tokens a request manages: the signed-in user's own, or a
+ * service account's (members of ADMIN_GROUP only). */
+export type TokenOwner = { kind: 'self' } | { kind: 'service'; name: string };
+
+/** Body of POST /api/tokens and /api/service-accounts/{name}/tokens. */
 export interface CreateTokenInput {
-  /** Identifies the token, e.g. the device using it; 1 to 64 characters. */
+  /** Identifies the token, e.g. the device using it; 1 to 200 characters. */
   name: string;
-  /** How long the token is valid, 60 seconds to 10 years. */
-  ttlSeconds: number;
+  /** RFC 3339; null never expires. */
+  expires_at: string | null;
 }
 
-/** An API token issued by an administrator; its value is not kept. */
+/** A static API token (tmd-kit tokens); its secret is not kept. */
 export interface ApiToken {
-  id: number;
+  id: string;
   name: string;
-  createdAt: string;
-  expiresAt: string;
+  /** The OIDC subject of a user, or "service:<name>". */
+  owner: string;
+  owner_kind: 'user' | 'service';
+  /** The secret's last characters, to tell tokens apart. */
+  hint: string;
+  created_by: string;
+  created_at: string;
+  /** Null never expires. */
+  expires_at: string | null;
+  last_used_at: string | null;
 }
 
-/** Result of POST /api/users/{id}/tokens: the only time the value is returned. */
+/** A just-created token: the only time its secret is returned. */
 export interface CreatedApiToken extends ApiToken {
-  /** Access token, sent as `Authorization: Bearer <token>`. */
+  /** Sent as `Authorization: Bearer <token>`. */
   token: string;
-  tokenType: 'Bearer';
 }
 
 /** A public key another program, typically another instance syncing from this

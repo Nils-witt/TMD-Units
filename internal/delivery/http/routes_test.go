@@ -44,6 +44,10 @@ func TestRoutes(t *testing.T) {
 		{http.MethodDelete, "/api/users/3/api-keys/k1", http.StatusUnauthorized, ""},
 		{http.MethodPut, "/api/settings", http.StatusUnauthorized, ""},
 		{http.MethodGet, "/api/auth/me", http.StatusUnauthorized, ""},
+		// tmd-kit's token routes; the old per-user ones are gone.
+		{http.MethodGet, "/api/tokens", http.StatusUnauthorized, ""},
+		{http.MethodPost, "/api/service-accounts/api/tokens", http.StatusUnauthorized, ""},
+		{http.MethodGet, "/api/users/3/tokens", http.StatusNotFound, bodyNotFound},
 		{http.MethodGet, "/ui-config", http.StatusOK, `"issuer":"https://idp.example"`},
 		{http.MethodPost, "/api/auth/backchannel-logout", http.StatusBadRequest, `"invalid_request"`},
 		// Password sign-in and the server-side SSO flow are gone.
