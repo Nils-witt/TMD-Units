@@ -4,6 +4,8 @@ The TMD units server (module `nilswitt.dev/tmd-units`, binary `units`): a Go web
 
 In the TMD stack it is the units server of Universam: the [TMD-API](https://github.com/Nils-witt/TMD-API) follows its units' FMS statuses and positions, and dispatch systems alarm units through it. To run it behind a reverse proxy (TLS, forwarded headers, WebSockets, rate limiting), see [docs/REVERSE-PROXY.md](docs/REVERSE-PROXY.md). Sign-in and tokens are in [docs/AUTH.md](docs/AUTH.md); sync, alarms, the audit log and the routes in [docs/DOMAIN.md](docs/DOMAIN.md). To upgrade from an earlier release, see [docs/UPGRADING.md](docs/UPGRADING.md).
 
+To report a vulnerability, see [SECURITY.md](SECURITY.md).
+
 ## Features
 
 - **Units** with a name, tactical name and symbol, live **positions** (with a position history) and an **FMS status** (0-9). FMS 0, 5 and 9 are **status requests** that wait to be acknowledged instead of changing the status.
