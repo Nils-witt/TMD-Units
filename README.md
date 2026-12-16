@@ -50,7 +50,7 @@ The server reads its configuration from environment variables, and from a `.env`
 
 Variables of earlier versions that are no longer read (`ADDR`, `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `SESSION_TTL`, `COOKIE_SECURE`, `JWT_SECRET`, `OIDC_ISSUER_URL`, `OIDC_CLIENT_SECRET`, `OIDC_REDIRECT_URL`, `OIDC_DISPLAY_NAME`, `OIDC_ADMIN_GROUP`, `OIDC_EXTRA_SCOPES`, `OIDC_ACCESS_TOKEN_AUDIENCE`, `OIDC_ACCESS_TOKEN_ISSUERS`) are logged as a warning at startup, with what replaced them.
 
-Set `INSTANCE_NAME` to label the deployment (e.g. `Kreis Nord`); it replaces the product name in the page title and header.
+Set `INSTANCE_NAME` to label the deployment (e.g. `Kreis Nord`); it replaces the product name in the header. The browser tab title names the page and the application, as in every TMD UI: `Units - Units - TMD`.
 
 The map shows OpenStreetMap by default. Administrators can switch it to any MapLibre style on the Settings page (e.g. basemap.de's `https://sgx.geodatenzentrum.de/gdz_basemapde_vektor/styles/bm_web_col.json`); it is stored in the database and applies to all users. The Content-Security-Policy then also allows the style URL's origin, so the style's tiles, sprites and fonts must come from that same origin. During `npm run dev`, `VITE_MAP_STYLE_URL` (e.g. in `frontend/.env.local`) overrides the setting.
 
@@ -64,7 +64,7 @@ The unit position history is kept forever unless `POSITION_HISTORY_RETENTION` is
 |---|---|---|
 | `HTTP_ADDR` | `:8080` | Listen address |
 | `DATABASE_URL` | required | PostgreSQL connection string, e.g. `postgres://app:app@localhost:5432/app?sslmode=disable` |
-| `INSTANCE_NAME` | empty | Deployment name in the title and header |
+| `INSTANCE_NAME` | empty | Deployment name in the header |
 | `LOG_LEVEL` | `info` | Minimum log level: `debug`, `info`, `warn` or `error` |
 | `LOG_FORMAT` | `json` | Log output format: `json` or `text` |
 | `KEYS_DIR` | `./data/keys` | Server UUID and RSA key pair for sync |
