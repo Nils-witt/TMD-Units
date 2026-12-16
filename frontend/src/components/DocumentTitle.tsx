@@ -1,11 +1,12 @@
 import { useEffect } from 'react';
-import { useInstanceName } from '../hooks/useInstanceName';
+import { useLocation } from 'react-router';
+import { documentTitle } from '../lib/documentTitle';
 
-/** Keeps the browser tab title in sync with the instance name. */
+/** Keeps the browser tab title in sync with the current page. */
 export default function DocumentTitle() {
-  const name = useInstanceName();
+  const { pathname } = useLocation();
   useEffect(() => {
-    document.title = name;
-  }, [name]);
+    document.title = documentTitle(pathname);
+  }, [pathname]);
   return null;
 }
