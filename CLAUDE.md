@@ -72,6 +72,7 @@ make test                                     # go test -race -shuffle=on ./...
 make lint                                     # golangci-lint (.golangci.yaml, the shared TMD config) + oxlint
 make vuln                                     # govulncheck
 make check                                    # lint, vuln and test: what CI runs
+./actions.sh                                  # CI's jobs locally, with a throwaway PostgreSQL; never releases (-l lists them)
 make fmt                                      # golangci-lint fmt + prettier
 go mod tidy -diff                             # CI fails if go.mod isn't tidy
 ```
