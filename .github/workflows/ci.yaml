@@ -63,9 +63,7 @@ jobs:
       - run: mkdir -p frontend/dist && touch frontend/dist/.gitkeep
       - uses: golangci/golangci-lint-action@v9
         with:
-          # Pinned, so CI and local runs agree; bump deliberately (see
-          # GOLANGCI_LINT_VERSION in the Makefile).
-          version: v2.16.0
+          version: latest
 
   vulncheck:
     name: Vulnerability check

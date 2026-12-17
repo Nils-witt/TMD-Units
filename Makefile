@@ -16,9 +16,8 @@ COMMIT     ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
 BUILD_TIME ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 LDFLAGS    := -s -w -X $(BUILDINFO).Version=$(VERSION) -X $(BUILDINFO).Commit=$(COMMIT) -X $(BUILDINFO).BuildTime=$(BUILD_TIME)
 
-# Tool versions, pinned so local runs and CI agree. GOLANGCI_LINT_VERSION
-# must match .github/workflows/ci.yaml.
-GOLANGCI_LINT_VERSION := 2.16.0
+# Tool versions, pinned so local runs and CI agree. golangci-lint is the
+# exception: CI runs its latest release, so keep the local one up to date.
 GOVULNCHECK_VERSION   := v1.11.0
 
 .DEFAULT_GOAL := help
@@ -52,8 +51,6 @@ cover: frontend/dist ## Write a coverage profile to coverage.out and print the t
 	go tool cover -func=coverage.out | tail -1
 
 lint: frontend/dist frontend/node_modules ## Run golangci-lint and oxlint
-	@golangci-lint --version | grep -q "version $(GOLANGCI_LINT_VERSION) " || \
-		echo "warning: golangci-lint is not v$(GOLANGCI_LINT_VERSION) (the version CI uses)" >&2
 	golangci-lint run
 	npm --prefix frontend run lint
 
