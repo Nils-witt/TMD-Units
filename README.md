@@ -112,6 +112,7 @@ make lint              # golangci-lint v2 (.golangci.yaml, the shared TMD config
 make fmt               # format Go and UI; make fmt-check fails on unformatted files
 make vuln              # govulncheck
 make check             # lint, vuln and test: what CI runs
+./actions.sh           # the CI workflow's jobs, locally, without release or deploy (-l lists them)
 make docker            # build the container image
 make hooks             # enable the git pre-commit hook (once per clone)
 ```
