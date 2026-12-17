@@ -34,12 +34,12 @@
     "@vitejs/plugin-react": "6.3.1",
     "fontverter": "2.1.0",
     "harfbuzzjs": "1.6.4",
-    "oxlint": "1.97.0",
-    "prettier": "3.10.2",
+    "oxlint": "1.98.0",
+    "prettier": "3.10.3",
     "sass": "1.109.0",
     "subset-font": "2.10.0",
     "typescript": "7.0.2",
-    "vite": "8.4.2",
+    "vite": "8.4.3",
     "vitest": "5.1.2"
   }
 }
