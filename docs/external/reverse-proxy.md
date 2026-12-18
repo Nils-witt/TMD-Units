@@ -3,7 +3,7 @@
 The server speaks plain HTTP. In production, put it behind a reverse proxy
 that terminates TLS, and don't expose its port anywhere else: every request
 carries a bearer token. Coming from a release with local sign-in, see
-[UPGRADING.md](UPGRADING.md#to-the-oidc-only-release) for what changed.
+[Upgrading](../operations/upgrading.md#to-the-oidc-only-release) for what changed.
 
 The web UI signs in at the OpenID Connect provider itself (authorization code
 flow with PKCE) and sends the provider's access tokens; the server has no

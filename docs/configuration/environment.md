@@ -1,0 +1,48 @@
+# Environment variables
+
+The server reads its configuration from environment variables, and from a `.env` file in the working directory if there is one (real environment variables take precedence). The `Config` struct in [`internal/config`](https://github.com/Nils-witt/TMD-Units/tree/main/internal/config) defines them, and the server refuses to start when a value is missing or invalid. [`.env.example`](https://github.com/Nils-witt/TMD-Units/blob/main/.env.example) lists every variable; a test keeps it and the table below in step with `Config`.
+
+Variables of earlier versions that are no longer read (`ADDR`, `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `SESSION_TTL`, `COOKIE_SECURE`, `JWT_SECRET`, `OIDC_ISSUER_URL`, `OIDC_CLIENT_SECRET`, `OIDC_REDIRECT_URL`, `OIDC_DISPLAY_NAME`, `OIDC_ADMIN_GROUP`, `OIDC_EXTRA_SCOPES`, `OIDC_ACCESS_TOKEN_AUDIENCE`, `OIDC_ACCESS_TOKEN_ISSUERS`) are logged as a warning at startup, with what replaced them.
+
+Set `INSTANCE_NAME` to label the deployment (e.g. `Kreis Nord`); it replaces the product name in the header. The browser tab title names the page and the application, as in every TMD UI: `Units - Units - TMD`.
+
+The map style is a runtime setting ([Settings](../runtime/settings.md)).
+
+To let other web apps (such as [MapExplorer](https://github.com/Nils-witt/MapExplorer)) use the API from the browser, set `CORS_ALLOWED_ORIGINS` to their origins, comma-separated (e.g. `https://maps.example.com,http://localhost:5173`). The API then answers CORS requests from them; everyone else stays same-origin only. (The unit event WebSocket doesn't check the origin at all.) Write each origin as the browser sends it: scheme and host, a port only if it's not the default. Wildcards are rejected. Those apps authenticate with bearer tokens only (credentialed requests aren't allowed), typically access tokens from their own sign-in: list their issuers in `OIDC_TRUSTED_ISSUERS` or `OIDC_READONLY_ISSUERS` to accept those tokens.
+
+Behind a reverse proxy, set `TRUSTED_PROXIES` to its addresses (comma-separated IPs or CIDRs, e.g. `10.0.0.0/8,::1`) so logs show the real client IP. For requests from those addresses the client is taken from `X-Forwarded-For` (the rightmost entry that isn't a trusted proxy) or `X-Real-IP`; the headers are ignored from anyone else, so they can't be spoofed.
+
+The unit position history is kept forever unless `POSITION_HISTORY_RETENTION` is set to a duration (e.g. `720h` for 30 days); older positions are then deleted hourly, except each unit's newest one.
+
+| Variable | Default | Description |
+|---|---|---|
+| `HTTP_ADDR` | `:8080` | Listen address |
+| `DATABASE_URL` | required | PostgreSQL connection string, e.g. `postgres://app:app@localhost:5432/app?sslmode=disable` |
+| `INSTANCE_NAME` | empty | Deployment name in the header |
+| `LOG_LEVEL` | `info` | Minimum log level: `debug`, `info`, `warn` or `error` |
+| `LOG_FORMAT` | `json` | Log output format: `json` or `text` |
+| `KEYS_DIR` | `./data/keys` | Server UUID and RSA key pair for sync |
+| `TRUSTED_PROXIES` | empty | IPs/CIDRs of reverse proxies whose `X-Forwarded-For`/`X-Real-IP` name the client |
+| `CORS_ALLOWED_ORIGINS` | empty (same-origin only) | Origins of other web apps allowed to call the API |
+| `AUDIT_LOG_RETENTION` | `0` | How long audit log entries are kept, e.g. `2160h`; `0` keeps them forever |
+| `POSITION_HISTORY_RETENTION` | `0` | How long positions are kept, `0` forever; each unit's newest one always stays |
+| `OIDC_ISSUER` | required | The OpenID Connect provider (issuer URL) the web UI signs in at |
+| `OIDC_CLIENT_ID` | required | The public client the web UI signs in with. Also the audience of back-channel logout tokens |
+| `OIDC_AUDIENCE` | the value of `OIDC_CLIENT_ID` | The one audience the access tokens of `OIDC_ISSUER` and `OIDC_TRUSTED_ISSUERS` must carry |
+| `OIDC_SCOPES` | `openid profile email offline_access` | Space-separated scopes the web UI asks for |
+| `OIDC_GROUPS_CLAIM` | `groups` | Claim the group membership and `ADMIN_GROUP` are read from |
+| `OIDC_TRUSTED_ISSUERS` | empty | Comma-separated issuers of other applications whose access tokens (for `OIDC_AUDIENCE`) get full access |
+| `OIDC_READONLY_ISSUERS` | empty | Comma-separated issuers whose access tokens, for any audience, may only make GET and HEAD requests, never on admin routes. In the TMD stack, Universam's (the SPA's) |
+| `OIDC_DISCOVERY_TIMEOUT` | `15s` | How long the discovery of every issuer at startup may take |
+| `ADMIN_GROUP` | empty | Group whose members are administrators |
+| `OIDC_LOGOUT_RETENTION` | `24h` | How long a back-channel logout is remembered; longer than the provider's access tokens live |
+| `AMQP_LOGOUT_EXCHANGE` | `oidc.logout` | Fanout exchange the back-channel logouts are shared on |
+| `AMQP_LOGOUT_QUEUE` | `oidc.logout.units` | This service's queue on it, shared by its instances |
+| `AMQP_URL` | empty (off) | RabbitMQ for service discovery and sharing back-channel logouts |
+| `SERVICE_DISCOVERY_SECRET` | empty (off) | Secret shared by the TMD services, at least 32 bytes |
+| `SERVICE_URL` | empty | URL the other services reach this server at, e.g. `http://units:8080` |
+| `SERVICE_TOKEN_CLIENTS` | `api` | Services that get an API token over service discovery |
+| `SERVICE_TOKEN_TTL` | `168h` | Lifetime of those tokens (at least `1h`) |
+| `SERVICE_ANNOUNCE_INTERVAL` | `1m` | How often the server announces itself |
+
+Behind a reverse proxy, see [Reverse proxy](../external/reverse-proxy.md) for `TRUSTED_PROXIES` and what the proxy must do.
