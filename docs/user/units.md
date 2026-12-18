@@ -1,0 +1,19 @@
+# Units
+
+A unit has a name, a tactical name and a tactical symbol, attributes, a live **position** (with accuracy, height, speed and course, and a position history) and an **FMS status** (0-9).
+
+## FMS status
+
+Setting a status (`PUT /api/units/{id}/status`) changes it; the same status again changes nothing. FMS 0, 5 and 9 are **status requests**: the status stays, and the request waits, pending, until it is acknowledged (`POST /api/units/{id}/status-requests/{code}/acknowledge`). A synced unit's request is acknowledged at its remote.
+
+## Positions
+
+`PUT /api/units/{id}/position` sets the position; the history is at `GET /api/units/{id}/positions`. It is kept forever unless `POSITION_HISTORY_RETENTION` is set; each unit's newest position always stays.
+
+## CSV import and export
+
+`GET /api/units/csv` exports the local units; `POST /api/units/csv` imports units from CSV (up to 4 MiB). Both are on the Units page.
+
+## Alarms
+
+Other systems alarm units; see [Alarms](alarms.md). Units mirrored from another instance can only be changed there ([Sync between instances](../runtime/sync.md)).

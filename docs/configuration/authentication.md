@@ -1,6 +1,6 @@
 # Sign-in and tokens
 
-How people and programs authenticate at the units server. The variables are in the [README's Configuration](../README.md#configuration).
+How people and programs authenticate at the units server. The variables are in [Environment variables](environment.md).
 
 ## Users and sign-in
 
@@ -23,7 +23,7 @@ Set `ADMIN_GROUP` to a group name: its members get the administrator role, and e
 
 Signed-in users issue themselves API tokens (`tmd_units_api_…`) under **API tokens** in the account menu, or at `/api/tokens`, for devices and scripts: a token acts as its user, with a name and an expiry of the user's choice (or none). Members of `ADMIN_GROUP` (from the access token's groups claim) issue tokens to service accounts on the **Users** page (**New service account**), or at `/api/service-accounts/{name}/tokens`: a service account `service:<name>` is another program, acting as an account without administrator rights that is created on the first use of one of its tokens. Tokens are managed only after a sign-in at the provider, never with a token. The server keeps only their hashes; a token is shown once, when it is created.
 
-A user's tokens stop working when their account is deleted, or, with `AMQP_URL` set, when the identity provider's sync reports the user disabled or deleted (tmd-kit's userbus, fanout exchange `tmd.users`, queue `tmd.users.units`). The token routes and their storage come from tmd-kit's `tokens`, the same in every TMD service. Tokens issued by earlier versions (signed with `JWT_SECRET`) no longer work; see [UPGRADING.md](UPGRADING.md).
+A user's tokens stop working when their account is deleted, or, with `AMQP_URL` set, when the identity provider's sync reports the user disabled or deleted (tmd-kit's userbus, fanout exchange `tmd.users`, queue `tmd.users.units`). The token routes and their storage come from tmd-kit's `tokens`, the same in every TMD service. Tokens issued by earlier versions (signed with `JWT_SECRET`) no longer work; see [Upgrading](../operations/upgrading.md).
 
 ## Access tokens of other applications
 

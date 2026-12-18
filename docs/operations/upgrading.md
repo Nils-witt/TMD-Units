@@ -18,7 +18,7 @@ following at once. Do them in one maintenance window:
    ([OIDC-only](#the-provider-is-required)).
 4. **Move probes from `/api/health` to `/health` and `/ready`** ([health checks](#health-checks)).
 5. **Update the reverse proxy**: its rate limits and probes ([rate limiting](#rate-limiting),
-   [REVERSE-PROXY.md](REVERSE-PROXY.md)).
+   [Reverse proxy](../external/reverse-proxy.md)).
 6. **Issue new API tokens** to users, scripts and service accounts, and to the TMD API if it holds one in
    `UNITS_TOKEN` by hand ([tmd-kit tokens](#to-the-tmd-kit-tokens-release)).
 7. **Register the new server UUID on every sync remote**, if `server.uuid` was a random UUID
@@ -100,7 +100,7 @@ With `AMQP_URL` set, back-channel logouts are shared with the other TMD services
 ### Rate limiting
 
 The server no longer throttles failed password sign-ins. Move the proxy's strict limit from the old sign-in routes to
-`/ui-config` and `/api/auth/backchannel-logout`; see [REVERSE-PROXY.md](REVERSE-PROXY.md#rate-limiting).
+`/ui-config` and `/api/auth/backchannel-logout`; see [Reverse proxy](../external/reverse-proxy.md#rate-limiting).
 
 ## To the goose migrations release
 

@@ -43,7 +43,7 @@ In scope is this repository: the units server (`cmd/units`) with its embedded we
 
 Out of scope:
 
-- Issues that need a misconfigured deployment, such as forwarded headers trusted from any peer. See [docs/REVERSE-PROXY.md](docs/REVERSE-PROXY.md) for the required setup.
+- Issues that need a misconfigured deployment, such as forwarded headers trusted from any peer. See [the reverse proxy guide](docs/external/reverse-proxy.md) for the required setup.
 - Vulnerabilities in dependencies without a way to reach them through the server. Dependabot and `govulncheck` cover those.
 - Denial of service by volume. Rate limiting is the reverse proxy's job.
 - The rest of the TMD stack: the other TMD services, which have their own repositories: the API (TMD-API), the SPA (TMD-SPA), tmd-kit (TMD-Kit), the tile server (TMD-Tiles), address-serv (TMD-Address) and address-collectors. Report to the repository concerned. If you are unsure which one, report here.
