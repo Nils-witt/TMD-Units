@@ -73,7 +73,7 @@ func TestUpsertSyncedAttributes(t *testing.T) {
 	s, _, db := newDBService(t)
 	ctx := t.Context()
 
-	remote := domain.SyncRemote{ID: uuid.New(), Name: "remote", BaseURL: "https://remote.example", PollIntervalSec: 60, Enabled: true}
+	remote := domain.SyncRemote{ID: uuid.New(), Name: remoteName, BaseURL: remoteURL, PollIntervalSec: 60, Enabled: true}
 	postgrestest.CreateSyncRemote(t, db, &remote)
 
 	id := uuid.New()

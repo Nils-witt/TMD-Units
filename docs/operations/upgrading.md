@@ -24,6 +24,17 @@ following at once. Do them in one maintenance window:
 7. **Register the new server UUID on every sync remote**, if `server.uuid` was a random UUID
    ([server UUID](#the-server-uuid-is-replaced)).
 
+## To the tracking apps release
+
+Units can report their own position from tracking apps (OsmAnd protocol, [Tracking apps](../user/tracking-apps.md)):
+
+- A new migration adds the table `tracking_keys`; it runs on start.
+- A new public route, `GET` and `POST /api/osmand`, needs no bearer token: the tracking key in its query string
+  authenticates it. Let the reverse proxy pass it, keep its query string out of the access log, and don't give it the
+  strict limit of the unauthenticated routes: the server limits it itself
+  ([Reverse proxy](../external/reverse-proxy.md#tracking-apps)).
+- The audit log has two new actions, `tracking_key.create` and `tracking_key.delete`.
+
 ## To the English UI release
 
 The web UI is in English only: the German translation and the language switcher are gone. Dates still follow the

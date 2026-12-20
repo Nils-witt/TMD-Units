@@ -18,7 +18,7 @@ func TestUpsertSynced(t *testing.T) {
 	s, user, db := newDBService(t)
 	ctx := t.Context()
 
-	remote := domain.SyncRemote{ID: uuid.New(), Name: "remote", BaseURL: "https://remote.example", PollIntervalSec: 60, Enabled: true}
+	remote := domain.SyncRemote{ID: uuid.New(), Name: remoteName, BaseURL: remoteURL, PollIntervalSec: 60, Enabled: true}
 	postgrestest.CreateSyncRemote(t, db, &remote)
 
 	events, unsubscribe := s.Subscribe()
@@ -32,7 +32,7 @@ func TestUpsertSynced(t *testing.T) {
 		t.Fatalf("create: changed = %v, err = %v", changed, err)
 	}
 
-	if ev := <-events; ev.Type != domain.EventCreated || ev.Unit.SyncRemote == nil || ev.Unit.SyncRemote.Name != "remote" {
+	if ev := <-events; ev.Type != domain.EventCreated || ev.Unit.SyncRemote == nil || ev.Unit.SyncRemote.Name != remoteName {
 		t.Errorf("create event = %+v", ev)
 	}
 
@@ -127,7 +127,7 @@ func TestDeletingRemoteKeepsUnitsAsLocal(t *testing.T) {
 	s, _, db := newDBService(t)
 	ctx := t.Context()
 
-	remote := domain.SyncRemote{ID: uuid.New(), Name: "gone", BaseURL: "https://remote.example", PollIntervalSec: 60}
+	remote := domain.SyncRemote{ID: uuid.New(), Name: "gone", BaseURL: remoteURL, PollIntervalSec: 60}
 	postgrestest.CreateSyncRemote(t, db, &remote)
 
 	id := uuid.New()

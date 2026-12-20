@@ -26,7 +26,7 @@ func TestRoutes(t *testing.T) {
 
 	cfg := &config.Config{}
 	cfg.OIDC.Issuer = "https://idp.example"
-	s := &Server{cfg: cfg, settings: &settings.Service{}}
+	s := &Server{cfg: cfg, settings: &settings.Service{}, osmand: newOsmAndLimits()}
 	h := s.Handler(fstest.MapFS{"index.html": {Data: []byte("<!doctype html>")}},
 		health.NewReadiness("i1"), health.NewStatus(buildinfo.Get(), "i1"))
 
@@ -39,6 +39,14 @@ func TestRoutes(t *testing.T) {
 		{http.MethodGet, "/api/units/csv", http.StatusUnauthorized, ""},
 		{http.MethodGet, "/api/units/events", http.StatusUnauthorized, ""},
 		{http.MethodGet, "/api/units/7", http.StatusUnauthorized, ""},
+		{http.MethodGet, "/api/units/7/tracking-keys", http.StatusUnauthorized, ""},
+		{http.MethodPost, "/api/units/7/tracking-keys", http.StatusUnauthorized, ""},
+		{http.MethodDelete, "/api/units/7/tracking-keys/k1", http.StatusUnauthorized, ""},
+		// The tracking apps' endpoint is public; a report without an ID is refused
+		// before any key is looked up, and HEAD must not store one.
+		{http.MethodGet, osmandPath, http.StatusBadRequest, `"error"`},
+		{http.MethodPost, osmandPath, http.StatusBadRequest, ""},
+		{http.MethodHead, osmandPath, http.StatusNotFound, ""},
 		{http.MethodPost, "/api/units/7/status-requests/5/acknowledge", http.StatusUnauthorized, ""},
 		{http.MethodPatch, "/api/units/7", http.StatusUnauthorized, ""},
 		{http.MethodDelete, "/api/users/3/api-keys/k1", http.StatusUnauthorized, ""},

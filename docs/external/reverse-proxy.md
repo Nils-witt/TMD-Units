@@ -33,6 +33,7 @@ of the UI.
 - **Preserve `Host`, pass `OPTIONS` through and add no `Access-Control-*`
   headers**: the server answers CORS itself (`CORS_ALLOWED_ORIGINS`).
 - **Rate limit** (below).
+- **Pass `/api/osmand` without a token** (below).
 
 ## Should
 
@@ -45,16 +46,32 @@ of the UI.
 
 ## Rate limiting
 
-The server has no rate limiting of its own. Limit by client IP on the proxy:
+The server limits only `/api/osmand` itself ([Tracking apps](#tracking-apps)). Limit the rest by client IP on the proxy:
 
 | Routes | Limit |
 | --- | --- |
 | `/ui-config`, `/api/auth/backchannel-logout` (no token needed) | Strict, e.g. 30 per minute, burst 10 |
 | `POST /api/units/csv` | Moderate |
+| `/api/osmand` (no token; the server limits it) | None, or generous |
 | Everything else | Generous: devices report positions often, and dispatch systems send alarms in bursts |
 
 Units that report positions from one network (e.g. a vehicle gateway) share
 one IP; give that address a higher limit or exempt it.
+
+## Tracking apps
+
+Tracking apps report positions with `GET` or `POST /api/osmand`
+([Tracking apps](../user/tracking-apps.md)). The route needs no bearer token:
+the unit's tracking key in the `id` query parameter authenticates it.
+
+- **Keep the query string out of the access log** for this path: it carries
+  the key. Log `$uri`, not `$request` or `$request_uri`, or turn the access log
+  off for it. The server itself logs only the path.
+- **Leave its rate limiting to the server**, or limit it generously: the
+  server limits unknown keys per client address and reports per key. Phones
+  on one mobile network often share an address. That needs the client address,
+  so set `X-Forwarded-For` and `TRUSTED_PROXIES` as above.
+- Bodies are at most 64 KiB; HEAD gets a 404.
 
 ## Example (nginx)
 
@@ -62,6 +79,8 @@ one IP; give that address a higher limit or exempt it.
 limit_req_zone $binary_remote_addr zone=units_auth:10m rate=30r/m;
 limit_req_zone $binary_remote_addr zone=units_api:10m  rate=50r/s;
 limit_req_status 429;
+
+log_format path_only '$remote_addr [$time_local] "$request_method $uri" $status';
 
 map $http_upgrade $connection_upgrade {
     default upgrade;
@@ -86,6 +105,12 @@ server {
 
     location ~ ^/(ui-config|api/auth/backchannel-logout)$ {
         limit_req zone=units_auth burst=10 nodelay;
+        proxy_pass http://units:8080;
+    }
+
+    # The key is in the query string: log the path only.
+    location = /api/osmand {
+        access_log /var/log/nginx/units_osmand.log path_only;
         proxy_pass http://units:8080;
     }
 

@@ -27,6 +27,7 @@ import (
 	"nilswitt.dev/tmd-units/internal/infrastructure/remotesync"
 	"nilswitt.dev/tmd-units/internal/usecase/audit"
 	"nilswitt.dev/tmd-units/internal/usecase/settings"
+	"nilswitt.dev/tmd-units/internal/usecase/tracking"
 	"nilswitt.dev/tmd-units/internal/usecase/units"
 
 	"github.com/google/uuid"
@@ -112,6 +113,7 @@ func run() error {
 	app := httpdelivery.New(cfg, httpdelivery.Deps{
 		Auth: authService, APITokens: apiTokens, AccessTokens: authn.accessTokens, Logouts: authn.logouts, ProviderOrigins: authn.providerOrigins,
 		Units: unitService, Audit: auditService, Settings: settingsService, Sync: syncManager,
+		Tracking: tracking.NewService(postgres.NewTrackingKeyStore(db), unitService),
 	})
 	srv := &http.Server{
 		Addr:              cfg.Addr,

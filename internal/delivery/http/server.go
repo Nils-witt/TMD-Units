@@ -23,6 +23,7 @@ import (
 	"nilswitt.dev/tmd-units/internal/infrastructure/remotesync"
 	"nilswitt.dev/tmd-units/internal/usecase/audit"
 	"nilswitt.dev/tmd-units/internal/usecase/settings"
+	"nilswitt.dev/tmd-units/internal/usecase/tracking"
 	"nilswitt.dev/tmd-units/internal/usecase/units"
 )
 
@@ -46,6 +47,10 @@ type Server struct {
 	settings *settings.Service
 	// sync mirrors the units of other instances.
 	sync *remotesync.Manager
+	// tracking takes the reports of tracking apps (see osmand.go), which
+	// osmand rate-limits.
+	tracking *tracking.Service
+	osmand   *osmandLimits
 	// shutdown is closed by CloseStreams to end long-lived connections;
 	// streams tracks the ones still open.
 	shutdown     chan struct{}
@@ -66,14 +71,15 @@ type Deps struct {
 	Audit           *audit.Service
 	Settings        *settings.Service
 	// Sync may be nil.
-	Sync *remotesync.Manager
+	Sync     *remotesync.Manager
+	Tracking *tracking.Service
 }
 
 // New returns a Server.
 func New(cfg *config.Config, d Deps) *Server {
 	return &Server{
 		cfg: cfg, auth: d.Auth, apiTokens: d.APITokens, accessTokens: d.AccessTokens, logouts: d.Logouts, providerOrigins: d.ProviderOrigins,
-		units: d.Units, audit: d.Audit, settings: d.Settings, sync: d.Sync,
+		units: d.Units, audit: d.Audit, settings: d.Settings, sync: d.Sync, tracking: d.Tracking, osmand: newOsmAndLimits(),
 		shutdown: make(chan struct{}),
 	}
 }
@@ -206,7 +212,8 @@ func logRequests(next http.Handler) http.Handler {
 		next.ServeHTTP(rec, r)
 
 		level := slog.LevelInfo
-		if isProbe(r.URL.Path) {
+		// Tracking apps report every few seconds.
+		if isProbe(r.URL.Path) || r.URL.Path == osmandPath {
 			level = slog.LevelDebug
 		}
 

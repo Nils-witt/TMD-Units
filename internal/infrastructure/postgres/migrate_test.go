@@ -174,6 +174,7 @@ func TestMigrateAdoptsGormSchema(t *testing.T) {
 
 	// 00002_oidc_only: passwords are gone, logouts are remembered.
 	// 00003_kit_tokens: the API tokens live in tmd-kit's tables.
+	// 00004_tracking_keys: tracking apps' keys.
 	for _, want := range []struct {
 		line string
 		has  bool
@@ -182,6 +183,7 @@ func TestMigrateAdoptsGormSchema(t *testing.T) {
 		{"column provider_logouts.issuer", true},
 		{"column sessions.token_hash", false},
 		{"column api_tokens.owner", true},
+		{"column tracking_keys.key_hash", true},
 	} {
 		if has := slices.ContainsFunc(migrated, func(l string) bool { return strings.HasPrefix(l, want.line+" ") }); has != want.has {
 			t.Errorf("%s present = %t, want %t", want.line, has, want.has)

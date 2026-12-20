@@ -295,6 +295,22 @@ export interface UnitImportResult {
 /** An alarm sent to a unit (POST /api/units/{id}/alarms), e.g. by a
  * dispatch system. Alarms are a history; resending one with the same
  * reference ID updates it. */
+/** A tracking app's key for one unit (GET /api/units/{id}/tracking-keys). */
+export interface TrackingKey {
+  id: string;
+  unitId: string;
+  label: string;
+  createdAt: string;
+  lastUsedAt: string | null;
+  /** The creator's username; reports act as this user. Null once deleted. */
+  createdBy: string | null;
+}
+
+/** A just-created key: `key` is returned only this once. */
+export interface CreatedTrackingKey extends TrackingKey {
+  key: string;
+}
+
 export interface UnitAlarm {
   id: string;
   unitId: string;
@@ -342,6 +358,8 @@ export const AUDIT_ACTIONS = [
   'unit.request_ack',
   'unit.alarm_create',
   'unit.alarm_update',
+  'tracking_key.create',
+  'tracking_key.delete',
   'settings.update',
 ] as const;
 
@@ -357,7 +375,7 @@ export interface AuditLogEntry {
   /** The actor's username at the time; for a failed sign-in, the one tried. */
   actorName: string;
   /** Empty for sign-ins and sign-outs. */
-  targetType: '' | 'user' | 'token' | 'unit' | 'api_key' | 'sync_remote';
+  targetType: '' | 'user' | 'token' | 'unit' | 'api_key' | 'sync_remote' | 'tracking_key';
   targetId: string;
   targetName: string;
   /** Action-specific values, e.g. `changed` for unit updates. */

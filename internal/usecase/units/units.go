@@ -33,6 +33,10 @@ type Store interface {
 	// History returns up to limit entries of the unit's position history,
 	// newest first, measured between the non-zero ones of since and to.
 	History(ctx context.Context, id uuid.UUID, limit int, since, to time.Time) ([]domain.UnitPosition, error)
+	// InsertHistoryPosition adds p to the local unit's position history,
+	// leaving the unit as it is, unless the history already has a position
+	// measured at that time. A mirrored unit is domain.ErrUnitSynced.
+	InsertHistoryPosition(ctx context.Context, unitID uuid.UUID, p domain.Position, by *domain.User) error
 	// DeleteHistoryBefore deletes the position history measured before
 	// cutoff, except each unit's newest entry, and returns how many entries
 	// it deleted.

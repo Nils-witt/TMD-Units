@@ -28,6 +28,8 @@ import type {
   UIConfig,
   Unit,
   UnitAlarm,
+  TrackingKey,
+  CreatedTrackingKey,
   UnitImportResult,
   UnitInput,
   UpdateUserInput,
@@ -349,6 +351,21 @@ export class ApiClient {
   listUnitAlarms(id: string, limit?: number): Promise<UnitAlarm[]> {
     const query = limit ? `?limit=${limit}` : '';
     return this.getJson(`/api/units/${id}/alarms${query}`);
+  }
+
+  /** The keys tracking apps report the unit's position with
+   * (GET /api/units/{id}/tracking-keys). */
+  listTrackingKeys(id: string): Promise<TrackingKey[]> {
+    return this.getJson(`/api/units/${id}/tracking-keys`);
+  }
+
+  /** A new key for a tracking app; the response is the only time it is shown. */
+  createTrackingKey(id: string, label: string): Promise<CreatedTrackingKey> {
+    return this.sendJsonForJson(`/api/units/${id}/tracking-keys`, 'POST', { label });
+  }
+
+  deleteTrackingKey(id: string, keyId: string): Promise<void> {
+    return this.del(`/api/units/${id}/tracking-keys/${keyId}`);
   }
 
   /** The local units as CSV (GET /api/units/csv); the groups column is only
