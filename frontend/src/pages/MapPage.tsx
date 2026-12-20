@@ -33,7 +33,10 @@ import SymbolIcon from '../components/symbols/SymbolIcon';
 
 // MapLibre looks for its worker next to its own module, which bundling
 // moves; without it, GeoJSON sources (the GPS track) never render.
-maplibregl.setWorkerUrl(maplibreWorkerUrl);
+// The query makes browsers that cached the worker as immutable, with the
+// Content-Security-Policy of that time, fetch it again; the server now sends
+// it with no-cache (see isWorkerScript in internal/delivery/http/spa.go).
+maplibregl.setWorkerUrl(`${maplibreWorkerUrl}?csp=1`);
 
 type PlacedUnit = Unit & { position: Position };
 

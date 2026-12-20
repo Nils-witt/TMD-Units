@@ -15,9 +15,10 @@ func TestSPAHandler(t *testing.T) {
 
 	js := strings.Repeat("console.log('hello');\n", 200)
 	dist := fstest.MapFS{
-		"index.html":      {Data: []byte("<!doctype html><div id=root></div>" + strings.Repeat(" ", 200))},
-		"assets/app-1.js": {Data: []byte(js)},
-		"assets/logo.png": {Data: []byte("\x89PNG not really")},
+		"index.html":                     {Data: []byte("<!doctype html><div id=root></div>" + strings.Repeat(" ", 200))},
+		"assets/app-1.js":                {Data: []byte(js)},
+		"assets/maplibre-gl-worker-1.js": {Data: []byte(js)},
+		"assets/logo.png":                {Data: []byte("\x89PNG not really")},
 	}
 	h := spaHandler(dist)
 
@@ -105,6 +106,22 @@ func TestSPAHandler(t *testing.T) {
 			if second.Code != http.StatusNotModified {
 				t.Errorf("Accept-Encoding %q: status = %d, want 304", ae, second.Code)
 			}
+		}
+	})
+
+	t.Run("worker script revalidates", func(t *testing.T) {
+		t.Parallel()
+
+		// The worker keeps the Content-Security-Policy of its script's
+		// response, which changes with the map style setting.
+		first := do(t, "/assets/maplibre-gl-worker-1.js", nil)
+		if cc := first.Header().Get("Cache-Control"); cc != "no-cache" {
+			t.Errorf("Cache-Control = %q, want no-cache", cc)
+		}
+
+		second := do(t, "/assets/maplibre-gl-worker-1.js", map[string]string{"If-None-Match": first.Header().Get("ETag")})
+		if second.Code != http.StatusNotModified {
+			t.Errorf("status = %d, want 304", second.Code)
 		}
 	})
 

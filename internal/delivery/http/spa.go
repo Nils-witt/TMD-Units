@@ -85,7 +85,7 @@ func spaHandler(dist fs.FS) http.Handler {
 			return
 		}
 
-		if strings.HasPrefix(name, "assets/") {
+		if strings.HasPrefix(name, "assets/") && !isWorkerScript(name) {
 			// Vite puts content hashes in these file names.
 			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 		} else {
@@ -94,6 +94,16 @@ func spaHandler(dist fs.FS) http.Handler {
 
 		serve(w, r, name, func() { fileServer.ServeHTTP(w, r) })
 	})
+}
+
+// isWorkerScript reports whether name is a web worker's script, such as
+// MapLibre's (assets/maplibre-gl-worker-<hash>.js). A worker is bound by the
+// Content-Security-Policy of its script's response, not the page's, and that
+// policy changes with the map style setting: cached as immutable, the worker
+// would keep the policy of the first visit and be refused the tiles of a map
+// style set later. Revalidating it refreshes the stored policy.
+func isWorkerScript(name string) bool {
+	return path.Ext(name) == ".js" && strings.Contains(path.Base(name), "worker")
 }
 
 // precompute hashes every embedded file and gzips the compressible ones.
