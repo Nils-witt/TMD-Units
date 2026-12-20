@@ -74,6 +74,7 @@ func (s *Server) registerUnitRoutes(authed routeGroup) {
 	authed.get("/api/units/events", s.handleUnitEvents)
 	authed.post("/api/units", s.handleCreateUnit)
 	authed.get("/api/units/csv", s.handleExportUnits)
+	authed.get("/api/units/positions", s.handleUnitPositionsAt)
 	authed.post("/api/units/csv", s.handleImportUnits)
 	authed.get("/api/units/:id", s.handleGetUnit)
 	authed.get("/api/units/:id/positions", s.handleUnitPositions)

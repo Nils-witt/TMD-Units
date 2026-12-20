@@ -35,6 +35,7 @@ The full API is described in [`api/openapi.yaml`](https://github.com/Nils-witt/T
 | POST   | `/api/units`       | `{name, position?: {lat, lon, height?, accuracy?, speed?, course?, timestamp?}, symbol?, tacticalName?}` |
 | GET    | `/api/units/events` | WebSocket pushing `{type, id, unit?}` on every unit create/update/delete |
 | GET    | `/api/units/csv`   | Export the local units as CSV        |
+| GET    | `/api/units/positions?at=` | Where every unit was at `at` (RFC 3339): its newest position measured at or before it, `[{unitId, lat, lon, height, accuracy, speed, course, timestamp, recordedAt}]`; units without one are left out |
 | POST   | `/api/units/csv`   | Import units from CSV (up to 4 MiB)  |
 | GET    | `/api/units/{id}`  | Get unit by UUID                     |
 | PUT    | `/api/units/{id}/position` | Sets the unit's position |

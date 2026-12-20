@@ -8,7 +8,7 @@ Setting a status (`PUT /api/units/{id}/status`) changes it; the same status agai
 
 ## Positions
 
-`PUT /api/units/{id}/position` sets the position; the history is at `GET /api/units/{id}/positions`. It is kept forever unless `POSITION_HISTORY_RETENTION` is set; each unit's newest position always stays.
+`PUT /api/units/{id}/position` sets the position; the history is at `GET /api/units/{id}/positions`, and where every unit was at a given time at `GET /api/units/positions?at=`. It is kept forever unless `POSITION_HISTORY_RETENTION` is set; each unit's newest position always stays.
 
 Tracking apps on phones or trackers can report the position themselves; see [Tracking apps](tracking-apps.md).
 

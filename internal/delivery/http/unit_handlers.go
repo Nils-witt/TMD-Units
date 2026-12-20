@@ -396,6 +396,58 @@ func (s *Server) handleUnitPositions(w http.ResponseWriter, r *http.Request) {
 	serveUnitHistory(w, r, s.units.History, toPositionHistoryEntry)
 }
 
+// unitPositionAtEntry is a unit's position at the time asked for.
+type unitPositionAtEntry struct {
+	UnitID uuid.UUID `json:"unitId"`
+	positionJSON
+	RecordedAt time.Time `json:"recordedAt"`
+}
+
+// parseAt reads the required at parameter of GET /api/units/positions.
+func parseAt(q url.Values) (time.Time, error) {
+	v := q.Get("at")
+	if v == "" {
+		return time.Time{}, errors.New("at is required")
+	}
+
+	at, err := time.Parse(time.RFC3339, v)
+	if err != nil {
+		return time.Time{}, errors.New("at must be an RFC 3339 timestamp")
+	}
+
+	return at, nil
+}
+
+// handleUnitPositionsAt answers where every unit was at the time at: its
+// newest position measured at or before it, for a map of the past.
+func (s *Server) handleUnitPositionsAt(w http.ResponseWriter, r *http.Request) {
+	at, err := parseAt(r.URL.Query())
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	positions, err := s.units.PositionsAt(r.Context(), at)
+	if err != nil {
+		writeUnitError(w, err)
+		return
+	}
+
+	resp := make([]unitPositionAtEntry, len(positions))
+	for i := range positions {
+		p := &positions[i]
+		ts := p.Timestamp
+		resp[i] = unitPositionAtEntry{
+			UnitID: p.UnitID,
+			Lat:    p.Latitude, Lon: p.Longitude, Height: p.Height, Accuracy: p.Accuracy,
+			Speed: p.Speed, Course: p.Course, Timestamp: &ts,
+			RecordedAt: p.CreatedAt,
+		}
+	}
+
+	writeJSON(w, http.StatusOK, resp)
+}
+
 // serveUnitHistory answers with the entries list returns for the unit in the
 // path, filtered by the limit, since and to query parameters, each converted
 // for the response.

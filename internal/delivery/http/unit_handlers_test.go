@@ -292,6 +292,43 @@ func TestParseHistoryQuery(t *testing.T) {
 	}
 }
 
+func TestParseAt(t *testing.T) {
+	t.Parallel()
+
+	want := time.Date(2026, 9, 24, 8, 0, 0, 0, time.UTC)
+
+	tests := []struct {
+		query   string
+		wantErr bool
+	}{
+		{"at=2026-09-24T08:00:00Z", false},
+		{"at=2026-09-24T10:00:00%2B02:00", false},
+		{"", true},
+		{"at=", true},
+		{"at=2026-09-24", true},
+		{"at=yesterday", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.query, func(t *testing.T) {
+			t.Parallel()
+
+			q, err := url.ParseQuery(tt.query)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			at, err := parseAt(q)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("err = %v, want error %v", err, tt.wantErr)
+			}
+
+			if !tt.wantErr && !at.Equal(want) {
+				t.Errorf("at = %v, want %v", at, want)
+			}
+		})
+	}
+}
+
 func TestAcknowledgeStatusRequestRejectsOtherCodes(t *testing.T) {
 	t.Parallel()
 

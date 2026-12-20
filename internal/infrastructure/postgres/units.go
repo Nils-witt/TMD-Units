@@ -148,6 +148,28 @@ func (s *UnitStore) History(ctx context.Context, id uuid.UUID, limit int, since,
 	return history, nil
 }
 
+// PositionsAt returns each unit's newest position history entry measured at
+// or before at, ordered by unit; units without one are left out. RecordedBy
+// is not loaded.
+func (s *UnitStore) PositionsAt(ctx context.Context, at time.Time) ([]domain.UnitPosition, error) {
+	// One index lookup per unit (idx_unit_positions_unit_timestamp) instead of
+	// sorting every entry up to at.
+	positions, err := All[domain.UnitPosition](ctx, s.db, `
+		SELECT p.* FROM units u
+		CROSS JOIN LATERAL (
+			SELECT `+positionColumns+` FROM unit_positions
+			WHERE unit_id = u.id AND "timestamp" <= $1
+			ORDER BY "timestamp" DESC, id DESC
+			LIMIT 1
+		) p
+		ORDER BY p.unit_id`, at)
+	if err != nil {
+		return nil, fmt.Errorf("get unit positions at %s: %w", at.Format(time.RFC3339), err)
+	}
+
+	return positions, nil
+}
+
 // DeleteHistoryBefore deletes the position history entries measured before
 // cutoff, except each unit's newest one, and returns how many it deleted.
 func (s *UnitStore) DeleteHistoryBefore(ctx context.Context, cutoff time.Time) (int64, error) {

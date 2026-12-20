@@ -1226,6 +1226,39 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /api/units/positions:
+    get:
+      tags: [units]
+      summary: Get where every unit was at a time
+      description: >
+        Lists, for each unit, its newest position history entry measured at or
+        before `at`, ordered by unit. Units without one (no position yet, or
+        pruned by `POSITION_HISTORY_RETENTION`) are left out.
+      operationId: getUnitPositionsAt
+      parameters:
+        - name: at
+          in: query
+          required: true
+          description: The time (RFC 3339).
+          schema:
+            type: string
+            format: date-time
+      responses:
+        "200":
+          description: The units' positions at that time.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/UnitPositionAt"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
   /api/units/{id}/positions:
     parameters:
       - $ref: "#/components/parameters/UnitId"
@@ -2235,6 +2268,20 @@ components:
               oneOf:
                 - $ref: "#/components/schemas/UserRef"
                 - type: "null"
+
+    UnitPositionAt:
+      allOf:
+        - $ref: "#/components/schemas/Position"
+        - type: object
+          required: [unitId, timestamp, recordedAt]
+          properties:
+            unitId:
+              type: string
+              format: uuid
+            recordedAt:
+              type: string
+              format: date-time
+              description: When the entry was recorded.
 
     UnitRef:
       type: object
