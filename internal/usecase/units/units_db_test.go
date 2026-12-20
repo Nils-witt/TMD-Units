@@ -3,11 +3,13 @@ package units_test
 import (
 	"crypto/rand"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"nilswitt.dev/tmd-units/internal/domain"
 	"nilswitt.dev/tmd-units/internal/infrastructure/postgres"
@@ -483,5 +485,69 @@ func TestImport(t *testing.T) {
 	var count int64
 	if err := db.QueryRow(ctx, `SELECT count(*) FROM units WHERE name = $1`, prefix+"-d").Scan(&count); err != nil || count != 0 {
 		t.Errorf("after failed imports: %d units named %s-d, err = %v; want none", count, prefix, err)
+	}
+}
+
+func TestPositionsAt(t *testing.T) {
+	t.Parallel()
+
+	s, user, _ := newDBService(t)
+	ctx := t.Context()
+
+	t0 := time.Now().UTC().Truncate(time.Second).Add(-time.Hour)
+
+	early, err := s.Create(ctx, domain.UnitInput{Name: rand.Text()[:8] + "-at-early"}, user)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	late, err := s.Create(ctx, domain.UnitInput{Name: rand.Text()[:8] + "-at-late"}, user)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, set := range []struct {
+		id  uuid.UUID
+		lat float64
+		at  time.Time
+	}{
+		{early.ID, 50, t0},
+		{early.ID, 51, t0.Add(10 * time.Minute)},
+		{late.ID, 52, t0.Add(20 * time.Minute)},
+	} {
+		if _, err := s.SetPosition(ctx, set.id, &domain.Position{Latitude: set.lat, Longitude: 10, Timestamp: set.at}, user); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	tests := []struct {
+		name string
+		at   time.Time
+		// want is the latitude per unit; a unit missing was nowhere yet.
+		want map[uuid.UUID]float64
+	}{
+		{"before any", t0.Add(-time.Minute), map[uuid.UUID]float64{}},
+		{"at the first", t0, map[uuid.UUID]float64{early.ID: 50}},
+		{"between", t0.Add(15 * time.Minute), map[uuid.UUID]float64{early.ID: 51}},
+		{"after all", t0.Add(time.Hour), map[uuid.UUID]float64{early.ID: 51, late.ID: 52}},
+	}
+	for _, tt := range tests {
+		positions, err := s.PositionsAt(ctx, tt.at)
+		if err != nil {
+			t.Fatalf("%s: %v", tt.name, err)
+		}
+
+		// Other tests' units share the database.
+		got := map[uuid.UUID]float64{}
+
+		for _, p := range positions {
+			if p.UnitID == early.ID || p.UnitID == late.ID {
+				got[p.UnitID] = p.Latitude
+			}
+		}
+
+		if !maps.Equal(got, tt.want) {
+			t.Errorf("%s: got %v, want %v", tt.name, got, tt.want)
+		}
 	}
 }

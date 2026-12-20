@@ -33,6 +33,9 @@ type Store interface {
 	// History returns up to limit entries of the unit's position history,
 	// newest first, measured between the non-zero ones of since and to.
 	History(ctx context.Context, id uuid.UUID, limit int, since, to time.Time) ([]domain.UnitPosition, error)
+	// PositionsAt returns each unit's newest position history entry measured
+	// at or before at, ordered by unit; units without one are left out.
+	PositionsAt(ctx context.Context, at time.Time) ([]domain.UnitPosition, error)
 	// InsertHistoryPosition adds p to the local unit's position history,
 	// leaving the unit as it is, unless the history already has a position
 	// measured at that time. A mirrored unit is domain.ErrUnitSynced.
@@ -240,6 +243,13 @@ func (s *Service) Delete(ctx context.Context, id uuid.UUID) (*domain.Unit, error
 // a non-zero to those measured after it.
 func (s *Service) History(ctx context.Context, id uuid.UUID, limit int, since, to time.Time) ([]domain.UnitPosition, error) {
 	return s.store.History(ctx, id, clampLimit(limit), since, to)
+}
+
+// PositionsAt returns where each unit was at the time at: its newest position
+// history entry measured at or before it. Units without one (none yet, or
+// pruned by the history's retention) are left out.
+func (s *Service) PositionsAt(ctx context.Context, at time.Time) ([]domain.UnitPosition, error) {
+	return s.store.PositionsAt(ctx, at)
 }
 
 // CleanupHistory periodically deletes position history entries measured
