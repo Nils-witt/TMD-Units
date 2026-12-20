@@ -22,6 +22,7 @@ export default function UnitsListCard({
   onEdit,
   onHistory,
   onAlarms,
+  onTracking,
   onDelete,
 }: {
   units: Unit[];
@@ -32,6 +33,7 @@ export default function UnitsListCard({
   onEdit: (u: Unit) => void;
   onHistory: (u: Unit) => void;
   onAlarms: (u: Unit) => void;
+  onTracking: (u: Unit) => void;
   onDelete: (u: Unit) => void;
 }) {
   const sortCell = (key: UnitSortKey, label: string) => (
@@ -67,6 +69,7 @@ export default function UnitsListCard({
               onEdit={() => onEdit(u)}
               onHistory={() => onHistory(u)}
               onAlarms={() => onAlarms(u)}
+              onTracking={() => onTracking(u)}
               onDelete={() => onDelete(u)}
             />
           ))}

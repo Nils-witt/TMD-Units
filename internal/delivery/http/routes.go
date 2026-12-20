@@ -4,6 +4,8 @@ import (
 	"io/fs"
 	"net/http"
 
+	"github.com/gin-gonic/gin"
+
 	"nilswitt.dev/tmd-kit/health"
 	"nilswitt.dev/tmd-units/internal/delivery/http/auth"
 )
@@ -28,6 +30,9 @@ func (s *Server) Handler(frontend fs.FS, ready *health.Readiness, status *health
 	public.get("/api/version", s.handleVersion)
 	public.get("/api/instance", s.handleInstance)
 	public.get(uiConfigPath, s.handleUIConfig)
+	// Not get: a HEAD must not store a report.
+	public.GET(osmandPath, gin.WrapF(s.handleOsmAnd))
+	public.post(osmandPath, s.handleOsmAnd)
 
 	health.Register(engine, ready, status)
 	engine.NoRoute(apiNotFoundOrSPA(spaHandler(frontend)))
@@ -76,6 +81,9 @@ func (s *Server) registerUnitRoutes(authed routeGroup) {
 	authed.post("/api/units/:id/alarms", s.handleCreateUnitAlarm)
 	authed.put("/api/units/:id/position", s.handleSetUnitPosition)
 	authed.delete("/api/units/:id/position", s.handleClearUnitPosition)
+	authed.get("/api/units/:id/tracking-keys", s.handleListTrackingKeys)
+	authed.post("/api/units/:id/tracking-keys", s.handleCreateTrackingKey)
+	authed.delete("/api/units/:id/tracking-keys/:keyId", s.handleDeleteTrackingKey)
 	authed.put("/api/units/:id/status", s.handleSetUnitStatus)
 	authed.delete("/api/units/:id/status", s.handleClearUnitStatus)
 	authed.post("/api/units/:id/status-requests/:code/acknowledge", s.handleAcknowledgeStatusRequest)

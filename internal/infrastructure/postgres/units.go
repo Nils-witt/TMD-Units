@@ -232,7 +232,13 @@ func patchTx(ctx context.Context, tx pgx.Tx, id uuid.UUID, patch func(*domain.Un
 		return nil, nil
 	}
 
-	unit.UpdatedByID = &by.ID
+	// Tracking apps report as the user who created their key, who may have
+	// been deleted since.
+	unit.UpdatedByID = nil
+	if by != nil {
+		unit.UpdatedByID = &by.ID
+	}
+
 	if err := updateUnit(ctx, tx, &unit); err != nil {
 		return nil, mapWriteError(err, fmt.Sprintf("update unit %s", id))
 	}
@@ -289,6 +295,40 @@ func writeChangedAssociations(ctx context.Context, tx pgx.Tx, before, unit *doma
 	}
 
 	return recordPosition(ctx, tx, unit, by)
+}
+
+// InsertHistoryPosition adds p to the local unit's position history unless
+// it already has a position measured at that time: apps resend reports
+// whose answer they missed. A mirrored unit is domain.ErrUnitSynced.
+func (s *UnitStore) InsertHistoryPosition(ctx context.Context, unitID uuid.UUID, p domain.Position, by *domain.User) error {
+	var recordedBy *uint
+	if by != nil {
+		recordedBy = &by.ID
+	}
+
+	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		// The share lock keeps the unit from being deleted or taken over by
+		// sync meanwhile; concurrent duplicates are harmless.
+		unit, err := getUnit(ctx, tx, unitID, " FOR SHARE")
+		if err != nil {
+			return err
+		}
+
+		if unit.SyncRemoteID != nil {
+			return domain.ErrUnitSynced
+		}
+
+		_, err = tx.Exec(ctx, `
+			INSERT INTO unit_positions (unit_id, latitude, longitude, height, accuracy, speed, course, "timestamp", created_at, recorded_by_id)
+			SELECT $1, $2, $3, $4, $5, $6, $7, $8, now(), $9
+			WHERE NOT EXISTS (SELECT 1 FROM unit_positions WHERE unit_id = $1 AND "timestamp" = $8)`,
+			unitID, p.Latitude, p.Longitude, p.Height, p.Accuracy, p.Speed, p.Course, p.Timestamp.UTC(), recordedBy)
+		if err != nil {
+			return fmt.Errorf("record position of unit %s: %w", unitID, err)
+		}
+
+		return nil
+	})
 }
 
 // recordPosition appends the unit's current position, if it has one, to its

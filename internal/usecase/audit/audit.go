@@ -44,17 +44,22 @@ const (
 	// holds the alarm's ID, title and reference ID.
 	ActionUnitAlarmCreate Action = "unit.alarm_create"
 	ActionUnitAlarmUpdate Action = "unit.alarm_update"
+	// ActionTrackingKeyCreate and ActionTrackingKeyDelete target a unit's
+	// tracking key, named by its label; Details holds the unit's ID and name.
+	ActionTrackingKeyCreate Action = "tracking_key.create"
+	ActionTrackingKeyDelete Action = "tracking_key.delete"
 	// ActionSettingsUpdate has no target; Details names the changed fields.
 	ActionSettingsUpdate Action = "settings.update"
 )
 
 // Target types of entries.
 const (
-	TargetUser       = "user"
-	TargetToken      = "token"
-	TargetUnit       = "unit"
-	TargetAPIKey     = "api_key"
-	TargetSyncRemote = "sync_remote"
+	TargetUser        = "user"
+	TargetToken       = "token"
+	TargetUnit        = "unit"
+	TargetAPIKey      = "api_key"
+	TargetSyncRemote  = "sync_remote"
+	TargetTrackingKey = "tracking_key"
 )
 
 // DefaultLimit and MaxLimit bound how many entries List returns.

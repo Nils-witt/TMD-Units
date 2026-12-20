@@ -21,6 +21,8 @@ export const auditActionLabels: Record<AuditAction, string> = {
   'unit.request_ack': 'Status request acknowledged',
   'unit.alarm_create': 'Unit alarmed',
   'unit.alarm_update': 'Unit alarm updated',
+  'tracking_key.create': 'Tracking key created',
+  'tracking_key.delete': 'Tracking key deleted',
   'settings.update': 'Settings changed',
 };
 
@@ -30,6 +32,7 @@ export const auditTargetTypeLabels: Record<Exclude<AuditLogEntry['targetType'], 
   unit: 'Unit',
   api_key: 'API key',
   sync_remote: 'Sync remote',
+  tracking_key: 'Tracking key',
 };
 
 /** Names for the fields in a change's `changed` list; others show as sent. */

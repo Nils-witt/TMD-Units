@@ -9,6 +9,7 @@ import { errorMessage } from '../lib/errors';
 import type { SortDirection } from '../lib/sort';
 import UnitDialog, { type UnitSubmission } from './units-page/UnitDialog';
 import UnitAlarmsDialog from './units-page/UnitAlarmsDialog';
+import UnitTrackingDialog from './units-page/UnitTrackingDialog';
 import UnitHistoryDialog from './units-page/UnitHistoryDialog';
 import UnitsListCard from './units-page/UnitsListCard';
 import { filterUnits, sortUnits, type UnitSortKey } from './units-page/unitSort';
@@ -31,6 +32,8 @@ export default function UnitsPage() {
   const [historyUnit, setHistoryUnit] = useState<Unit | null>(null);
   const [alarmsOpen, setAlarmsOpen] = useState(false);
   const [alarmsUnit, setAlarmsUnit] = useState<Unit | null>(null);
+  const [trackingOpen, setTrackingOpen] = useState(false);
+  const [trackingUnit, setTrackingUnit] = useState<Unit | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
   const [importResult, setImportResult] = useState<UnitImportResult | null>(null);
@@ -64,6 +67,11 @@ export default function UnitsPage() {
   const openAlarms = (unit: Unit) => {
     setAlarmsUnit(unit);
     setAlarmsOpen(true);
+  };
+
+  const openTracking = (unit: Unit) => {
+    setTrackingUnit(unit);
+    setTrackingOpen(true);
   };
 
   const onSubmit = async ({ unit, position }: UnitSubmission) => {
@@ -187,6 +195,7 @@ export default function UnitsPage() {
         onEdit={openDialog}
         onHistory={openHistory}
         onAlarms={openAlarms}
+        onTracking={openTracking}
         onDelete={(u) => void onDelete(u)}
       />
       <UnitDialog
@@ -201,6 +210,11 @@ export default function UnitsPage() {
         onClose={() => setHistoryOpen(false)}
       />
       <UnitAlarmsDialog open={alarmsOpen} unit={alarmsUnit} onClose={() => setAlarmsOpen(false)} />
+      <UnitTrackingDialog
+        open={trackingOpen}
+        unit={trackingUnit}
+        onClose={() => setTrackingOpen(false)}
+      />
     </Box>
   );
 }

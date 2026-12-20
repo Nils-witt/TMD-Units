@@ -13,12 +13,14 @@ export default function UnitRow({
   onEdit,
   onHistory,
   onAlarms,
+  onTracking,
   onDelete,
 }: {
   u: Unit;
   onEdit: () => void;
   onHistory: () => void;
   onAlarms: () => void;
+  onTracking: () => void;
   onDelete: () => void;
 }) {
   const p = u.position;
@@ -124,6 +126,15 @@ export default function UnitRow({
           </Button>
           <Button size="small" onClick={onAlarms} aria-label={`Alarms of ${u.name}`}>
             Alarms
+          </Button>
+          <Button
+            size="small"
+            onClick={onTracking}
+            disabled={synced}
+            title={syncedTitle}
+            aria-label={`Tracking apps of ${u.name}`}
+          >
+            Tracking
           </Button>
           <Button
             size="small"

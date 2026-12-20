@@ -331,16 +331,26 @@ func applyPosition(unit *Unit, pos *Position) error {
 	}
 
 	p := *pos
+	if err := ValidatePosition(p); err != nil {
+		return err
+	}
+
+	ts := p.Timestamp.UTC()
+	unit.Latitude, unit.Longitude, unit.Height, unit.Accuracy, unit.Speed, unit.Course, unit.PositionTimestamp =
+		&p.Latitude, &p.Longitude, p.Height, p.Accuracy, p.Speed, p.Course, &ts
+
+	return nil
+}
+
+// ValidatePosition reports ErrInvalidPosition unless p's coordinates and
+// measurements are in range.
+func ValidatePosition(p Position) error {
 	if !validCoordinate(p.Latitude, 90) || !validCoordinate(p.Longitude, 180) ||
 		(p.Height != nil && !validCoordinate(*p.Height, math.MaxFloat64)) ||
 		!validNonNegative(p.Accuracy) || !validNonNegative(p.Speed) ||
 		(p.Course != nil && !(*p.Course >= 0 && *p.Course < 360)) {
 		return ErrInvalidPosition
 	}
-
-	ts := p.Timestamp.UTC()
-	unit.Latitude, unit.Longitude, unit.Height, unit.Accuracy, unit.Speed, unit.Course, unit.PositionTimestamp =
-		&p.Latitude, &p.Longitude, p.Height, p.Accuracy, p.Speed, p.Course, &ts
 
 	return nil
 }

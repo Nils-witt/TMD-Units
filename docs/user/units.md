@@ -10,6 +10,8 @@ Setting a status (`PUT /api/units/{id}/status`) changes it; the same status agai
 
 `PUT /api/units/{id}/position` sets the position; the history is at `GET /api/units/{id}/positions`. It is kept forever unless `POSITION_HISTORY_RETENTION` is set; each unit's newest position always stays.
 
+Tracking apps on phones or trackers can report the position themselves; see [Tracking apps](tracking-apps.md).
+
 ## CSV import and export
 
 `GET /api/units/csv` exports the local units; `POST /api/units/csv` imports units from CSV (up to 4 MiB). Both are on the Units page.

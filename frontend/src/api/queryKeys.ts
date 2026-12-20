@@ -18,5 +18,6 @@ export const queryKeys = {
   unitPositionsRange: (id: string, since: string | null, to: string | null) =>
     ['units', 'positions', id, since, to] as const,
   unitAlarms: (id: string) => ['units', 'alarms', id] as const,
+  unitTrackingKeys: (id: string) => ['units', 'trackingKeys', id] as const,
   version: ['version'] as const,
 };

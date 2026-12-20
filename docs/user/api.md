@@ -45,6 +45,10 @@ The full API is described in [`api/openapi.yaml`](https://github.com/Nils-witt/T
 | GET    | `/api/units/{id}/positions?limit=&since=&to=` | Position history, newest first; `since` and `to` (RFC 3339) limit it to measurements in that timeframe |
 | GET    | `/api/units/{id}/alarms?limit=&since=&to=` | The unit's alarms, newest first; same parameters as the position history |
 | POST   | `/api/units/{id}/alarms` | `{lat, lon, title, address?, details?, referenceId?, timestamp?}`: alarms the unit (201); the `referenceId` of one of its alarms updates that one (200) |
+| GET    | `/api/units/{id}/tracking-keys` | The unit's tracking app keys, without the keys ([Tracking apps](tracking-apps.md)) |
+| POST   | `/api/units/{id}/tracking-keys` | `{label?}`: a new key (201); `key` is in this response only. Not for mirrored units (409) |
+| DELETE | `/api/units/{id}/tracking-keys/{keyId}` | Deletes a key; its app can no longer report |
+| GET, POST | `/api/osmand?id=<key>&lat=&lon=&…` | A tracking app's report (OsmAnd protocol), authenticated by the key, no token ([Tracking apps](tracking-apps.md)) |
 | PUT    | `/api/units/{id}`  | Same body as POST; a missing position clears it |
 | PATCH  | `/api/units/{id}`  | Changes only the fields sent; null clears. A PUT or PATCH that changes nothing leaves `updatedAt` alone and sends no event |
 | DELETE | `/api/units/{id}`  | Delete unit                          |

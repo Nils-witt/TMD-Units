@@ -62,6 +62,10 @@ tags:
       Mirroring the units of other instances (administrators only). This
       instance signs its requests to them with its own key pair; each remote
       registers the public key as an API key under this instance's server UUID.
+  - name: tracking
+    description: >-
+      Positions from tracking apps (OsmAnd protocol), authenticated by a
+      unit's tracking key.
   - name: system
     description: Build info and health.
 
@@ -1364,6 +1368,190 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /api/units/{id}/tracking-keys:
+    parameters:
+      - $ref: "#/components/parameters/UnitId"
+    get:
+      tags: [units]
+      summary: List a unit's tracking keys
+      description: >
+        Lists the keys tracking apps report the unit's position with
+        (`/api/osmand`), oldest first. The keys themselves are not stored and
+        are never returned again.
+      operationId: listTrackingKeys
+      responses:
+        "200":
+          description: The unit's tracking keys.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TrackingKey"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/UnitNotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags: [units]
+      summary: Create a tracking key
+      description: >
+        Creates a key a tracking app reports the unit's position with, as
+        its device identifier. The response is the only time the key is
+        shown. Reports act as the user who created the key. Mirrored units
+        get no keys. Recorded in the audit log as `tracking_key.create`.
+      operationId: createTrackingKey
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TrackingKeyInput"
+      responses:
+        "201":
+          description: The new key.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreatedTrackingKey"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/UnitNotFound"
+        "409":
+          $ref: "#/components/responses/UnitSynced"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/units/{id}/tracking-keys/{keyId}:
+    parameters:
+      - $ref: "#/components/parameters/UnitId"
+      - name: keyId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    delete:
+      tags: [units]
+      summary: Delete a tracking key
+      description: >
+        The app using the key can no longer report. Recorded in the audit log
+        as `tracking_key.delete`.
+      operationId: deleteTrackingKey
+      responses:
+        "204":
+          description: Deleted.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/osmand:
+    get:
+      tags: [tracking]
+      summary: Report a position (OsmAnd protocol)
+      description: |
+        The OsmAnd protocol, as Traccar Client and OsmAnd's live monitoring
+        send it, with the parameters in the query string. `id` (or
+        `deviceid`) is a tracking key of the unit, which authenticates the
+        report; no other authentication is used.
+
+        Coordinates come as `lat` and `lon` or as `location=lat,lon`.
+        `timestamp` is Unix seconds or milliseconds, RFC 3339 or
+        `yyyy-MM-dd HH:mm:ss` in UTC; without it, the time of receipt. A
+        timestamp more than 10 minutes ahead is refused. `speed` is in knots,
+        `bearing` (or `heading`) in degrees, `altitude` and `accuracy` in
+        metres. With `valid=false` (or `0`) the position is ignored and only
+        the other parameters are stored.
+
+        Every other parameter (`batt`, `charge`, `hdop`, `cell`, `wifi`,
+        `driverUniqueId`, ...) becomes a unit attribute named `osmand.` plus
+        the parameter, replacing all of the unit's `osmand.` attributes.
+        Numbers become number attributes, `true` and `false` booleans, the
+        rest text.
+
+        A position older than the unit's current one goes into its history
+        only, once per timestamp, and leaves the unit as it is. A new one
+        updates the unit as the key's creator and is pushed on the unit
+        event stream.
+
+        Unknown keys are limited per client address: after 10 a client
+        waits 6 seconds for each further try. Each key may report about
+        twice a second, with bursts of 60.
+      operationId: reportOsmAnd
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/OsmAndId"
+        - $ref: "#/components/parameters/OsmAndLat"
+        - $ref: "#/components/parameters/OsmAndLon"
+        - $ref: "#/components/parameters/OsmAndTimestamp"
+        - $ref: "#/components/parameters/OsmAndValid"
+        - $ref: "#/components/parameters/OsmAndSpeed"
+        - $ref: "#/components/parameters/OsmAndBearing"
+        - $ref: "#/components/parameters/OsmAndAltitude"
+        - $ref: "#/components/parameters/OsmAndAccuracy"
+      responses:
+        "200":
+          $ref: "#/components/responses/OsmAndStored"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/OsmAndUnknownKey"
+        "409":
+          $ref: "#/components/responses/UnitSynced"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags: [tracking]
+      summary: Report a position (OsmAnd protocol, form)
+      description: >
+        The same as GET, with the parameters in the query string or an
+        `application/x-www-form-urlencoded` body of at most 64 KiB. HEAD is
+        not answered, so it can't store a report.
+      operationId: reportOsmAndForm
+      security: []
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [id]
+              properties:
+                id:
+                  type: string
+                lat:
+                  type: number
+                lon:
+                  type: number
+              additionalProperties:
+                type: string
+      responses:
+        "200":
+          $ref: "#/components/responses/OsmAndStored"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/OsmAndUnknownKey"
+        "409":
+          $ref: "#/components/responses/UnitSynced"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
   /api/version:
     get:
       tags: [system]
@@ -1458,6 +1646,61 @@ components:
         `POST /api/tokens` or `POST /api/service-accounts/{name}/tokens`.
 
   parameters:
+    OsmAndId:
+      name: id
+      in: query
+      required: true
+      description: "A tracking key of the unit (`tmd_units_osmand_...`); `deviceid` is taken as well."
+      schema:
+        type: string
+    OsmAndLat:
+      name: lat
+      in: query
+      description: "Latitude in degrees; or `location=lat,lon`."
+      schema:
+        type: number
+    OsmAndLon:
+      name: lon
+      in: query
+      description: Longitude in degrees.
+      schema:
+        type: number
+    OsmAndTimestamp:
+      name: timestamp
+      in: query
+      description: Unix seconds or milliseconds, RFC 3339, or `yyyy-MM-dd HH:mm:ss` in UTC.
+      schema:
+        type: string
+    OsmAndValid:
+      name: valid
+      in: query
+      description: "`false` or `0`: no fix; only the attributes are stored."
+      schema:
+        type: string
+    OsmAndSpeed:
+      name: speed
+      in: query
+      description: Speed in knots.
+      schema:
+        type: number
+    OsmAndBearing:
+      name: bearing
+      in: query
+      description: Course in degrees; `heading` is taken as well.
+      schema:
+        type: number
+    OsmAndAltitude:
+      name: altitude
+      in: query
+      description: Altitude in metres.
+      schema:
+        type: number
+    OsmAndAccuracy:
+      name: accuracy
+      in: query
+      description: Horizontal accuracy in metres.
+      schema:
+        type: number
     TokenID:
       name: id
       in: path
@@ -1589,6 +1832,27 @@ components:
             $ref: "#/components/schemas/Error"
           example:
             error: sync remote not found
+    OsmAndStored:
+      description: >-
+        Stored (an outdated position in the history only; with valid=false
+        only the attributes). The body is empty.
+    OsmAndUnknownKey:
+      description: No unit has this tracking key, or its unit was deleted.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: tracking key not found
+    TooManyRequests:
+      description: >-
+        The client tried too many unknown keys, or the key reports too often.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: too many reports
     InternalError:
       description: Unexpected server error.
       content:
@@ -1784,6 +2048,47 @@ components:
           type: string
           format: date-time
 
+    TrackingKeyInput:
+      type: object
+      properties:
+        label:
+          type: string
+          maxLength: 100
+          description: E.g. the phone the key is used on; no control characters.
+
+    TrackingKey:
+      type: object
+      required: [id, unitId, label, createdAt, lastUsedAt, createdBy]
+      properties:
+        id:
+          type: string
+          format: uuid
+        unitId:
+          type: string
+          format: uuid
+        label:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        lastUsedAt:
+          type: [string, "null"]
+          format: date-time
+          description: The last report, to the minute.
+        createdBy:
+          type: [string, "null"]
+          description: The creator's username, whom reports act as; null once the user is deleted.
+
+    CreatedTrackingKey:
+      allOf:
+        - $ref: "#/components/schemas/TrackingKey"
+        - type: object
+          required: [key]
+          properties:
+            key:
+              type: string
+              description: The key (`tmd_units_osmand_...`), shown only this once.
+
     AuditAction:
       type: string
       description: >-
@@ -1810,11 +2115,13 @@ components:
         - unit.request_ack
         - unit.alarm_create
         - unit.alarm_update
+        - tracking_key.create
+        - tracking_key.delete
         - settings.update
 
     AuditTargetType:
       type: string
-      enum: [user, token, unit, api_key, sync_remote]
+      enum: [user, token, unit, api_key, sync_remote, tracking_key]
 
     AuditLogEntry:
       type: object
