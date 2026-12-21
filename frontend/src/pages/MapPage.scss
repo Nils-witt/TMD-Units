@@ -73,11 +73,17 @@
   box-shadow: var(--mui-shadows-2);
 }
 
-// Styled like MapLibre's own controls in the opposite corner.
-.map-page__settings-button {
+// The buttons in the top left corner, in a row.
+.map-page__controls {
   position: absolute;
   top: 10px;
   left: 10px;
+  display: flex;
+  gap: 8px;
+}
+
+// Styled like MapLibre's own controls in the opposite corner.
+.map-page__control {
   border-radius: 4px;
   background-color: var(--mui-palette-background-paper);
   box-shadow: var(--mui-shadows-2);
@@ -105,8 +111,8 @@
   bottom: auto;
   flex-wrap: wrap;
   justify-content: center;
-  // Leaves room for the settings button and navigation controls.
-  max-width: calc(100% - 120px);
+  // Leaves room for the buttons in the top left and the navigation controls.
+  max-width: calc(100% - 180px);
 }
 
 // The custom timeframe, on its own line below the rest of the bar.
@@ -116,4 +122,9 @@
   flex-wrap: wrap;
   gap: 8px;
   padding: 8px 8px 4px 0;
+}
+
+// Lists every unit without a position, which may be many.
+.map-page__place-menu {
+  max-height: 60vh;
 }

@@ -5,6 +5,7 @@ import type { MaterialSymbol } from 'material-symbols';
 // name: SymbolIcon's `name` only accepts these.
 export const ICON_NAMES = [
   'add',
+  'add_location_alt',
   'close',
   'content_copy',
   'delete',
