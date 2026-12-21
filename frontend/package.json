@@ -36,7 +36,7 @@
     "harfbuzzjs": "1.6.4",
     "oxlint": "1.98.0",
     "prettier": "3.10.3",
-    "sass": "1.109.0",
+    "sass": "2.1.0",
     "subset-font": "2.10.0",
     "typescript": "7.1.2",
     "vite": "8.4.4",
