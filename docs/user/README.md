@@ -5,7 +5,7 @@ Sign in at the OpenID Connect provider; the server has no passwords of its own.
 | Page | Who | What |
 |---|---|---|
 | **Units** | everyone | The units with their FMS status, position, tactical name and symbol; create, edit, import and export them ([Units](units.md)); keys for tracking apps under **Tracking** ([Tracking apps](tracking-apps.md)) |
-| **Map** | everyone | The units on a map, and a unit's track with its alarms; set a unit's position by clicking the map (a unit's menu, or the button in the top left for units without a position) |
+| **Map** | everyone | The units on a map, and a unit's track with its alarms; set a unit's position by clicking the map (a unit's menu, or the button in the top left for units without a position), with an accuracy of 0 m |
 | **API tokens** (account menu) | everyone | Your API tokens ([Authentication](../configuration/authentication.md#api-tokens)) |
 | **Users**, **Groups** | admins | Accounts, the administrator role, service accounts' tokens; the groups synced from the provider |
 | **Settings** | admins | The map style ([Settings](../runtime/settings.md)) |

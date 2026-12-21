@@ -253,13 +253,14 @@ export default function MapPage() {
     const onClick = (e: maplibregl.MapMouseEvent) => {
       setMovingId(null);
       setError(null);
-      // The old height, accuracy and motion don't apply to the new place; the
-      // server stamps the position with the current time.
+      // The old height and motion don't apply to the new place; the server
+      // stamps the position with the current time. A place picked by hand is
+      // where the unit is meant to be, so it has no measurement error.
       const position = {
         lat: e.lngLat.lat,
         lon: e.lngLat.wrap().lng,
         height: null,
-        accuracy: null,
+        accuracy: 0,
         speed: null,
         course: null,
       };

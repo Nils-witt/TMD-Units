@@ -65,8 +65,10 @@ function UnitForm({
   const [lat, setLat] = useState(initial ? String(initial.lat) : '');
   const [lon, setLon] = useState(initial ? String(initial.lon) : '');
   const [height, setHeight] = useState(initial?.height != null ? String(initial.height) : '');
+  // A position entered by hand is exact, so a new one starts at 0 m; an
+  // existing one keeps what it was measured with.
   const [accuracy, setAccuracy] = useState(
-    initial?.accuracy != null ? String(initial.accuracy) : '',
+    initial == null ? '0' : initial.accuracy != null ? String(initial.accuracy) : '',
   );
   // Speed is edited in km/h; an untouched field keeps the exact m/s value.
   const initialSpeed =
