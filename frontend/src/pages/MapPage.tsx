@@ -30,6 +30,8 @@ import { formatTacticalName } from '../lib/tacticalName';
 import { symbolDataUrl } from '../lib/unitSymbol';
 import './MapPage.scss';
 import SymbolIcon from '../components/symbols/SymbolIcon';
+import PlaceUnitButton from './map-page/PlaceUnitButton';
+import { unplacedUnits } from './map-page/unplacedUnits';
 
 // MapLibre looks for its worker next to its own module, which bundling
 // moves; without it, GeoJSON sources (the GPS track) never render.
@@ -186,6 +188,7 @@ export default function MapPage() {
   const [trackRange, setTrackRange] = useState<TrackRange>({ from: '', to: '' });
 
   const placed = useMemo(() => units.filter((u): u is PlacedUnit => u.position !== null), [units]);
+  const unplaced = useMemo(() => unplacedUnits(units), [units]);
 
   // The map is created once the settings are known, so it doesn't load
   // OpenStreetMap first; later changes swap the style in place (below).
@@ -239,7 +242,8 @@ export default function MapPage() {
   }, [map, loading, placed]);
 
   // Looked up on every render, so the update is based on the unit's latest
-  // state; picking ends if the unit is deleted meanwhile.
+  // state; picking ends if the unit is deleted meanwhile. A unit without a
+  // position is picked from PlaceUnitButton, as it has no marker.
   const movingUnit = movingId === null ? null : (units.find((u) => u.id === movingId) ?? null);
 
   useEffect(() => {
@@ -416,15 +420,28 @@ export default function MapPage() {
           </ListItemText>
         </MenuItem>
       </Menu>
-      <IconButton
-        size="small"
-        className="map-page__settings-button"
-        aria-label="Map settings"
-        title="Map settings"
-        onClick={(e) => setSettingsAnchor(e.currentTarget)}
-      >
-        <SymbolIcon name="tune" fontSize="small" />
-      </IconButton>
+      <div className="map-page__controls">
+        <IconButton
+          size="small"
+          className="map-page__control"
+          aria-label="Map settings"
+          title="Map settings"
+          onClick={(e) => setSettingsAnchor(e.currentTarget)}
+        >
+          <SymbolIcon name="tune" fontSize="small" />
+        </IconButton>
+        {unplaced.length > 0 && (
+          <PlaceUnitButton
+            units={unplaced}
+            className="map-page__control"
+            container={overlayContainer}
+            onPick={(u) => {
+              setMenu(null);
+              setMovingId(u.id);
+            }}
+          />
+        )}
+      </div>
       <Popover
         open={settingsAnchor !== null}
         container={overlayContainer}
@@ -527,7 +544,8 @@ export default function MapPage() {
           </Button>
         </div>
       )}
-      {!loading && placed.length === 0 && (
+      {/* The position hint takes its place while a unit is placed. */}
+      {!loading && placed.length === 0 && !movingUnit && (
         <Typography variant="body2" color="text.secondary" className="map-page__empty">
           No unit has a position yet
         </Typography>
