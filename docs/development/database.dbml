@@ -1,0 +1,372 @@
+// The database of TMD-Units after its last migration, with the token tables of
+// tmd-kit. View it on https://dbdiagram.io (paste this file) or with a DBML
+// extension of your editor. Syntax: https://dbml.dbdiagram.io/docs/
+//
+// Change it together with the schema (internal/infrastructure/postgres/migrations/).
+
+Project tmd_units {
+  database_type: 'PostgreSQL'
+  Note: 'Left out: the version tables of goose. DBML has no partial indexes, so their condition is in the note of the index; a partial unique index is not marked unique.'
+}
+
+// ---- units ----
+
+Table units {
+  id uuid [pk]
+  name text [not null]
+  latitude "double precision"
+  longitude "double precision"
+  height "double precision"
+  accuracy "double precision"
+  speed "double precision"
+  course "double precision"
+  position_timestamp timestamptz
+  status smallint
+  status_timestamp timestamptz
+  symbol jsonb
+  tactical_name jsonb
+  attributes jsonb
+  created_at timestamptz
+  updated_at timestamptz
+  created_by_id bigint
+  updated_by_id bigint
+  sync_remote_id uuid
+
+  indexes {
+    name [unique, name: 'idx_units_name']
+    sync_remote_id [name: 'idx_units_sync_remote_id']
+  }
+
+  Note: 'A unit with its latest position and FMS status.'
+}
+
+Table unit_groups {
+  unit_id uuid [not null]
+  group_id bigint [not null]
+
+  indexes {
+    (unit_id, group_id) [pk]
+    group_id [name: 'idx_unit_groups_group_id']
+  }
+
+  Note: 'Groups of a unit.'
+}
+
+Table unit_positions {
+  id bigint [pk, increment]
+  unit_id uuid [not null]
+  latitude "double precision" [not null]
+  longitude "double precision" [not null]
+  height "double precision"
+  accuracy "double precision"
+  speed "double precision"
+  course "double precision"
+  timestamp timestamptz [not null]
+  created_at timestamptz
+  recorded_by_id bigint
+
+  indexes {
+    (unit_id, `"timestamp" DESC`) [name: 'idx_unit_positions_unit_timestamp']
+  }
+
+  Note: 'Position history of the units.'
+}
+
+Table unit_status_requests {
+  unit_id uuid [not null]
+  code smallint [not null]
+  timestamp timestamptz [not null]
+  acknowledged_at timestamptz
+  acknowledged_by text
+
+  indexes {
+    (unit_id, code) [pk]
+  }
+
+  Note: 'The latest report of each FMS status that asks for attention (0, 5, 9). acknowledged_at NULL: pending.'
+}
+
+Table unit_alarms {
+  id uuid [pk]
+  unit_id uuid [not null]
+  latitude "double precision" [not null]
+  longitude "double precision" [not null]
+  title text [not null]
+  address text
+  details text
+  reference_id text
+  timestamp timestamptz [not null]
+  created_at timestamptz
+  updated_at timestamptz
+  created_by_id bigint
+  updated_by_id bigint
+
+  indexes {
+    (unit_id, reference_id) [name: 'idx_unit_alarms_unit_reference', note: 'UNIQUE WHERE (reference_id IS NOT NULL)']
+    (unit_id, `"timestamp" DESC`) [name: 'idx_unit_alarms_unit_timestamp']
+  }
+
+  Note: 'Alarms sent to a unit.'
+}
+
+Table tracking_keys {
+  id uuid [pk]
+  unit_id uuid [not null]
+  key_hash bytea [not null]
+  label text [default: '', not null]
+  created_at timestamptz [not null]
+  last_used_at timestamptz
+  created_by_id bigint
+
+  indexes {
+    key_hash [unique, name: 'idx_tracking_keys_key_hash']
+    unit_id [name: 'idx_tracking_keys_unit_id']
+  }
+
+  Note: 'Keys that let tracking apps (OsmAnd protocol) report the position of a unit. Only the SHA-256 is stored.'
+}
+
+// ---- users ----
+
+Table users {
+  id bigint [pk, increment]
+  username text [not null]
+  is_admin boolean [default: false, not null]
+  oidc_issuer text
+  oidc_subject text
+  created_at timestamptz
+  updated_at timestamptz
+
+  indexes {
+    (oidc_issuer, oidc_subject) [unique, name: 'idx_users_oidc_identity']
+    oidc_subject [name: 'idx_users_oidc_subject', note: 'WHERE (oidc_subject IS NOT NULL)']
+    username [unique, name: 'idx_users_username']
+  }
+
+  Note: 'Accounts, linked to the OpenID provider by issuer and subject.'
+}
+
+Table groups {
+  id bigint [pk, increment]
+  name text [not null]
+  created_at timestamptz
+  updated_at timestamptz
+
+  indexes {
+    name [unique, name: 'idx_groups_name']
+  }
+
+  Note: 'Groups that users and units belong to.'
+}
+
+Table user_groups {
+  user_id bigint [not null]
+  group_id bigint [not null]
+
+  indexes {
+    (user_id, group_id) [pk]
+    group_id [name: 'idx_user_groups_group_id']
+  }
+
+  Note: 'Users of a group.'
+}
+
+// ---- auth ----
+
+Table api_keys {
+  id uuid [pk]
+  user_id bigint [not null]
+  name text [not null]
+  public_key_pem text [not null]
+  created_at timestamptz
+  last_used_at timestamptz
+
+  indexes {
+    user_id [name: 'idx_api_keys_user_id']
+  }
+
+  Note: 'Public keys of a user that sign API requests.'
+}
+
+Table api_tokens {
+  id uuid [pk]
+  owner text [not null]
+  owner_kind text [not null]
+  name text [not null]
+  hash bytea [not null, unique]
+  hint text [not null]
+  created_by text [not null]
+  created_at timestamptz [default: `now()`, not null]
+  expires_at timestamptz
+  last_used_at timestamptz
+  revoked_at timestamptz
+
+  indexes {
+    owner [name: 'api_tokens_owner_active', note: 'WHERE (revoked_at IS NULL)']
+  }
+
+  checks {
+    `((owner_kind = 'service'::text) = (owner ~~ 'service:%'::text))` [name: 'api_tokens_check']
+    `(length(hash) = 32)` [name: 'api_tokens_hash_check']
+    `((name <> ''::text) AND (length(name) <= 200))` [name: 'api_tokens_name_check']
+    `(owner_kind = ANY (ARRAY['user'::text, 'service'::text]))` [name: 'api_tokens_owner_kind_check']
+  }
+
+  Note: 'Static API tokens (tmd-kit). Only the SHA-256 of a token is stored. owner is a username or service:<name>, not a foreign key.'
+}
+
+Table mcp_tokens {
+  id uuid [pk]
+  owner text [not null]
+  owner_kind text [not null]
+  name text [not null]
+  hash bytea [not null, unique]
+  hint text [not null]
+  created_by text [not null]
+  created_at timestamptz [default: `now()`, not null]
+  expires_at timestamptz
+  last_used_at timestamptz
+  revoked_at timestamptz
+
+  indexes {
+    owner [name: 'mcp_tokens_owner_active', note: 'WHERE (revoked_at IS NULL)']
+  }
+
+  checks {
+    `((owner_kind = 'service'::text) = (owner ~~ 'service:%'::text))` [name: 'mcp_tokens_check']
+    `(length(hash) = 32)` [name: 'mcp_tokens_hash_check']
+    `((name <> ''::text) AND (length(name) <= 200))` [name: 'mcp_tokens_name_check']
+    `(owner_kind = ANY (ARRAY['user'::text, 'service'::text]))` [name: 'mcp_tokens_owner_kind_check']
+  }
+
+  Note: 'Static MCP tokens (tmd-kit). Only the SHA-256 of a token is stored. owner is a username or service:<name>, not a foreign key.'
+}
+
+Table mcp_token_scopes {
+  token_id uuid [not null]
+  scope text [not null]
+
+  indexes {
+    (token_id, scope) [pk]
+  }
+
+  checks {
+    `(scope <> ''::text)` [name: 'mcp_token_scopes_scope_check']
+  }
+
+  Note: 'What an MCP token may do.'
+}
+
+Table provider_logouts {
+  id text [pk]
+  issuer text [not null]
+  subject text [default: '', not null]
+  sid text [default: '', not null]
+  issued_at timestamptz [not null]
+  origin text [not null]
+  received_at timestamptz [default: `now()`, not null]
+  announced_at timestamptz
+
+  indexes {
+    issued_at [name: 'idx_provider_logouts_issued_at']
+  }
+
+  Note: 'Back-channel logouts of the OpenID provider, received here or announced by another service. announced_at NULL: still to announce (outbox).'
+}
+
+// ---- operations ----
+
+Table sync_remotes {
+  id uuid [pk]
+  name text [not null]
+  base_url text [not null]
+  poll_interval_sec bigint [not null]
+  enabled boolean [not null]
+  last_sync_at timestamptz
+  last_sync_status text [default: '', not null]
+  last_sync_error text [default: '', not null]
+  created_at timestamptz
+  updated_at timestamptz
+
+  Note: 'Other units servers this instance syncs units from.'
+}
+
+Table settings {
+  key text [pk]
+  value text [not null]
+  updated_at timestamptz
+
+  Note: 'Runtime settings as key and value.'
+}
+
+Table audit_logs {
+  id bigint [pk, increment]
+  created_at timestamptz
+  actor_id bigint
+  actor_name text [default: '', not null]
+  action text [not null]
+  target_type text [default: '', not null]
+  target_id text [default: '', not null]
+  target_name text [default: '', not null]
+  details jsonb
+  remote_addr text [default: '', not null]
+
+  indexes {
+    action [name: 'idx_audit_logs_action']
+    actor_id [name: 'idx_audit_logs_actor_id']
+    created_at [name: 'idx_audit_logs_created_at']
+    (target_type, target_id) [name: 'idx_audit_logs_target']
+  }
+
+  Note: 'Who changed what. target_id is not a foreign key.'
+}
+
+// ---- relationships ----
+
+Ref: units.created_by_id > users.id [delete: set null]
+Ref: units.sync_remote_id > sync_remotes.id [delete: set null]
+Ref: units.updated_by_id > users.id [delete: set null]
+Ref: unit_groups.group_id > groups.id [delete: cascade]
+Ref: unit_groups.unit_id > units.id [delete: cascade]
+Ref: unit_positions.recorded_by_id > users.id [delete: set null]
+Ref: unit_positions.unit_id > units.id [delete: cascade]
+Ref: unit_status_requests.unit_id > units.id [delete: cascade]
+Ref: unit_alarms.created_by_id > users.id [delete: set null]
+Ref: unit_alarms.unit_id > units.id [delete: cascade]
+Ref: unit_alarms.updated_by_id > users.id [delete: set null]
+Ref: tracking_keys.created_by_id > users.id [delete: set null]
+Ref: tracking_keys.unit_id > units.id [delete: cascade]
+Ref: user_groups.group_id > groups.id [delete: cascade]
+Ref: user_groups.user_id > users.id [delete: cascade]
+Ref: api_keys.user_id > users.id [delete: cascade]
+Ref: mcp_token_scopes.token_id > mcp_tokens.id [delete: cascade]
+Ref: audit_logs.actor_id > users.id [delete: set null]
+
+TableGroup units {
+  units
+  unit_groups
+  unit_positions
+  unit_status_requests
+  unit_alarms
+  tracking_keys
+}
+
+TableGroup users {
+  users
+  groups
+  user_groups
+}
+
+TableGroup auth {
+  api_keys
+  api_tokens
+  mcp_tokens
+  mcp_token_scopes
+  provider_logouts
+}
+
+TableGroup operations {
+  sync_remotes
+  settings
+  audit_logs
+}
