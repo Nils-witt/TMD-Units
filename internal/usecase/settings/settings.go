@@ -37,6 +37,22 @@ func NewService(ctx context.Context, store Store) (*Service, error) {
 	return &Service{store: store, current: current}, nil
 }
 
+// Reload reads the settings again, after a read-only cache got new ones from
+// the cloud.
+func (s *Service) Reload(ctx context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	current, err := s.store.Load(ctx)
+	if err != nil {
+		return fmt.Errorf("load settings: %w", err)
+	}
+
+	s.current = current
+
+	return nil
+}
+
 // Get returns the current settings.
 func (s *Service) Get() domain.Settings {
 	s.mu.RLock()

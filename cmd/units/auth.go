@@ -81,12 +81,15 @@ func startLogouts(ctx context.Context, cfg *config.Config, verifier logout.Token
 
 	var bus *logoutbus.Bus
 
-	if cfg.Discovery.AMQPURL != "" {
+	switch {
+	case cfg.Instance.ReadOnly():
+		// The cloud's logouts arrive with the replicated data.
+	case cfg.Discovery.AMQPURL != "":
 		bus = logoutbus.New(logoutbus.Options{
 			URL: cfg.Discovery.AMQPURL, Exchange: cfg.Logout.Exchange, Queue: cfg.Logout.Queue, Name: "tmd-units " + cfg.InstanceName,
 		})
 		deps.Broadcast = bus
-	} else {
+	default:
 		slog.Warn("no AMQP_URL is set, so back-channel logouts are not shared with the other services")
 	}
 
@@ -97,6 +100,11 @@ func startLogouts(ctx context.Context, cfg *config.Config, verifier logout.Token
 
 	if err := logouts.Load(loadCtx); err != nil {
 		return nil, fmt.Errorf("load provider logouts: %w", err)
+	}
+
+	if cfg.Instance.ReadOnly() {
+		// Run would delete the expired ones, which are the cloud's.
+		return logouts, nil
 	}
 
 	go logouts.Run(ctx)

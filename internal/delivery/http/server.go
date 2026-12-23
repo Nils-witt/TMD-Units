@@ -51,6 +51,8 @@ type Server struct {
 	// osmand rate-limits.
 	tracking *tracking.Service
 	osmand   *osmandLimits
+	// replica is Deps.Replica.
+	replica http.Handler
 	// shutdown is closed by CloseStreams to end long-lived connections;
 	// streams tracks the ones still open.
 	shutdown     chan struct{}
@@ -73,13 +75,16 @@ type Deps struct {
 	// Sync may be nil.
 	Sync     *remotesync.Manager
 	Tracking *tracking.Service
+	// Replica serves the change log to the read-only caches; nil without
+	// an instance role.
+	Replica http.Handler
 }
 
 // New returns a Server.
 func New(cfg *config.Config, d Deps) *Server {
 	return &Server{
 		cfg: cfg, auth: d.Auth, apiTokens: d.APITokens, accessTokens: d.AccessTokens, logouts: d.Logouts, providerOrigins: d.ProviderOrigins,
-		units: d.Units, audit: d.Audit, settings: d.Settings, sync: d.Sync, tracking: d.Tracking, osmand: newOsmAndLimits(),
+		units: d.Units, audit: d.Audit, settings: d.Settings, sync: d.Sync, tracking: d.Tracking, osmand: newOsmAndLimits(), replica: d.Replica,
 		shutdown: make(chan struct{}),
 	}
 }

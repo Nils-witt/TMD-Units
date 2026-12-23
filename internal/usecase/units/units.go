@@ -50,6 +50,9 @@ type Store interface {
 	// Alarms returns up to limit of the unit's alarms, newest first, raised
 	// between the non-zero ones of since and to.
 	Alarms(ctx context.Context, unitID uuid.UUID, limit int, since, to time.Time) ([]domain.UnitAlarm, error)
+	// AlarmsChangedAfter returns every unit's alarms changed after t, oldest
+	// change first, with their units' names.
+	AlarmsChangedAfter(ctx context.Context, t time.Time) ([]domain.UnitAlarm, error)
 	// Import creates or updates a unit for each row, all or none.
 	Import(ctx context.Context, rows []domain.ImportRow, by *domain.User) ([]domain.ImportedUnit, error)
 	// UpsertSynced creates or updates the mirror of the remote's unit id and

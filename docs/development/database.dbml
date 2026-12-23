@@ -6,7 +6,7 @@
 
 Project tmd_units {
   database_type: 'PostgreSQL'
-  Note: 'Left out: the version tables of goose. DBML has no partial indexes, so their condition is in the note of the index; a partial unique index is not marked unique.'
+  Note: 'Left out: the version tables of goose, and the tables of tmd-kit replica (replica_*), which a server with an INSTANCE_ROLE has. DBML has no partial indexes, so their condition is in the note of the index; a partial unique index is not marked unique.'
 }
 
 // ---- units ----

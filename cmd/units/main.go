@@ -15,6 +15,7 @@ import (
 
 	"nilswitt.dev/tmd-kit/buildinfo"
 	"nilswitt.dev/tmd-kit/health"
+	"nilswitt.dev/tmd-kit/instance"
 	"nilswitt.dev/tmd-kit/logging"
 	"nilswitt.dev/tmd-kit/serverid"
 	"nilswitt.dev/tmd-kit/serverkey"
@@ -58,29 +59,27 @@ func run() error {
 
 	slog.SetDefault(logging.New(os.Stderr, cfg.Log))
 
-	db, err := postgres.Open(ctx, cfg.DatabaseURL)
+	warnRenamed(cfg)
+
+	arrived := &follower{}
+
+	db, node, err := openDatabase(ctx, cfg, arrived)
 	if err != nil {
 		return err
 	}
 	defer db.Close()
 
-	if err := postgres.Migrate(ctx, db); err != nil {
-		return err
-	}
-
-	warnRenamed(cfg)
-
 	apiTokens := apitoken.New(db, accounts.TokenService, slog.Default())
 	authService := accounts.NewService(db, apiTokens)
+	authService.SetReadOnly(cfg.Instance.ReadOnly())
 
 	authn, err := setupOIDC(ctx, cfg, db, authService)
 	if err != nil {
 		return err
 	}
 
-	auditService := audit.NewService(postgres.NewAuditStore(db))
+	auditService := newAudit(cfg, db)
 	unitService := units.NewService(postgres.NewUnitStore(db))
-	startCleanups(ctx, cfg, auditService, unitService)
 
 	settingsService, err := settings.NewService(ctx, postgres.NewSettingsStore(db))
 	if err != nil {
@@ -96,24 +95,23 @@ func run() error {
 		return err
 	}
 
-	host, _ := os.Hostname()
-	startUserEvents(ctx, cfg.Discovery.AMQPURL, authService, host)
-
 	syncManager := remotesync.NewManager(db, unitService, serverKey, serverUUID)
 
-	syncDone := make(chan struct{})
-	go func() {
-		defer close(syncDone)
+	work := &background{
+		cfg: cfg, node: node, arrived: arrived,
+		auth: authService, audit: auditService, units: unitService, settings: settingsService, sync: syncManager, logouts: authn.logouts,
+	}
+	if err := work.start(ctx); err != nil {
+		return err
+	}
 
-		syncManager.Run(ctx)
-	}()
-
-	ready, status := newProbes(db, serverUUID, cfg.InstanceName)
+	ready, status := newProbes(db, serverUUID, cfg.InstanceName, node)
 
 	app := httpdelivery.New(cfg, httpdelivery.Deps{
 		Auth: authService, APITokens: apiTokens, AccessTokens: authn.accessTokens, Logouts: authn.logouts, ProviderOrigins: authn.providerOrigins,
 		Units: unitService, Audit: auditService, Settings: settingsService, Sync: syncManager,
 		Tracking: tracking.NewService(postgres.NewTrackingKeyStore(db), unitService),
+		Replica:  node.Handler(),
 	})
 	srv := &http.Server{
 		Addr:              cfg.Addr,
@@ -149,19 +147,51 @@ func run() error {
 	defer cancel()
 
 	err = errors.Join(srv.Shutdown(shutdownCtx), app.CloseStreams(shutdownCtx))
-	// ctx is done, so the sync workers are stopping too.
-	<-syncDone
+	// ctx is done, so the background work is stopping too.
+	work.wait()
 
 	return err
+}
+
+// openDatabase connects to the database, migrates it and prepares it for this
+// server's instance role. The caller closes it.
+func openDatabase(ctx context.Context, cfg *config.Config, arrived *follower) (*pgxpool.Pool, *instance.Node, error) {
+	db, err := postgres.Open(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	var node *instance.Node
+
+	if err = postgres.Migrate(ctx, db); err == nil {
+		node, err = openNode(ctx, db, cfg.Instance, arrived)
+	}
+
+	if err != nil {
+		db.Close()
+		return nil, nil, err
+	}
+
+	return db, node, nil
+}
+
+func newAudit(cfg *config.Config, db *pgxpool.Pool) *audit.Service {
+	store := postgres.NewAuditStore(db)
+	if cfg.Instance.ReadOnly() {
+		return audit.NewReadOnlyService(store)
+	}
+
+	return audit.NewService(store)
 }
 
 // newProbes returns the readiness probe, ready while the database answers,
 // and the status, both naming the instance by its server UUID as the tile
 // server does.
-func newProbes(db *pgxpool.Pool, serverUUID uuid.UUID, instanceName string) (*health.Readiness, *health.Status) {
+func newProbes(db *pgxpool.Pool, serverUUID uuid.UUID, instanceName string, node *instance.Node) (*health.Readiness, *health.Status) {
 	ready := health.NewReadiness(serverUUID.String(), health.Check{Name: "database", Check: db.Ping})
 	status := health.NewStatus(buildinfo.Get(), serverUUID.String()).
-		With("instance_name", func(context.Context) any { return instanceName })
+		With("instance_name", func(context.Context) any { return instanceName }).
+		With("replica", node.StatusFields)
 
 	return ready, status
 }

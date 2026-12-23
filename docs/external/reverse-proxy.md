@@ -34,6 +34,10 @@ of the UI.
   headers**: the server answers CORS itself (`CORS_ALLOWED_ORIGINS`).
 - **Rate limit** (below).
 - **Pass `/api/osmand` without a token** (below).
+- **With `INSTANCE_ROLE`, pass `/api/replica/` through** with its
+  `Authorization` header, a read timeout above 30 s (`/batches` waits for
+  changes) and no authentication or response size limit of the proxy's own.
+  The [caches](../operations/caches.md) sign their requests.
 
 ## Should
 

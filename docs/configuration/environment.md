@@ -34,6 +34,7 @@ The unit position history is kept forever unless `POSITION_HISTORY_RETENTION` is
 | `OIDC_TRUSTED_ISSUERS` | empty | Comma-separated issuers of other applications whose access tokens (for `OIDC_AUDIENCE`) get full access |
 | `OIDC_READONLY_ISSUERS` | empty | Comma-separated issuers whose access tokens, for any audience, may only make GET and HEAD requests, never on admin routes. In the TMD stack, Universam's (the SPA's) |
 | `OIDC_DISCOVERY_TIMEOUT` | `15s` | How long the discovery of every issuer at startup may take |
+| `OIDC_CACHE_DIR` | empty (`KEYS_DIR`/oidc on a cache) | Keeps the discovery documents and signing keys, so the server starts while the provider cannot be reached. Whoever can write there can forge tokens |
 | `ADMIN_GROUP` | empty | Group whose members are administrators |
 | `OIDC_LOGOUT_RETENTION` | `24h` | How long a back-channel logout is remembered; longer than the provider's access tokens live |
 | `AMQP_LOGOUT_EXCHANGE` | `oidc.logout` | Fanout exchange the back-channel logouts are shared on |
@@ -44,5 +45,12 @@ The unit position history is kept forever unless `POSITION_HISTORY_RETENTION` is
 | `SERVICE_TOKEN_CLIENTS` | `api` | Services that get an API token over service discovery |
 | `SERVICE_TOKEN_TTL` | `168h` | Lifetime of those tokens (at least `1h`) |
 | `SERVICE_ANNOUNCE_INTERVAL` | `1m` | How often the server announces itself |
+| `INSTANCE_ROLE` | empty | `cloud` or `cache`, in a stack with [read-only caches](../operations/caches.md) |
+| `INSTANCE_KEYS_DIR` | empty | The API's `KEYS_DIR`, mounted read-only. Required with a role |
+| `INSTANCE_API_URL` | empty | Where this server reaches the API of its own stack, e.g. `http://api:8080`. Required with a role |
+| `CLOUD_URL` | empty | The origin of the cloud's units server. Required on a cache, like the next two |
+| `CLOUD_SERVER_ID` | empty | The server ID the cloud's API logs at startup |
+| `CLOUD_PUBLIC_KEY_FILE` | empty | A PEM file with the public key the cloud's API logs at startup |
+| `REPLICA_ALLOW_HTTP` | `false` | Lets a cache follow `http://` URLs, for development: the data crosses the network readable |
 
 Behind a reverse proxy, see [Reverse proxy](../external/reverse-proxy.md) for `TRUSTED_PROXIES` and what the proxy must do.
