@@ -79,14 +79,17 @@ func (s *Service) CheckServiceAccount(ctx context.Context, name string) error {
 // ensureServiceUser returns the account of the service owner, creating it if
 // needed. Two instances asking at once both end up with the same account.
 func (s *Service) ensureServiceUser(ctx context.Context, owner string) (*domain.User, error) {
-	_, err := s.db.Exec(ctx, `
-		INSERT INTO users (username, is_admin, created_at, updated_at)
-		VALUES ($1, false, now(), now()) ON CONFLICT DO NOTHING`, owner)
-	if err != nil {
-		return nil, fmt.Errorf("create service account: %w", err)
+	if !s.readOnly {
+		if err := s.createServiceUser(ctx, owner); err != nil {
+			return nil, err
+		}
 	}
 
 	user, err := postgres.One[domain.User](ctx, s.db, `SELECT `+userColumns+` FROM users WHERE username = $1`, owner)
+	if s.readOnly && errors.Is(err, postgres.ErrNotFound) {
+		return &domain.User{Username: owner}, nil
+	}
+
 	if err != nil {
 		return nil, fmt.Errorf("get service account: %w", err)
 	}
@@ -97,6 +100,17 @@ func (s *Service) ensureServiceUser(ctx context.Context, owner string) (*domain.
 	}
 
 	return &user, nil
+}
+
+func (s *Service) createServiceUser(ctx context.Context, owner string) error {
+	_, err := s.db.Exec(ctx, `
+		INSERT INTO users (username, is_admin, created_at, updated_at)
+		VALUES ($1, false, now(), now()) ON CONFLICT DO NOTHING`, owner)
+	if err != nil {
+		return fmt.Errorf("create service account: %w", err)
+	}
+
+	return nil
 }
 
 func isServiceUser(u *domain.User) bool { return !u.IsAdmin && !u.SSO() }

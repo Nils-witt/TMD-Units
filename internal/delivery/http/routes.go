@@ -7,6 +7,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"nilswitt.dev/tmd-kit/health"
+	"nilswitt.dev/tmd-kit/instance"
 	"nilswitt.dev/tmd-units/internal/delivery/http/auth"
 )
 
@@ -30,14 +31,28 @@ func (s *Server) Handler(frontend fs.FS, ready *health.Readiness, status *health
 	public.get("/api/version", s.handleVersion)
 	public.get("/api/instance", s.handleInstance)
 	public.get(uiConfigPath, s.handleUIConfig)
-	// Not get: a HEAD must not store a report.
-	public.GET(osmandPath, gin.WrapF(s.handleOsmAnd))
-	public.post(osmandPath, s.handleOsmAnd)
+
+	// A report is a write, also with GET, so a read-only cache takes none.
+	if !s.cfg.Instance.ReadOnly() {
+		// Not get: a HEAD must not store a report.
+		public.GET(osmandPath, gin.WrapF(s.handleOsmAnd))
+		public.post(osmandPath, s.handleOsmAnd)
+	}
 
 	health.Register(engine, ready, status)
 	engine.NoRoute(apiNotFoundOrSPA(spaHandler(frontend)))
 
-	return realIP(s.cfg.TrustedProxies, logRequests(securityHeaders(s.mapOrigin, s.providerOrigins, s.cors(engine))))
+	if s.replica != nil {
+		// It checks the signature of the requests itself.
+		engine.GET(instance.Path+"/*path", gin.WrapH(s.replica))
+	}
+
+	var routes http.Handler = engine
+	if s.cfg.Instance.ReadOnly() {
+		routes = instance.RefuseWrites(engine, nil)
+	}
+
+	return realIP(s.cfg.TrustedProxies, logRequests(securityHeaders(s.mapOrigin, s.providerOrigins, s.cors(routes))))
 }
 
 func (s *Server) registerAuthRoutes(public, authed routeGroup) {

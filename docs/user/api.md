@@ -55,6 +55,7 @@ The full API is described in [`api/openapi.yaml`](https://github.com/Nils-witt/T
 | DELETE | `/api/units/{id}`  | Delete unit                          |
 | GET    | `/api/version`     | Build info (tmd-kit buildinfo: `version`, `commit`, `commit_time`, `build_time`, `modified`, `go_version`) |
 | GET    | `/api/instance`    | `{name?}`: instance name             |
+| GET    | `/api/replica/…`   | The change log for [read-only caches](../operations/caches.md), with `INSTANCE_ROLE` only; signed by the instances |
 | GET    | `/api/status`      | Build info and the instance (tmd-kit): `instance` is the server UUID, `instance_name` the `INSTANCE_NAME` |
 | GET    | `/health`          | Liveness: the process serves HTTP (no dependency checked) |
 | GET    | `/ready`           | Readiness: the database answers; `503` while shutting down |

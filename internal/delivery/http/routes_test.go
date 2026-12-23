@@ -13,6 +13,7 @@ import (
 
 	"nilswitt.dev/tmd-kit/buildinfo"
 	"nilswitt.dev/tmd-kit/health"
+	"nilswitt.dev/tmd-kit/instance"
 	"nilswitt.dev/tmd-units/internal/config"
 	"nilswitt.dev/tmd-units/internal/usecase/settings"
 )
@@ -174,4 +175,38 @@ func TestWebSocketBehindGin(t *testing.T) {
 	}
 
 	_ = conn.CloseNow()
+}
+
+func TestRoutes_ReadOnlyCache(t *testing.T) {
+	t.Parallel()
+
+	cfg := &config.Config{Instance: instance.Config{Role: instance.RoleCache}}
+	s := &Server{
+		cfg: cfg, settings: &settings.Service{}, osmand: newOsmAndLimits(),
+		replica: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) }),
+	}
+	h := s.Handler(fstest.MapFS{"index.html": {Data: []byte("<!doctype html>")}},
+		health.NewReadiness("i1"), health.NewStatus(buildinfo.Get(), "i1"))
+
+	for _, tt := range []struct {
+		method, path string
+		want         int
+	}{
+		{http.MethodGet, unitsPath, http.StatusUnauthorized},
+		{http.MethodPost, unitsPath, http.StatusForbidden},
+		{http.MethodPost, "/api/tokens", http.StatusForbidden},
+		{http.MethodPost, "/api/auth/backchannel-logout", http.StatusForbidden},
+		// A report is a write with GET.
+		{http.MethodGet, osmandPath + "?id=k&lat=1&lon=2", http.StatusNotFound},
+		{http.MethodPost, osmandPath, http.StatusForbidden},
+		{http.MethodGet, instance.Path + "/batches", http.StatusTeapot},
+		{http.MethodGet, "/", http.StatusOK},
+	} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), tt.method, tt.path, http.NoBody))
+
+		if rec.Code != tt.want {
+			t.Errorf("%s %s = %d, want %d", tt.method, tt.path, rec.Code, tt.want)
+		}
+	}
 }

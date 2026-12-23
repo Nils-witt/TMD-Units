@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"fmt"
 	"log/slog"
 
 	kitauth "nilswitt.dev/tmd-kit/auth"
@@ -92,6 +93,11 @@ func (s *Service) userForAccessToken(ctx context.Context, raw string) (user *dom
 		return nil, oidc.Identity{}, true, ErrSignedOut
 	}
 
+	if s.readOnly {
+		user, err = s.storedUser(ctx, id)
+		return user, id, true, err
+	}
+
 	user, err = s.userForOIDCIdentity(ctx, id)
 	if err != nil {
 		return nil, oidc.Identity{}, true, err
@@ -108,4 +114,25 @@ func (s *Service) userForAccessToken(ctx context.Context, raw string) (user *dom
 	a.Remember(key, user.ID, id, expiry)
 
 	return user, id, true, nil
+}
+
+// storedUser returns the account linked to id's subject without writing
+// anything: a new one is not stored, and the administrator role the token
+// grants applies to this request only.
+func (s *Service) storedUser(ctx context.Context, id oidc.Identity) (*domain.User, error) {
+	user, err := postgres.One[domain.User](ctx, s.db,
+		`SELECT `+userColumns+` FROM users WHERE oidc_subject = $1 ORDER BY created_at, id LIMIT 1`, id.Subject)
+	if errors.Is(err, postgres.ErrNotFound) {
+		user, err = domain.User{Username: provisionedUsername(id), OIDCIssuer: &id.Issuer, OIDCSubject: &id.Subject}, nil
+	}
+
+	if err != nil {
+		return nil, fmt.Errorf("get sso user: %w", err)
+	}
+
+	if id.IsAdmin != nil {
+		user.IsAdmin = *id.IsAdmin
+	}
+
+	return &user, nil
 }

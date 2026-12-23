@@ -93,21 +93,78 @@ func (s *UnitStore) Alarms(ctx context.Context, unitID uuid.UUID, limit int, sin
 		return nil, fmt.Errorf("get alarms of unit %s: %w", unitID, err)
 	}
 
+	if err := s.loadAlarmUsers(ctx, alarms); err != nil {
+		return nil, fmt.Errorf("get alarms of unit %s: %w", unitID, err)
+	}
+
+	return alarms, nil
+}
+
+// AlarmsChangedAfter returns every unit's alarms changed after t, oldest
+// change first. Their Unit has only its ID and name.
+func (s *UnitStore) AlarmsChangedAfter(ctx context.Context, t time.Time) ([]domain.UnitAlarm, error) {
+	alarms, err := All[domain.UnitAlarm](ctx, s.db,
+		`SELECT `+alarmColumns+` FROM unit_alarms WHERE updated_at > $1 ORDER BY updated_at, id`, t)
+	if err != nil {
+		return nil, fmt.Errorf("get the alarms changed after %s: %w", t, err)
+	}
+
+	if err := s.loadAlarmUsers(ctx, alarms); err != nil {
+		return nil, fmt.Errorf("get the alarms changed after %s: %w", t, err)
+	}
+
+	names, err := s.unitNames(ctx, alarms)
+	if err != nil {
+		return nil, fmt.Errorf("get the alarms changed after %s: %w", t, err)
+	}
+
+	for i := range alarms {
+		alarms[i].Unit = &domain.Unit{ID: alarms[i].UnitID, Name: names[alarms[i].UnitID]}
+	}
+
+	return alarms, nil
+}
+
+func (s *UnitStore) unitNames(ctx context.Context, alarms []domain.UnitAlarm) (map[uuid.UUID]string, error) {
+	ids := make([]uuid.UUID, len(alarms))
+	for i := range alarms {
+		ids[i] = alarms[i].UnitID
+	}
+
+	type unitName struct {
+		ID   uuid.UUID `db:"id"`
+		Name string    `db:"name"`
+	}
+
+	rows, err := All[unitName](ctx, s.db, `SELECT id, name FROM units WHERE id = ANY($1)`, ids)
+	if err != nil {
+		return nil, err
+	}
+
+	out := make(map[uuid.UUID]string, len(rows))
+	for _, r := range rows {
+		out[r.ID] = r.Name
+	}
+
+	return out, nil
+}
+
+func (s *UnitStore) loadAlarmUsers(ctx context.Context, alarms []domain.UnitAlarm) error {
 	var ids []uint
-	for _, a := range alarms {
-		ids = append(ids, setIDs(a.CreatedByID, a.UpdatedByID)...)
+	for i := range alarms {
+		ids = append(ids, setIDs(alarms[i].CreatedByID, alarms[i].UpdatedByID)...)
 	}
 
 	users, err := usersByID(ctx, s.db, ids)
 	if err != nil {
-		return nil, fmt.Errorf("get alarms of unit %s: %w", unitID, err)
+		return err
 	}
 
 	for i := range alarms {
 		alarms[i].CreatedBy, alarms[i].UpdatedBy = users.get(alarms[i].CreatedByID), users.get(alarms[i].UpdatedByID)
 	}
 
-	return alarms, nil
+	return nil
 }
 
 // saveAlarm inserts the alarm or, when one with its ID exists, overwrites it.

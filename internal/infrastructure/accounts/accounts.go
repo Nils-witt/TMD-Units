@@ -41,6 +41,8 @@ type Service struct {
 	// SetOIDCAccessTokens), unless revoked says a logout revoked them.
 	accessTokens *oidc.AccessTokens
 	revoked      Revocations
+	// readOnly is set at a read-only cache: the accounts are the cloud's.
+	readOnly bool
 }
 
 // Revocations tells which access tokens a sign-out at the provider revoked
@@ -64,6 +66,12 @@ type Caller struct {
 func NewService(db *pgxpool.Pool, apiTokens *apitoken.Service) *Service {
 	return &Service{db: db, apiTokens: apiTokens, owners: tokens.NewStore(db)}
 }
+
+// SetReadOnly keeps the Service from writing accounts if readOnly is set, for
+// a read-only cache.
+// Whoever has none there, as they never signed in at the cloud, acts as an
+// account that is not stored.
+func (s *Service) SetReadOnly(readOnly bool) { s.readOnly = readOnly }
 
 // HasAdmin reports whether any account has the administrator role.
 func (s *Service) HasAdmin(ctx context.Context) (bool, error) {

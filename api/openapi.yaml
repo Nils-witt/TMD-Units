@@ -1614,6 +1614,28 @@ paths:
               schema:
                 $ref: "#/components/schemas/Instance"
 
+  /api/replica/{path}:
+    get:
+      tags: [system]
+      summary: Change log for read-only caches
+      description: |
+        Served with `INSTANCE_ROLE` only, to the registered instances, which
+        sign their requests. The format is tmd-kit's (`replica`) and not
+        meant for other clients.
+      operationId: getReplica
+      security: []
+      parameters:
+        - { name: path, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: The status, batches or a snapshot.
+          content:
+            application/json:
+              schema:
+                type: object
+        "401":
+          description: Not signed by a registered instance.
+
   /health:
     get:
       tags: [system]

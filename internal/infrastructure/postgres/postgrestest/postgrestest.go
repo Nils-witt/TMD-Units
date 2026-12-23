@@ -37,6 +37,40 @@ func Open(t *testing.T) *pgxpool.Pool {
 	return db
 }
 
+// OpenOwn is Open with a database of its own next to the scratch database,
+// created anew, for a test about everything in it.
+func OpenOwn(t *testing.T, name string) *pgxpool.Pool {
+	t.Helper()
+
+	base, err := postgres.Open(t.Context(), Skip(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer base.Close()
+
+	for _, sql := range []string{"DROP DATABASE IF EXISTS " + name + " WITH (FORCE)", "CREATE DATABASE " + name} {
+		if _, err := base.Exec(t.Context(), sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	cfg := base.Config()
+	cfg.ConnConfig.Database = name
+
+	db, err := pgxpool.NewWithConfig(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(db.Close)
+
+	if err := postgres.Migrate(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+
+	return db
+}
+
 // Skip skips the test without TEST_DATABASE_URL and returns it otherwise.
 func Skip(t *testing.T) string {
 	t.Helper()

@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"github.com/caarlos0/env/v11"
 	"github.com/joho/godotenv"
 
+	"nilswitt.dev/tmd-kit/instance"
 	"nilswitt.dev/tmd-kit/logging"
 	"nilswitt.dev/tmd-kit/oidcauth"
 )
@@ -68,6 +70,9 @@ type Config struct {
 	// Discovery announces this server on the message broker and hands
 	// API tokens to the other services.
 	Discovery Discovery
+
+	// Instance is this server's part in a stack with read-only caches.
+	Instance instance.Config
 
 	// Renamed lists the variables of earlier versions that are still set,
 	// each with what replaced it. They are not read.
@@ -209,6 +214,16 @@ func (c *Config) Validate() error {
 
 	if err := c.Logout.validate(); err != nil {
 		return err
+	}
+
+	if err := c.Instance.Validate(); err != nil {
+		return err //nolint:wrapcheck // names the variable
+	}
+
+	// A cache must start without the provider. The keys directory is as
+	// private as the cached documents need to be.
+	if c.Instance.ReadOnly() && c.OIDC.CacheDir == "" {
+		c.OIDC.CacheDir = filepath.Join(c.KeysDir, "oidc")
 	}
 
 	return c.Discovery.validate()

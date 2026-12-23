@@ -23,6 +23,7 @@
 
 - Operations
   - [Docker](/operations/docker.md)
+  - [Read-only caches](/operations/caches.md)
   - [Upgrading](/operations/upgrading.md)
 
 - Development

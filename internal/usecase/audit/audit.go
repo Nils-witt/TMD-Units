@@ -107,7 +107,8 @@ type Store interface {
 
 // Service records and lists audit entries.
 type Service struct {
-	store Store
+	store    Store
+	readOnly bool
 }
 
 // NewService returns a Service on store.
@@ -115,9 +116,20 @@ func NewService(store Store) *Service {
 	return &Service{store: store}
 }
 
+// NewReadOnlyService returns a Service for a read-only cache, whose audit log
+// is the cloud's: what happens at the cache itself goes to the server log.
+func NewReadOnlyService(store Store) *Service {
+	return &Service{store: store, readOnly: true}
+}
+
 // Record stores e. It runs after the action has succeeded, so a failure is
 // only logged instead of failing a request whose change is already made.
 func (s *Service) Record(ctx context.Context, e Entry) {
+	if s.readOnly {
+		slog.Info("not in the audit log of a read-only cache", "action", e.Action, "target", e.TargetName)
+		return
+	}
+
 	// The request may already be canceled once the client has its response;
 	// the entry must be stored anyway.
 	if err := s.store.Insert(context.WithoutCancel(ctx), e); err != nil {
