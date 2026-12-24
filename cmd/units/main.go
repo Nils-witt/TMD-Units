@@ -110,7 +110,7 @@ func run() error {
 	ready, status := newProbes(db, serverUUID, cfg.InstanceName, node)
 
 	app := httpdelivery.New(cfg, httpdelivery.Deps{
-		Auth: authService, APITokens: apiTokens, AccessTokens: authn.accessTokens, Logouts: authn.logouts, ProviderOrigins: authn.providerOrigins,
+		Auth: authService, Certificates: authn.certificates, APITokens: apiTokens, AccessTokens: authn.accessTokens, Logouts: authn.logouts, ProviderOrigins: authn.providerOrigins,
 		Units: unitService, Audit: auditService, Settings: settingsService, Sync: syncManager,
 		Tracking: tracking.NewService(postgres.NewTrackingKeyStore(db), unitService),
 		Replica:  node.Handler(),

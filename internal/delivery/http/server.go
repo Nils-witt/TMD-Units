@@ -18,6 +18,7 @@ import (
 	"nilswitt.dev/tmd-kit/tokens/apitoken"
 
 	"nilswitt.dev/tmd-units/internal/config"
+	"nilswitt.dev/tmd-units/internal/delivery/http/auth"
 	"nilswitt.dev/tmd-units/internal/infrastructure/accounts"
 	"nilswitt.dev/tmd-units/internal/infrastructure/oidc"
 	"nilswitt.dev/tmd-units/internal/infrastructure/remotesync"
@@ -31,6 +32,8 @@ import (
 type Server struct {
 	cfg  *config.Config
 	auth *accounts.Service
+	// certificates also authenticate requests without a token.
+	certificates auth.Certificates
 	// apiTokens are tmd-kit's static API tokens of this server.
 	apiTokens *apitoken.Service
 	// accessTokens verifies the provider's tokens; it says whether the
@@ -62,7 +65,10 @@ type Server struct {
 
 // Deps are the services a Server serves.
 type Deps struct {
-	Auth         *accounts.Service
+	Auth *accounts.Service
+	// Certificates are the client certificates to accept; the zero value
+	// accepts none.
+	Certificates auth.Certificates
 	APITokens    *apitoken.Service
 	AccessTokens *oidc.AccessTokens
 	Logouts      LogoutReceiver
@@ -83,7 +89,7 @@ type Deps struct {
 // New returns a Server.
 func New(cfg *config.Config, d Deps) *Server {
 	return &Server{
-		cfg: cfg, auth: d.Auth, apiTokens: d.APITokens, accessTokens: d.AccessTokens, logouts: d.Logouts, providerOrigins: d.ProviderOrigins,
+		cfg: cfg, auth: d.Auth, certificates: d.Certificates, apiTokens: d.APITokens, accessTokens: d.AccessTokens, logouts: d.Logouts, providerOrigins: d.ProviderOrigins,
 		units: d.Units, audit: d.Audit, settings: d.Settings, sync: d.Sync, tracking: d.Tracking, osmand: newOsmAndLimits(), replica: d.Replica,
 		shutdown: make(chan struct{}),
 	}

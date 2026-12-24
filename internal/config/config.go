@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -20,6 +19,7 @@ import (
 	"nilswitt.dev/tmd-kit/instance"
 	"nilswitt.dev/tmd-kit/logging"
 	"nilswitt.dev/tmd-kit/oidcauth"
+	"nilswitt.dev/tmd-kit/proxyauth"
 )
 
 // Config is the server configuration.
@@ -36,9 +36,10 @@ type Config struct {
 	// sign-in page). Empty means the UI shows the product name.
 	InstanceName string `env:"INSTANCE_NAME"`
 
-	// TrustedProxies are the reverse proxies whose X-Forwarded-For and
-	// X-Real-IP headers are believed. Empty means the headers are ignored.
-	TrustedProxies Prefixes `env:"TRUSTED_PROXIES"`
+	// ProxyAuth accepts the client certificates a proxy verified. Its
+	// TrustedProxies are also the reverse proxies whose X-Forwarded-For and
+	// X-Real-IP headers are believed; empty means the headers are ignored.
+	ProxyAuth proxyauth.Config
 
 	// CORSAllowedOrigins are the origins ("scheme://host[:port]", lower
 	// case once loaded) of other web apps allowed to call the API from the
@@ -208,6 +209,10 @@ func (c *Config) Validate() error {
 
 	c.CORSAllowedOrigins = origins
 
+	if err := c.ProxyAuth.Validate(); err != nil {
+		return err //nolint:wrapcheck // names the variable
+	}
+
 	if err := c.OIDC.validate(); err != nil {
 		return err
 	}
@@ -291,41 +296,6 @@ func normalizeOrigins(items []string) ([]string, error) {
 	}
 
 	return origins, nil
-}
-
-// Prefixes is a comma-separated list of IP addresses and CIDR ranges; a bare
-// address is a single-host prefix, since a list of trusted proxies is often
-// just their addresses.
-type Prefixes []netip.Prefix
-
-// UnmarshalText implements encoding.TextUnmarshaler.
-func (p *Prefixes) UnmarshalText(text []byte) error {
-	var prefixes Prefixes
-
-	for _, item := range trimList(strings.Split(string(text), ",")) {
-		if !strings.Contains(item, "/") {
-			addr, err := netip.ParseAddr(item)
-			if err != nil {
-				return err
-			}
-
-			addr = addr.Unmap()
-			prefixes = append(prefixes, netip.PrefixFrom(addr, addr.BitLen()))
-
-			continue
-		}
-
-		prefix, err := netip.ParsePrefix(item)
-		if err != nil {
-			return err
-		}
-
-		prefixes = append(prefixes, prefix.Masked())
-	}
-
-	*p = prefixes
-
-	return nil
 }
 
 // trimList trims whitespace around each entry and drops blank ones.

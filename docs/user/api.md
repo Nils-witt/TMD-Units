@@ -1,5 +1,7 @@
 # API and routes
 
+Requests carry a bearer token ([Sign-in and tokens](../configuration/authentication.md)), or come through an mTLS proxy with a client certificate ([Client certificates](../external/reverse-proxy.md#client-certificates-mtls)).
+
 The full API is described in [`api/openapi.yaml`](https://github.com/Nils-witt/TMD-Units/blob/main/api/openapi.yaml) (OpenAPI 3.1).
 
 | Method | Path               | Description                          |

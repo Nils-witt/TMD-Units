@@ -146,6 +146,8 @@ Table users {
   oidc_subject text
   created_at timestamptz
   updated_at timestamptz
+  email text [default: '', not null, note: 'From the last access token; for client certificates']
+  disabled_at timestamptz [note: 'Disabled in the directory: no client certificate finds the account until a newer access token']
 
   indexes {
     (oidc_issuer, oidc_subject) [unique, name: 'idx_users_oidc_identity']

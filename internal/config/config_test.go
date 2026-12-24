@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"nilswitt.dev/tmd-kit/logging"
+	"nilswitt.dev/tmd-kit/proxyauth"
 )
 
 // loadWith loads the configuration from a minimal valid environment plus
@@ -86,8 +87,35 @@ func TestLoadTrustedProxies(t *testing.T) {
 	}
 
 	want := []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("192.168.1.7/32"), netip.MustParsePrefix("172.16.0.1/32")}
-	if !slices.Equal(cfg.TrustedProxies, want) {
-		t.Errorf("proxies = %v, want %v", cfg.TrustedProxies, want)
+	if !slices.Equal(cfg.ProxyAuth.TrustedProxies, want) {
+		t.Errorf("proxies = %v, want %v", cfg.ProxyAuth.TrustedProxies, want)
+	}
+}
+
+func TestLoadProxyAuth(t *testing.T) {
+	t.Parallel()
+
+	const header, trusted = "PROXY_AUTH_HEADER", "TRUSTED_PROXIES"
+
+	cfg, err := loadWith(map[string]string{header: " X-SSL-Client-CN ", trusted: "10.0.0.1", "PROXY_AUTH_MATCH": "Email"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if cfg.ProxyAuth.Header != "X-SSL-Client-CN" || cfg.ProxyAuth.Match != proxyauth.MatchEmail {
+		t.Errorf("proxy auth = %+v", cfg.ProxyAuth)
+	}
+
+	if cfg, err = loadWith(nil); err != nil || cfg.ProxyAuth.Enabled() {
+		t.Errorf("certificates are on by default (%v)", err)
+	}
+
+	if _, err := loadWith(map[string]string{header: "X-SSL-Client-CN"}); err == nil {
+		t.Error("accepted the header without trusted proxies")
+	}
+
+	if _, err := loadWith(map[string]string{"PROXY_AUTH_MATCH": "dn"}); err == nil {
+		t.Error("accepted an unknown match")
 	}
 }
 

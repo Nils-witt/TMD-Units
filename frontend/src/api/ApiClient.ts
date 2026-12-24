@@ -83,6 +83,31 @@ export async function fetchUIConfig(): Promise<UIConfig> {
   return (await res.json()) as UIConfig;
 }
 
+/** Whether the server takes the browser's client certificate for a sign-in:
+ * for the account `user`, for no account it knows, or not at all (no
+ * certificate, or no proxy that verifies one). */
+export type CertificateProbe =
+  { status: 'accepted'; user: User } | { status: 'unknown' } | { status: 'none' };
+
+/** Asks the server who a request without a token comes from. Rejects if it
+ * can't tell. */
+export async function probeCertificate(): Promise<CertificateProbe> {
+  let res: Response;
+  try {
+    res = await fetch('/api/auth/me', { cache: 'no-store' });
+  } catch {
+    throw new ApiError('network error');
+  }
+  if (res.ok) return { status: 'accepted', user: (await res.json()) as User };
+  const body = (await res.json().catch(() => null)) as { error?: string } | null;
+  if (res.status !== 401) {
+    throw new ApiError(body?.error || `request failed with status ${res.status}`, res.status);
+  }
+  // The server's words for a certificate that names no account
+  // (infrastructure/accounts/certificates.go).
+  return { status: body?.error === 'unknown client certificate user' ? 'unknown' : 'none' };
+}
+
 export class ApiClient {
   private options: ApiClientOptions;
 
@@ -108,25 +133,35 @@ export class ApiClient {
 
   /** After a 401 for a request sent with `sentToken`: whether it is worth
    * retrying, i.e. another request renewed the token meanwhile, or renewing
-   * it now succeeds. Rejects if renewing failed transiently. */
+   * it now succeeds. Rejects if renewing failed transiently. Once the token is
+   * gone it isn't: without one, the retry could act as the client
+   * certificate's account. */
   private async tokenRenewedSince(sentToken: string | null): Promise<boolean> {
-    if (this.options.getToken() !== sentToken) return true;
+    const current = this.options.getToken();
+    if (current !== sentToken) return current !== null;
     return (await this.options.refreshSession?.()) ?? false;
+  }
+
+  /** Reports the session of a request refused with `sentToken` as expired,
+   * unless it has already ended and another one may have taken its place. */
+  private reportExpired(sentToken: string | null) {
+    if (this.options.getToken() === sentToken) this.options.onSessionExpired?.();
   }
 
   /** On a 401 renews the session and retries once. Throws an ApiError
    * carrying the server's `{"error": "..."}` message and the status on any
    * non-OK response. */
   private async request(path: string, init: RequestInit = {}): Promise<Response> {
-    const sentToken = this.options.getToken();
+    let sentToken = this.options.getToken();
     let res = await this.fetchAuthorized(path, init, sentToken);
 
     if (res.status === 401 && (await this.tokenRenewedSince(sentToken))) {
-      res = await this.fetchAuthorized(path, init, this.options.getToken());
+      sentToken = this.options.getToken();
+      res = await this.fetchAuthorized(path, init, sentToken);
     }
 
     if (!res.ok) {
-      if (res.status === 401) this.options.onSessionExpired?.();
+      if (res.status === 401) this.reportExpired(sentToken);
       // Our handlers answer {"error"}, tmd-kit's routes problem+json.
       const body = (await res.json().catch(() => null)) as {
         error?: string;
@@ -397,7 +432,8 @@ export class ApiClient {
 
   /** Opens the WebSocket that pushes every unit change (UnitEvent JSON
    * messages). Browsers can't set headers on a WebSocket, so the token goes
-   * in the subprotocols "bearer, <token>" instead. */
+   * in the subprotocols "bearer, <token>" instead; a client certificate needs
+   * none. */
   openUnitEvents(): WebSocket {
     const url = new URL('/api/units/events', window.location.href);
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';

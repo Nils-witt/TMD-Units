@@ -10,7 +10,7 @@ Set `INSTANCE_NAME` to label the deployment (e.g. `Kreis Nord`); it replaces the
 
 The map style is a runtime setting ([Settings](../runtime/settings.md)).
 
-To let other web apps (such as [MapExplorer](https://github.com/Nils-witt/MapExplorer)) use the API from the browser, set `CORS_ALLOWED_ORIGINS` to their origins, comma-separated (e.g. `https://maps.example.com,http://localhost:5173`). The API then answers CORS requests from them; everyone else stays same-origin only. (The unit event WebSocket doesn't check the origin at all.) Write each origin as the browser sends it: scheme and host, a port only if it's not the default. Wildcards are rejected. Those apps authenticate with bearer tokens only (credentialed requests aren't allowed), typically access tokens from their own sign-in: list their issuers in `OIDC_TRUSTED_ISSUERS` or `OIDC_READONLY_ISSUERS` to accept those tokens.
+To let other web apps (such as [MapExplorer](https://github.com/Nils-witt/MapExplorer)) use the API from the browser, set `CORS_ALLOWED_ORIGINS` to their origins, comma-separated (e.g. `https://maps.example.com,http://localhost:5173`). The API then answers CORS requests from them; everyone else stays same-origin only. (The WebSockets don't check the origin of a client with a token.) Write each origin as the browser sends it: scheme and host, a port only if it's not the default. Wildcards are rejected. Those apps authenticate with bearer tokens only (credentialed requests aren't allowed), typically access tokens from their own sign-in: list their issuers in `OIDC_TRUSTED_ISSUERS` or `OIDC_READONLY_ISSUERS` to accept those tokens. Client certificates work only on the server's own origin.
 
 Behind a reverse proxy, set `TRUSTED_PROXIES` to its addresses (comma-separated IPs or CIDRs, e.g. `10.0.0.0/8,::1`) so logs show the real client IP. For requests from those addresses the client is taken from `X-Forwarded-For` (the rightmost entry that isn't a trusted proxy) or `X-Real-IP`; the headers are ignored from anyone else, so they can't be spoofed.
 
@@ -24,7 +24,9 @@ The unit position history is kept forever unless `POSITION_HISTORY_RETENTION` is
 | `LOG_LEVEL` | `info` | Minimum log level: `debug`, `info`, `warn` or `error` |
 | `LOG_FORMAT` | `json` | Log output format: `json` or `text` |
 | `KEYS_DIR` | `./data/keys` | Server UUID and RSA key pair for sync |
-| `TRUSTED_PROXIES` | empty | IPs/CIDRs of reverse proxies whose `X-Forwarded-For`/`X-Real-IP` name the client |
+| `TRUSTED_PROXIES` | empty | IPs/CIDRs of reverse proxies whose `X-Forwarded-For`/`X-Real-IP` name the client, and from which `PROXY_AUTH_HEADER` is accepted |
+| `PROXY_AUTH_HEADER` | empty (off) | Header in which an mTLS proxy names a verified client by its certificate's common name (the CN alone, not the subject DN), e.g. `X-SSL-Client-CN`; such requests act as the account it names. Requires `TRUSTED_PROXIES` ([Client certificates](../external/reverse-proxy.md#client-certificates-mtls)) |
+| `PROXY_AUTH_MATCH` | `username` | What that name is compared with, ignoring case: `username` or `email` |
 | `CORS_ALLOWED_ORIGINS` | empty (same-origin only) | Origins of other web apps allowed to call the API |
 | `AUDIT_LOG_RETENTION` | `0` | How long audit log entries are kept, e.g. `2160h`; `0` keeps them forever |
 | `POSITION_HISTORY_RETENTION` | `0` | How long positions are kept, `0` forever; each unit's newest one always stays |
@@ -41,7 +43,7 @@ The unit position history is kept forever unless `POSITION_HISTORY_RETENTION` is
 | `OIDC_LOGOUT_RETENTION` | `24h` | How long a back-channel logout is remembered; longer than the provider's access tokens live |
 | `AMQP_LOGOUT_EXCHANGE` | `oidc.logout` | Fanout exchange the back-channel logouts are shared on |
 | `AMQP_LOGOUT_QUEUE` | `oidc.logout.units` | This service's queue on it, shared by its instances |
-| `AMQP_URL` | empty (off) | RabbitMQ for service discovery and sharing back-channel logouts |
+| `AMQP_URL` | empty (off) | RabbitMQ for service discovery, sharing back-channel logouts and shutting out disabled users (tokens and client certificates) |
 | `SERVICE_DISCOVERY_SECRET` | empty (off) | Secret shared by the TMD services, at least 32 bytes |
 | `SERVICE_URL` | empty | URL the other services reach this server at, e.g. `http://units:8080` |
 | `SERVICE_TOKEN_CLIENTS` | `api` | Services that get an API token over service discovery |

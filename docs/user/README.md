@@ -1,6 +1,6 @@
 # Web UI
 
-Sign in at the OpenID Connect provider; the server has no passwords of its own.
+Sign in at the OpenID Connect provider; the server has no passwords of its own. With a client certificate, where the administrator set that up, you are signed in without it.
 
 | Page | Who | What |
 |---|---|---|

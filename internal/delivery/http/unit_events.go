@@ -15,6 +15,9 @@ import (
 	"github.com/google/uuid"
 )
 
+// unitEventsPath is the stream of unit changes.
+const unitEventsPath = "/api/units/events"
+
 const (
 	eventsWriteTimeout = 10 * time.Second
 	eventsPingInterval = 30 * time.Second
@@ -68,11 +71,12 @@ func (s *Server) serveEvents(w http.ResponseWriter, r *http.Request, events <-ch
 
 	// The client authenticates with the subprotocols "bearer, <token>"; the
 	// browser fails the handshake unless the server selects one of them.
-	// Upgrades from any origin are accepted: the token is never sent
-	// ambiently (no cookies), so cross-site pages can't hijack a session.
+	// Upgrades from any origin are accepted with a token, which is never sent
+	// ambiently (no cookies), so cross-site pages can't hijack a session. A
+	// client certificate is, so it needs this server's own origin.
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
 		Subprotocols:       []string{auth.WebSocketProtocol},
-		InsecureSkipVerify: true,
+		InsecureSkipVerify: !auth.ByCertificate(r.Context()),
 	})
 	if err != nil {
 		log.Warn(stream.name+" rejected", "origin", r.Header.Get("Origin"), "err", err)
@@ -107,8 +111,6 @@ type streamEnd struct {
 func (s *Server) streamEvents(conn *websocket.Conn, r *http.Request, events <-chan domain.Event, stream eventStream) streamEnd {
 	// ctx ends when the client closes or drops the connection.
 	ctx := conn.CloseRead(r.Context())
-
-	token := auth.TokenFromRequest(r)
 
 	ping := time.NewTicker(eventsPingInterval)
 	defer ping.Stop()
@@ -150,7 +152,7 @@ func (s *Server) streamEvents(conn *websocket.Conn, r *http.Request, events <-ch
 				return streamEnd{reason: "ping failed", sent: sent, err: err}
 			}
 		case <-sessionCheck.C:
-			if _, err := s.auth.UserForToken(ctx, token); err != nil {
+			if err := auth.Recheck(ctx); err != nil {
 				_ = conn.Close(websocket.StatusPolicyViolation, "session ended")
 				return streamEnd{reason: "session ended", sent: sent}
 			}

@@ -30,7 +30,7 @@ needs the dev server's `/callback` and `/login` among its redirect URIs.
 - `src/hooks/` – all hooks: `useX()` accessors for the contexts and the data hooks (`useUnits()`, ...).
 - `src/components/` – shared, page-independent UI.
 - `src/api/` – `ApiClient`, the OIDC client (`oidc.ts`), query keys and API types (no React state).
-- `src/auth/` – the route guards (`ProtectedRoute`, `AdminOnlyRoute`).
+- `src/auth/` – the route guards (`ProtectedRoute`, `AdminOnlyRoute`) and what counts as a session (`session.ts`).
 - `src/lib/` – pure helpers, and the English labels for values of the API.
 
 `@/` is an alias for `src/`.
@@ -44,7 +44,9 @@ needs the dev server's `/callback` and `/login` among its redirect URIs.
   components don't.
 - **Signing in:** the UI signs in at the OpenID provider itself with oidc-client-ts (authorization code flow with
   PKCE), with the settings from `GET /ui-config`. The provider sends the browser back to `/callback`
-  (`CallbackPage`).
+  (`CallbackPage`). Without such a session it asks `GET /api/auth/me` for a client certificate, which signs the user in
+  without a token (`useAuth().method === 'certificate'`); what the server refuses to certificates, managing tokens,
+  shows `SsoRequiredNotice` instead.
 - **Text:** English, written where it is shown. There is no i18n library; for a count, choose the singular with
   `n === 1`. Labels for values of the API are tables in `src/lib/` (`fmsStatusLabels`, `auditActionLabels`,
   `unitAttributeTypeLabels`, ...). Dates are shown in the browser's locale (`fmtDate`).

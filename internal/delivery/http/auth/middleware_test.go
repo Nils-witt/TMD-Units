@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"nilswitt.dev/tmd-kit/proxyauth"
+
 	"nilswitt.dev/tmd-units/internal/domain"
 	"nilswitt.dev/tmd-units/internal/infrastructure/accounts"
 )
@@ -59,12 +61,12 @@ func TestTokenFromRequest(t *testing.T) {
 		want    string
 	}{
 		{"none", nil, ""},
-		{"bearer", map[string]string{"Authorization": "Bearer abc.def.ghi"}, "abc.def.ghi"},
-		{"lowercase scheme", map[string]string{"Authorization": "bearer abc"}, "abc"},
-		{"basic", map[string]string{"Authorization": "Basic dXNlcjpwYXNz"}, ""},
-		{"websocket", map[string]string{"Upgrade": "websocket", "Sec-WebSocket-Protocol": "bearer, abc.def.ghi"}, "abc.def.ghi"},
-		{"websocket other protocol", map[string]string{"Upgrade": "websocket", "Sec-WebSocket-Protocol": "chat, abc"}, ""},
-		{"protocol without upgrade", map[string]string{"Sec-WebSocket-Protocol": "bearer, abc"}, ""},
+		{"bearer", map[string]string{authHeader: "Bearer abc.def.ghi"}, "abc.def.ghi"},
+		{"lowercase scheme", map[string]string{authHeader: "bearer abc"}, "abc"},
+		{"basic", map[string]string{authHeader: "Basic dXNlcjpwYXNz"}, ""},
+		{"websocket", map[string]string{upgradeHeader: upgradeWebSocket, protocolHeader: "bearer, abc.def.ghi"}, "abc.def.ghi"},
+		{"websocket other protocol", map[string]string{upgradeHeader: upgradeWebSocket, protocolHeader: "chat, abc"}, ""},
+		{"protocol without upgrade", map[string]string{protocolHeader: "bearer, abc"}, ""},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -81,6 +83,15 @@ func TestTokenFromRequest(t *testing.T) {
 		})
 	}
 }
+
+// The headers of a token, and of a WebSocket handshake.
+const (
+	authHeader     = "Authorization"
+	upgradeHeader  = "Upgrade"
+	protocolHeader = "Sec-WebSocket-Protocol"
+
+	upgradeWebSocket = "websocket"
+)
 
 // receiverToken is the notification receiver's token of fakeUsers.
 const receiverToken = "receiver"
@@ -99,6 +110,18 @@ func (fakeUsers) Authenticate(_ context.Context, token string) (accounts.Caller,
 		return accounts.Caller{User: &domain.User{Username: receiverToken, NotificationsOnly: true}}, nil
 	default:
 		return accounts.Caller{}, errors.New("invalid token")
+	}
+}
+
+// UserForCertificate knows certUser only.
+func (fakeUsers) UserForCertificate(_ context.Context, match proxyauth.Match, name string) (*domain.User, error) {
+	switch {
+	case name == failingName:
+		return nil, errors.New("database down")
+	case name == certUser && match == proxyauth.MatchUsername:
+		return &domain.User{Username: certUser}, nil
+	default:
+		return nil, accounts.ErrUnknownCertificateUser
 	}
 }
 
@@ -129,11 +152,11 @@ func TestRequireAuth(t *testing.T) {
 
 			req := httptest.NewRequestWithContext(t.Context(), tc.method, "/", nil)
 			if tc.token != "" {
-				req.Header.Set("Authorization", "Bearer "+tc.token)
+				req.Header.Set(authHeader, "Bearer "+tc.token)
 			}
 
 			rec := httptest.NewRecorder()
-			RequireAuth(fakeUsers{})(ok).ServeHTTP(rec, req)
+			RequireAuth(fakeUsers{}, Certificates{})(ok).ServeHTTP(rec, req)
 
 			if rec.Code != tc.want {
 				t.Errorf("status = %d, want %d", rec.Code, tc.want)
@@ -151,10 +174,10 @@ func TestRequireNotificationAuth(t *testing.T) {
 		receiverToken: http.StatusOK, "rw": http.StatusOK, "ro": http.StatusOK, "bad": http.StatusUnauthorized,
 	} {
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
-		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set(authHeader, "Bearer "+token)
 
 		rec := httptest.NewRecorder()
-		RequireNotificationAuth(fakeUsers{})(ok).ServeHTTP(rec, req)
+		RequireNotificationAuth(fakeUsers{}, Certificates{})(ok).ServeHTTP(rec, req)
 
 		if rec.Code != want {
 			t.Errorf("%s: status = %d, want %d", token, rec.Code, want)
