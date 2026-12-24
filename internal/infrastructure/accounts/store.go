@@ -12,8 +12,8 @@ import (
 // The columns of the rows the auth queries scan, in the domain types' field order;
 // userColumnsOf qualifies the user columns for queries that join users in.
 const (
-	userColumns   = `id, username, is_admin, alarms_only, oidc_issuer, oidc_subject, created_at, updated_at`
-	userColumnsOf = `u.id, u.username, u.is_admin, u.alarms_only, u.oidc_issuer, u.oidc_subject, u.created_at, u.updated_at`
+	userColumns   = `id, username, is_admin, notifications_only, oidc_issuer, oidc_subject, created_at, updated_at`
+	userColumnsOf = `u.id, u.username, u.is_admin, u.notifications_only, u.oidc_issuer, u.oidc_subject, u.created_at, u.updated_at`
 	groupColumns  = `id, name, created_at, updated_at`
 	apiKeyColumns = `id, user_id, name, public_key_pem, created_at, last_used_at` //nolint:gosec // G101: column names, no credential.
 )

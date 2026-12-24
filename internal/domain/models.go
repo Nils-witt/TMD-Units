@@ -18,9 +18,9 @@ type User struct {
 	ID       uint   `db:"id"`
 	Username string `db:"username"`
 	IsAdmin  bool   `db:"is_admin"`
-	// AlarmsOnly marks the service account of a third-party system that
-	// receives alarms: it may only follow the alarm stream.
-	AlarmsOnly bool `db:"alarms_only"`
+	// NotificationsOnly marks the service account of a third-party system that
+	// receives notifications: it may only follow their stream.
+	NotificationsOnly bool `db:"notifications_only"`
 	// OIDCIssuer and OIDCSubject link the account to an SSO identity; both
 	// are nil for service accounts and the local accounts of earlier
 	// versions. Accounts are looked up by subject alone,
@@ -207,24 +207,30 @@ type UnitPosition struct {
 	RecordedBy   *User `db:"-"`
 }
 
-// UnitAlarm is an alarm sent to a unit, e.g. by a dispatch system. Alarms
-// are a history: they are never acknowledged, and are deleted with the unit.
-// An alarm with a ReferenceID is unique per unit by it (a partial unique index),
-// so sending it again updates it instead of adding another.
-type UnitAlarm struct {
-	ID     uuid.UUID `db:"id"`
-	UnitID uuid.UUID `db:"unit_id"`
-	Unit   *Unit     `db:"-"`
-	// Latitude and Longitude (WGS 84 degrees) are where the unit is alarmed to.
-	Latitude  float64 `db:"latitude"`
-	Longitude float64 `db:"longitude"`
-	Title     string  `db:"title"`
-	// Address, Details and ReferenceID are nil when not given. ReferenceID is
-	// the sender's own ID of the alarm, e.g. its incident number.
+// UnitNotification is what a unit was told about a mission, e.g. by a dispatch
+// system: an alarm, an update or an abort, by its Kind. Notifications are a
+// history: they are never acknowledged, and are deleted with the unit. With a
+// ReferenceID, sending one again replaces it instead of adding another; see
+// NotificationKind.IsRepeatable.
+type UnitNotification struct {
+	ID     uuid.UUID        `db:"id"`
+	UnitID uuid.UUID        `db:"unit_id"`
+	Unit   *Unit            `db:"-"`
+	Kind   NotificationKind `db:"kind"`
+	// Latitude and Longitude (WGS 84 degrees) are where the mission is; both
+	// are nil when not given.
+	Latitude  *float64 `db:"latitude"`
+	Longitude *float64 `db:"longitude"`
+	// Title, Address, Details and ReferenceID are nil when not given.
+	// ReferenceID is the sender's own ID of the mission, e.g. its incident
+	// number.
+	Title       *string `db:"title"`
 	Address     *string `db:"address"`
 	Details     *string `db:"details"`
 	ReferenceID *string `db:"reference_id"`
-	// Timestamp is when the alarm was raised.
+	// Changed are the fields a NotificationMissionUpdate changed.
+	Changed []NotificationField `db:"changed"`
+	// Timestamp is when the alarm was raised, or the mission changed.
 	Timestamp time.Time `db:"timestamp"`
 	CreatedAt time.Time `db:"created_at"`
 	UpdatedAt time.Time `db:"updated_at"`

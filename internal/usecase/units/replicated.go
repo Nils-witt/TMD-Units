@@ -11,8 +11,9 @@ import (
 	"nilswitt.dev/tmd-units/internal/domain"
 )
 
-// alarmMaxAge keeps a cache that was away from raising alarms that are over.
-const alarmMaxAge = 5 * time.Minute
+// notificationMaxAge keeps a cache that was away from raising alarms that are
+// over.
+const notificationMaxAge = 5 * time.Minute
 
 // Replicated publishes the changes that reach a read-only cache through its
 // database rather than through the Service. It is not safe for concurrent
@@ -22,8 +23,8 @@ type Replicated struct {
 	now   func() time.Time
 
 	known map[uuid.UUID]domain.Unit
-	// alarmsAt is when the newest alarm known was changed.
-	alarmsAt time.Time
+	// notifiedAt is when the newest notification known was changed.
+	notifiedAt time.Time
 }
 
 // NewReplicated returns a Replicated that takes the stored units as known.
@@ -37,7 +38,7 @@ func NewReplicated(ctx context.Context, units *Service) (*Replicated, error) {
 
 	r.known = byID(list)
 
-	if _, err := r.newAlarms(ctx); err != nil {
+	if _, err := r.newNotifications(ctx); err != nil {
 		return nil, err
 	}
 
@@ -81,31 +82,31 @@ func (r *Replicated) PublishUnits(ctx context.Context) error {
 	return nil
 }
 
-// PublishAlarms publishes the recent alarms not known yet, oldest first.
-func (r *Replicated) PublishAlarms(ctx context.Context) error {
-	alarms, err := r.newAlarms(ctx)
+// PublishNotifications publishes the recent notifications not known yet, oldest first.
+func (r *Replicated) PublishNotifications(ctx context.Context) error {
+	list, err := r.newNotifications(ctx)
 	if err != nil {
 		return err
 	}
 
-	for i := range alarms {
-		if alarm := &alarms[i]; r.now().Sub(alarm.UpdatedAt) < alarmMaxAge {
-			r.units.events.Publish(domain.Event{Type: domain.EventAlarm, ID: alarm.UnitID, Alarm: alarm})
+	for i := range list {
+		if n := &list[i]; r.now().Sub(n.UpdatedAt) < notificationMaxAge {
+			r.units.events.Publish(domain.Event{Type: domain.EventNotification, ID: n.UnitID, Notification: n})
 		}
 	}
 
 	return nil
 }
 
-func (r *Replicated) newAlarms(ctx context.Context) ([]domain.UnitAlarm, error) {
-	alarms, err := r.units.store.AlarmsChangedAfter(ctx, r.alarmsAt)
+func (r *Replicated) newNotifications(ctx context.Context) ([]domain.UnitNotification, error) {
+	list, err := r.units.store.NotificationsChangedAfter(ctx, r.notifiedAt, nil)
 	if err != nil {
-		return nil, fmt.Errorf("list the new alarms: %w", err)
+		return nil, fmt.Errorf("list the new notifications: %w", err)
 	}
 
-	if len(alarms) > 0 {
-		r.alarmsAt = alarms[len(alarms)-1].UpdatedAt
+	if len(list) > 0 {
+		r.notifiedAt = list[len(list)-1].UpdatedAt
 	}
 
-	return alarms, nil
+	return list, nil
 }

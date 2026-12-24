@@ -1,5 +1,5 @@
 // Package units reads and changes the units, their positions, FMS status,
-// requests and alarms, and streams their changes.
+// requests and notifications, and streams their changes.
 package units
 
 import (
@@ -44,15 +44,16 @@ type Store interface {
 	// cutoff, except each unit's newest entry, and returns how many entries
 	// it deleted.
 	DeleteHistoryBefore(ctx context.Context, cutoff time.Time) (int64, error)
-	// SaveAlarm stores the normalized alarm for the unit, replacing one with
-	// the same reference ID, and reports whether it is new.
-	SaveAlarm(ctx context.Context, unitID uuid.UUID, in domain.AlarmInput, by *domain.User) (*domain.UnitAlarm, bool, error)
-	// Alarms returns up to limit of the unit's alarms, newest first, raised
-	// between the non-zero ones of since and to.
-	Alarms(ctx context.Context, unitID uuid.UUID, limit int, since, to time.Time) ([]domain.UnitAlarm, error)
-	// AlarmsChangedAfter returns every unit's alarms changed after t, oldest
-	// change first, with their units' names.
-	AlarmsChangedAfter(ctx context.Context, t time.Time) ([]domain.UnitAlarm, error)
+	// SaveNotification stores the normalized notification for the unit,
+	// replacing the one it repeats, and reports whether it is new.
+	SaveNotification(ctx context.Context, unitID uuid.UUID, in domain.NotificationInput, by *domain.User) (*domain.UnitNotification, bool, error)
+	// Notifications returns the unit's notifications that filter selects,
+	// newest first.
+	Notifications(ctx context.Context, unitID uuid.UUID, filter domain.NotificationFilter) ([]domain.UnitNotification, error)
+	// NotificationsChangedAfter returns every unit's notifications of kinds,
+	// or of any kind without them, changed after t, oldest change first, with
+	// their units' names.
+	NotificationsChangedAfter(ctx context.Context, t time.Time, kinds []domain.NotificationKind) ([]domain.UnitNotification, error)
 	// Import creates or updates a unit for each row, all or none.
 	Import(ctx context.Context, rows []domain.ImportRow, by *domain.User) ([]domain.ImportedUnit, error)
 	// UpsertSynced creates or updates the mirror of the remote's unit id and
@@ -277,37 +278,39 @@ func (s *Service) CleanupHistory(ctx context.Context, retention, interval time.D
 	}
 }
 
-// RecordAlarm stores an alarm for the unit and reports whether it is new. An
-// alarm with the reference ID of one the unit already has replaces that one
-// instead (created is then false). Alarms can be sent to mirrored units too:
-// they stay on this instance. The returned alarm's Unit has only its ID and
-// name.
-func (s *Service) RecordAlarm(ctx context.Context, unitID uuid.UUID, in domain.AlarmInput, by *domain.User) (*domain.UnitAlarm, bool, error) {
-	if err := domain.NormalizeAlarm(&in); err != nil {
+// Notify stores a notification for the unit and reports whether it is new.
+// With a reference ID, one that repeats a notification the unit already has
+// replaces it instead (created is then false). Notifications can be sent to
+// mirrored units too: they stay on this instance. The returned
+// notification's Unit has only its ID and name.
+func (s *Service) Notify(ctx context.Context, unitID uuid.UUID, in domain.NotificationInput, by *domain.User) (*domain.UnitNotification, bool, error) {
+	if err := domain.NormalizeNotification(&in); err != nil {
 		return nil, false, err
 	}
 
-	alarm, created, err := s.store.SaveAlarm(ctx, unitID, in, by)
+	n, created, err := s.store.SaveNotification(ctx, unitID, in, by)
 	if err != nil {
 		return nil, false, err
 	}
 
-	s.events.Publish(domain.Event{Type: domain.EventAlarm, ID: unitID, Alarm: alarm})
+	s.events.Publish(domain.Event{Type: domain.EventNotification, ID: unitID, Notification: n})
 
-	return alarm, created, nil
+	return n, created, nil
 }
 
-// Alarms returns up to limit of the unit's alarms, newest first. A non-zero
-// since leaves out alarms raised before it, a non-zero to those raised after
-// it.
-func (s *Service) Alarms(ctx context.Context, unitID uuid.UUID, limit int, since, to time.Time) ([]domain.UnitAlarm, error) {
-	return s.store.Alarms(ctx, unitID, clampLimit(limit), since, to)
+// Notifications returns the unit's notifications that filter selects, newest
+// first.
+func (s *Service) Notifications(ctx context.Context, unitID uuid.UUID, filter domain.NotificationFilter) ([]domain.UnitNotification, error) {
+	filter.Limit = clampLimit(filter.Limit)
+
+	return s.store.Notifications(ctx, unitID, filter)
 }
 
-// AlarmsChangedAfter returns every unit's alarms received or updated after t,
-// oldest change first, with their units' names.
-func (s *Service) AlarmsChangedAfter(ctx context.Context, t time.Time) ([]domain.UnitAlarm, error) {
-	return s.store.AlarmsChangedAfter(ctx, t)
+// NotificationsChangedAfter returns every unit's notifications of kinds, or
+// of any kind without them, received or updated after t, oldest change first,
+// with their units' names.
+func (s *Service) NotificationsChangedAfter(ctx context.Context, t time.Time, kinds []domain.NotificationKind) ([]domain.UnitNotification, error) {
+	return s.store.NotificationsChangedAfter(ctx, t, kinds)
 }
 
 // Import creates or updates a unit for each row, all in one transaction: on

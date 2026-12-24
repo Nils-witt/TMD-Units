@@ -56,11 +56,14 @@ func TestAlarmStreamMessages(t *testing.T) {
 	t.Parallel()
 
 	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
-	missed := domain.UnitAlarm{ID: uuid.New(), UnitID: uuid.New(), UpdatedAt: at}
+	missed := testAlarm()
+	missed.UpdatedAt = at
 	updated := missed
 	updated.UpdatedAt = at.Add(time.Second)
+	fresh := testAlarm()
+	abort := domain.UnitNotification{ID: uuid.New(), Kind: domain.NotificationMissionAbort}
 
-	stream := newAlarmStream([]domain.UnitAlarm{missed})
+	stream := newAlarmStream([]domain.UnitNotification{missed})
 	if len(stream.backlog) != 1 {
 		t.Fatalf("backlog = %v, want the missed alarm", stream.backlog)
 	}
@@ -70,13 +73,21 @@ func TestAlarmStreamMessages(t *testing.T) {
 		want bool
 	}{
 		"unit change":      {domain.Event{Type: domain.EventUpdated, Unit: &domain.Unit{}}, false},
-		"replayed already": {domain.Event{Type: domain.EventAlarm, Alarm: &missed}, false},
-		"updated since":    {domain.Event{Type: domain.EventAlarm, Alarm: &updated}, true},
-		"new":              {domain.Event{Type: domain.EventAlarm, Alarm: &domain.UnitAlarm{ID: uuid.New()}}, true},
+		"replayed already": {domain.Event{Type: domain.EventNotification, Notification: &missed}, false},
+		"updated since":    {domain.Event{Type: domain.EventNotification, Notification: &updated}, true},
+		"new":              {domain.Event{Type: domain.EventNotification, Notification: &fresh}, true},
+		"another kind":     {domain.Event{Type: domain.EventNotification, Notification: &abort}, false},
 	} {
 		if _, ok := stream.message(tc.ev); ok != tc.want {
 			t.Errorf("%s: sent = %t, want %t", name, ok, tc.want)
 		}
+	}
+}
+
+func testAlarm() domain.UnitNotification {
+	return domain.UnitNotification{
+		ID: uuid.New(), UnitID: uuid.New(), Kind: domain.NotificationAlarm,
+		Latitude: new(50.0), Longitude: new(7.0), Title: new("Brand"),
 	}
 }
 
@@ -161,7 +172,9 @@ func TestAlarmReceiver(t *testing.T) {
 	alarm := func(title string) {
 		t.Helper()
 
-		if _, _, err := s.units.RecordAlarm(t.Context(), unit.ID, domain.AlarmInput{Latitude: 50, Longitude: 7, Title: title}, dispatcher); err != nil {
+		if _, _, err := s.units.Notify(t.Context(), unit.ID, domain.NotificationInput{
+			Kind: domain.NotificationAlarm, Latitude: new(50.0), Longitude: new(7.0), Title: &title,
+		}, dispatcher); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -221,7 +234,7 @@ func expectAlarm(t *testing.T, conn *websocket.Conn, unit *domain.Unit, title st
 			continue
 		}
 
-		if msg.Type != domain.EventAlarm || msg.Unit.Name != unit.Name || msg.Alarm.Title != title {
+		if msg.Type != alarmMessageType || msg.Unit.Name != unit.Name || msg.Alarm.Title != title {
 			t.Errorf("message = %+v, want alarm %q of %s", msg, title, unit.Name)
 		}
 

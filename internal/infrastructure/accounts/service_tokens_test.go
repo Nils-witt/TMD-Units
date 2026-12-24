@@ -178,7 +178,7 @@ func TestAlarmReceiverAccount(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if receiver.Username != serviceOwnerPrefix+client || !receiver.AlarmsOnly || receiver.IsAdmin {
+	if receiver.Username != serviceOwnerPrefix+client || !receiver.NotificationsOnly || receiver.IsAdmin {
 		t.Errorf("created %+v, want a service account for alarms only", receiver)
 	}
 
@@ -195,7 +195,7 @@ func TestAlarmReceiverAccount(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if u, err := s.UserForToken(ctx, secret); err != nil || u.ID != receiver.ID || !u.AlarmsOnly {
+	if u, err := s.UserForToken(ctx, secret); err != nil || u.ID != receiver.ID || !u.NotificationsOnly {
 		t.Fatalf("token acts as %+v, %v; want the alarm receiver", u, err)
 	}
 

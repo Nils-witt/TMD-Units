@@ -174,12 +174,16 @@ func TestCache_FollowsTheCloudAndTellsItsClients(t *testing.T) {
 		t.Errorf("after a position: %+v", ev)
 	}
 
-	if _, _, err := cloudUnits.RecordAlarm(t.Context(), unit.ID, domain.AlarmInput{Title: "Fire", Latitude: 50, Longitude: 7, Timestamp: time.Now()}, user); err != nil {
+	if _, _, err := cloudUnits.Notify(t.Context(), unit.ID, domain.NotificationInput{
+		Kind: domain.NotificationMissionUpdate, Title: new("Fire"), ReferenceID: new("E-1"),
+		Changed: []domain.NotificationField{domain.NotificationFieldType, domain.NotificationFieldAddress},
+	}, user); err != nil {
 		t.Fatal(err)
 	}
 
-	if ev := nextEvent(t, events); ev.Type != domain.EventAlarm || ev.ID != unit.ID || ev.Alarm.Unit.Name != "RTW 1" {
-		t.Errorf("after an alarm: %+v", ev)
+	if ev := nextEvent(t, events); ev.Type != domain.EventNotification || ev.ID != unit.ID || ev.Notification.Unit.Name != "RTW 1" ||
+		ev.Notification.Kind != domain.NotificationMissionUpdate || len(ev.Notification.Changed) != 2 {
+		t.Errorf("after a notification: %+v", ev)
 	}
 
 	if _, err := cloudUnits.Delete(t.Context(), unit.ID); err != nil {
@@ -220,7 +224,9 @@ func TestReplicated_DoesNotRepeatWhatIsKnown(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, _, err := service.RecordAlarm(t.Context(), unit.ID, domain.AlarmInput{Title: "Old", Timestamp: time.Now()}, user); err != nil {
+	if _, _, err := service.Notify(t.Context(), unit.ID, domain.NotificationInput{
+		Kind: domain.NotificationAlarm, Title: new("Old"), Latitude: new(50.0), Longitude: new(7.0),
+	}, user); err != nil {
 		t.Fatal(err)
 	}
 
@@ -236,7 +242,7 @@ func TestReplicated_DoesNotRepeatWhatIsKnown(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := r.PublishAlarms(t.Context()); err != nil {
+	if err := r.PublishNotifications(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 

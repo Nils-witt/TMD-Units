@@ -24,6 +24,15 @@ following at once. Do them in one maintenance window:
 7. **Register the new server UUID on every sync remote**, if `server.uuid` was a random UUID
    ([server UUID](#the-server-uuid-is-replaced)).
 
+## To the notifications release
+
+Units get mission updates and aborts as well as alarms ([Alarms](../user/alarms.md)):
+
+- Migration `00006` renames the table `unit_alarms` to `unit_notifications` and the column `users.alarms_only` to
+  `users.notifications_only`; it runs on start. Stored alarms are kept. Change queries of your own that read either.
+- Read-only caches exchange data only at the same migration: update them together with the cloud.
+- Rolling the migration back deletes the mission updates and aborts, which the older release doesn't know.
+
 ## To the alarm receivers release
 
 Third-party systems can receive alarms over a WebSocket, with a service account that may do nothing else

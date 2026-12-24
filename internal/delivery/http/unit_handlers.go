@@ -771,7 +771,7 @@ func writeUnitError(w http.ResponseWriter, err error) {
 	case errors.Is(err, domain.ErrInvalidName), errors.Is(err, domain.ErrInvalidPosition),
 		errors.Is(err, domain.ErrInvalidSymbol), errors.Is(err, domain.ErrInvalidTacticalName), errors.Is(err, domain.ErrInvalidAttributes),
 		errors.Is(err, domain.ErrGroupNotFound), errors.Is(err, domain.ErrInvalidStatus),
-		errors.Is(err, domain.ErrInvalidRequest), errors.Is(err, domain.ErrInvalidCSV), errors.Is(err, domain.ErrInvalidAlarm):
+		errors.Is(err, domain.ErrInvalidRequest), errors.Is(err, domain.ErrInvalidCSV), errors.Is(err, domain.ErrInvalidNotification):
 		writeError(w, http.StatusBadRequest, err.Error())
 	default:
 		slog.Error("unit management", "err", err)

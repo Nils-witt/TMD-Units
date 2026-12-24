@@ -19,7 +19,7 @@ const (
 	TableUnits          = "units"
 	TableUnitGroups     = "unit_groups"
 	TableStatusRequests = "unit_status_requests"
-	TableUnitAlarms     = "unit_alarms"
+	TableNotifications  = "unit_notifications"
 	TableGroups         = "groups"
 	TableSettings       = "settings"
 	TableLogouts        = "provider_logouts"
@@ -44,7 +44,7 @@ func ReplicaTables() replica.Tables {
 
 	for _, name := range []string{
 		"users", "user_groups", "sync_remotes", "unit_positions",
-		TableUnits, TableUnitGroups, TableStatusRequests, TableUnitAlarms, TableGroups, TableSettings, TableLogouts,
+		TableUnits, TableUnitGroups, TableStatusRequests, TableNotifications, TableGroups, TableSettings, TableLogouts,
 	} {
 		out.Replicated = append(out.Replicated, replica.Table{Name: name})
 	}
