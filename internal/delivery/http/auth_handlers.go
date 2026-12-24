@@ -38,7 +38,9 @@ type userResponse struct {
 	ID       uint   `json:"id"`
 	Username string `json:"username"`
 	IsAdmin  bool   `json:"isAdmin"`
-	SSO      bool   `json:"sso"`
+	// AlarmsOnly marks an alarm receiver (see alarm_receivers.go).
+	AlarmsOnly bool `json:"alarmsOnly"`
+	SSO        bool `json:"sso"`
 	// AdminManaged means the SSO provider's groups decide IsAdmin.
 	AdminManaged bool `json:"adminManaged"`
 	// Groups are the SSO provider's groups as of the last request.
@@ -52,6 +54,7 @@ func (s *Server) toUserResponse(u *domain.User) userResponse {
 		ID:           u.ID,
 		Username:     u.Username,
 		IsAdmin:      u.IsAdmin,
+		AlarmsOnly:   u.AlarmsOnly,
 		SSO:          u.SSO(),
 		AdminManaged: s.adminManaged(u),
 		Groups:       groupRefs(u.Groups),

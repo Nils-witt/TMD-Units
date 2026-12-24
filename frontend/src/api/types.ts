@@ -4,6 +4,8 @@ export interface User {
   id: number;
   username: string;
   isAdmin: boolean;
+  /** An alarm receiver: a service account that may only follow the alarm stream. */
+  alarmsOnly: boolean;
   /** Linked to an SSO identity. */
   sso: boolean;
   /** The administrator role is synced from the SSO provider's groups. */

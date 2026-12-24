@@ -7,7 +7,7 @@ In the TMD stack it is the units server of Universam: the [TMD-API](https://gith
 ## Features
 
 - **Units** with a name, tactical name and symbol, live **positions** (with a position history) and an **FMS status** (0-9). FMS 0, 5 and 9 are **status requests** that wait to be acknowledged instead of changing the status.
-- **Alarms** sent to a unit by other systems (e.g. a dispatch system), kept as a history and pushed live ([Alarms](user/alarms.md)).
+- **Alarms** sent to a unit by other systems (e.g. a dispatch system), kept as a history and pushed live, also to third-party systems ([Alarms](user/alarms.md)).
 - **Live updates** of every unit change over a WebSocket (`/api/units/events`).
 - **CSV import and export** of units.
 - **Map** of the units (MapLibre; OpenStreetMap or any style an administrator sets).

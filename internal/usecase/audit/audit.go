@@ -15,7 +15,8 @@ import (
 type Action string
 
 // Actions. Sign-ins happen at the OpenID Connect provider now; the auth.*
-// and user.create actions remain for the entries earlier versions wrote.
+// actions remain for the entries earlier versions wrote. ActionUserCreate is
+// a new alarm receiver, or a local account in entries of earlier versions.
 const (
 	ActionLogin       Action = "auth.login"
 	ActionLoginFailed Action = "auth.login_failed"

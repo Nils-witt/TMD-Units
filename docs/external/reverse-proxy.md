@@ -25,9 +25,10 @@ of the UI.
   the proxy in `TRUSTED_PROXIES`. The client is taken from the rightmost
   `X-Forwarded-For` entry that isn't a trusted proxy; the headers are ignored
   from anyone else. Without it, the logs and the audit log show the proxy.
-- **Pass WebSocket upgrades on `/api/units/events`** with a long idle timeout
-  (e.g. 1 h). The UI, the TMD API and sync remotes keep it open to follow unit
-  changes.
+- **Pass WebSocket upgrades on `/api/units/events` and `/api/alarms/events`**
+  with a long idle timeout (e.g. 1 h). The UI, the TMD API and sync remotes keep
+  the first open to follow unit changes, third-party systems the second to
+  receive alarms.
 - **Allow request bodies of 4 MiB** for the CSV import (`POST /api/units/csv`);
   JSON bodies are capped at 1 MiB.
 - **Preserve `Host`, pass `OPTIONS` through and add no `Access-Control-*`
@@ -118,7 +119,7 @@ server {
         proxy_pass http://units:8080;
     }
 
-    location = /api/units/events {
+    location ~ ^/api/(units|alarms)/events$ {
         proxy_pass http://units:8080;
         proxy_read_timeout 1h;
         proxy_send_timeout 1h;

@@ -163,3 +163,48 @@ func TestUserAPIToken(t *testing.T) {
 		t.Errorf("revoked: err = %v, want ErrInvalidSession", err)
 	}
 }
+
+// TestAlarmReceiverAccount needs a scratch PostgreSQL database in
+// TEST_DATABASE_URL (see TestSyncOIDCGroups).
+func TestAlarmReceiverAccount(t *testing.T) {
+	t.Parallel()
+
+	s := newTestService(postgrestest.Open(t))
+	ctx := t.Context()
+	client := randomClient()
+
+	receiver, err := s.CreateAlarmReceiver(ctx, client)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if receiver.Username != serviceOwnerPrefix+client || !receiver.AlarmsOnly || receiver.IsAdmin {
+		t.Errorf("created %+v, want a service account for alarms only", receiver)
+	}
+
+	if _, err := s.CreateAlarmReceiver(ctx, client); !errors.Is(err, ErrServiceAccountExists) {
+		t.Errorf("create again: err = %v, want ErrServiceAccountExists", err)
+	}
+
+	if _, err := s.CreateAlarmReceiver(ctx, "Not Valid"); !errors.Is(err, tokens.ErrInvalid) {
+		t.Errorf("invalid name: err = %v, want tokens.ErrInvalid", err)
+	}
+
+	secret, _, err := s.ReplaceServiceToken(ctx, client, "i1", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if u, err := s.UserForToken(ctx, secret); err != nil || u.ID != receiver.ID || !u.AlarmsOnly {
+		t.Fatalf("token acts as %+v, %v; want the alarm receiver", u, err)
+	}
+
+	if _, err := s.DeleteUser(ctx, receiver.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	// It must not come back as a service account with full access.
+	if _, err := s.UserForToken(ctx, secret); !errors.Is(err, ErrInvalidSession) {
+		t.Errorf("token of the deleted receiver: err = %v, want ErrInvalidSession", err)
+	}
+}

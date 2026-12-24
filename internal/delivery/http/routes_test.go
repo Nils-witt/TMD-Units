@@ -40,6 +40,8 @@ func TestRoutes(t *testing.T) {
 		{http.MethodGet, "/api/units/csv", http.StatusUnauthorized, ""},
 		{http.MethodGet, "/api/units/positions", http.StatusUnauthorized, ""},
 		{http.MethodGet, "/api/units/events", http.StatusUnauthorized, ""},
+		{http.MethodGet, alarmEventsPath, http.StatusUnauthorized, ""},
+		{http.MethodPost, "/api/alarm-receivers", http.StatusUnauthorized, ""},
 		{http.MethodGet, "/api/units/7", http.StatusUnauthorized, ""},
 		{http.MethodGet, "/api/units/7/tracking-keys", http.StatusUnauthorized, ""},
 		{http.MethodPost, "/api/units/7/tracking-keys", http.StatusUnauthorized, ""},

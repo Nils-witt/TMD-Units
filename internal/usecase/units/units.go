@@ -304,6 +304,12 @@ func (s *Service) Alarms(ctx context.Context, unitID uuid.UUID, limit int, since
 	return s.store.Alarms(ctx, unitID, clampLimit(limit), since, to)
 }
 
+// AlarmsChangedAfter returns every unit's alarms received or updated after t,
+// oldest change first, with their units' names.
+func (s *Service) AlarmsChangedAfter(ctx context.Context, t time.Time) ([]domain.UnitAlarm, error) {
+	return s.store.AlarmsChangedAfter(ctx, t)
+}
+
 // Import creates or updates a unit for each row, all in one transaction: on
 // any error nothing is imported, and the error names the row's line. A row
 // updates the unit with its ID or, failing that, its name, and creates a new

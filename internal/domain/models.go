@@ -18,6 +18,9 @@ type User struct {
 	ID       uint   `db:"id"`
 	Username string `db:"username"`
 	IsAdmin  bool   `db:"is_admin"`
+	// AlarmsOnly marks the service account of a third-party system that
+	// receives alarms: it may only follow the alarm stream.
+	AlarmsOnly bool `db:"alarms_only"`
 	// OIDCIssuer and OIDCSubject link the account to an SSO identity; both
 	// are nil for service accounts and the local accounts of earlier
 	// versions. Accounts are looked up by subject alone,

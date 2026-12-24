@@ -24,6 +24,35 @@ const maxServiceTokenName = 64
 // people sign in with or an administrator, so its tokens are refused.
 var ErrNotServiceUser = errors.New("the service's account is a regular account")
 
+// ErrServiceAccountExists means a new alarm receiver's name is taken.
+var ErrServiceAccountExists = errors.New("a service account with this name already exists")
+
+// CreateAlarmReceiver creates the service account name for a third-party
+// system that may only follow the alarm stream. Unlike other service
+// accounts it exists before its first token is used, so that no token of it
+// ever acts with more rights. An account that exists already is
+// ErrServiceAccountExists rather than restricted: a service may depend on it.
+func (s *Service) CreateAlarmReceiver(ctx context.Context, name string) (*domain.User, error) {
+	owner, err := tokens.ServiceOwner(strings.TrimSpace(name))
+	if err != nil {
+		return nil, err
+	}
+
+	user, err := postgres.One[domain.User](ctx, s.db, `
+		INSERT INTO users (username, is_admin, alarms_only, created_at, updated_at)
+		VALUES ($1, false, true, now(), now()) ON CONFLICT DO NOTHING
+		RETURNING `+userColumns, owner)
+	if errors.Is(err, postgres.ErrNotFound) {
+		return nil, ErrServiceAccountExists
+	}
+
+	if err != nil {
+		return nil, fmt.Errorf("create alarm receiver: %w", err)
+	}
+
+	return &user, nil
+}
+
 // ReplaceServiceToken issues an API token valid for ttl to the instance
 // of the service client, revoking the one that instance had before, and
 // returns it with its expiry. The token is owned by the service account
