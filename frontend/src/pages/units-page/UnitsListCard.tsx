@@ -21,7 +21,7 @@ export default function UnitsListCard({
   onSort,
   onEdit,
   onHistory,
-  onAlarms,
+  onNotifications,
   onTracking,
   onDelete,
 }: {
@@ -32,7 +32,7 @@ export default function UnitsListCard({
   onSort: (key: UnitSortKey) => void;
   onEdit: (u: Unit) => void;
   onHistory: (u: Unit) => void;
-  onAlarms: (u: Unit) => void;
+  onNotifications: (u: Unit) => void;
   onTracking: (u: Unit) => void;
   onDelete: (u: Unit) => void;
 }) {
@@ -68,7 +68,7 @@ export default function UnitsListCard({
               u={u}
               onEdit={() => onEdit(u)}
               onHistory={() => onHistory(u)}
-              onAlarms={() => onAlarms(u)}
+              onNotifications={() => onNotifications(u)}
               onTracking={() => onTracking(u)}
               onDelete={() => onDelete(u)}
             />

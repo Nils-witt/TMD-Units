@@ -27,7 +27,7 @@ import type {
   SyncRemoteInput,
   UIConfig,
   Unit,
-  UnitAlarm,
+  UnitNotification,
   TrackingKey,
   CreatedTrackingKey,
   UnitImportResult,
@@ -353,10 +353,9 @@ export class ApiClient {
     return this.getJson(`/api/units/${id}/positions${query}`);
   }
 
-  /** The unit's alarms, newest first (GET /api/units/{id}/notifications). */
-  listUnitAlarms(id: string, limit?: number): Promise<UnitAlarm[]> {
-    const query = limit ? `&limit=${limit}` : '';
-    return this.getJson(`/api/units/${id}/notifications?kind=alarm${query}`);
+  /** The unit's notifications, newest first (GET /api/units/{id}/notifications). */
+  listUnitNotifications(id: string): Promise<UnitNotification[]> {
+    return this.getJson(`/api/units/${id}/notifications`);
   }
 
   /** The keys tracking apps report the unit's position with

@@ -321,7 +321,6 @@ export type NotificationField = 'type' | 'address' | 'position' | 'details';
 export interface UnitNotification {
   id: string;
   unitId: string;
-  /** Can be a kind this UI doesn't know yet. */
   kind: NotificationKind;
   /** Both null when not given. */
   lat: number | null;
@@ -341,14 +340,6 @@ export interface UnitNotification {
   /** Null once that user is deleted. */
   createdBy: UserRef | null;
   updatedBy: UserRef | null;
-}
-
-/** An alarm always has a position and a title. */
-export interface UnitAlarm extends UnitNotification {
-  kind: 'alarm';
-  lat: number;
-  lon: number;
-  title: string;
 }
 
 /** A message on the unit event stream (GET /api/units/events). For
