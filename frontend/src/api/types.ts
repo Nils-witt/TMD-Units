@@ -4,8 +4,8 @@ export interface User {
   id: number;
   username: string;
   isAdmin: boolean;
-  /** An alarm receiver: a service account that may only follow the alarm stream. */
-  alarmsOnly: boolean;
+  /** A notification receiver: a service account that may only follow the stream of notifications. */
+  notificationsOnly: boolean;
   /** Linked to an SSO identity. */
   sso: boolean;
   /** The administrator role is synced from the SSO provider's groups. */
@@ -294,9 +294,6 @@ export interface UnitImportResult {
   unchanged: number;
 }
 
-/** An alarm sent to a unit (POST /api/units/{id}/alarms), e.g. by a
- * dispatch system. Alarms are a history; resending one with the same
- * reference ID updates it. */
 /** A tracking app's key for one unit (GET /api/units/{id}/tracking-keys). */
 export interface TrackingKey {
   id: string;
@@ -313,17 +310,30 @@ export interface CreatedTrackingKey extends TrackingKey {
   key: string;
 }
 
-export interface UnitAlarm {
+export type NotificationKind = 'alarm' | 'mission_update' | 'mission_abort';
+
+/** A part of a mission that an update changed; `type` is the title. */
+export type NotificationField = 'type' | 'address' | 'position' | 'details';
+
+/** What a unit was told about a mission (POST /api/units/{id}/notifications),
+ * e.g. by a dispatch system. Notifications are a history; resending one
+ * updates it. */
+export interface UnitNotification {
   id: string;
   unitId: string;
-  lat: number;
-  lon: number;
-  title: string;
+  kind: NotificationKind;
+  /** Both null when not given. */
+  lat: number | null;
+  lon: number | null;
+  /** The mission's type. */
+  title: string | null;
   address: string | null;
   details: string | null;
-  /** The sender's own ID of the alarm, e.g. its incident number. */
+  /** The sender's own ID of the mission, e.g. its incident number. */
   referenceId: string | null;
-  /** When the alarm was raised. */
+  /** What a mission_update changed; empty for other kinds. */
+  changed: NotificationField[];
+  /** When the alarm was raised, or the mission changed. */
   timestamp: string;
   createdAt: string;
   updatedAt: string;
@@ -332,12 +342,12 @@ export interface UnitAlarm {
   updatedBy: UserRef | null;
 }
 
-/** A message on the unit event stream (GET /api/units/events). For alarm,
- * id is the alarmed unit's. */
+/** A message on the unit event stream (GET /api/units/events). For
+ * notification, id is the notified unit's. */
 export type UnitEvent =
   | { type: 'created' | 'updated'; id: string; unit: Unit }
   | { type: 'deleted'; id: string }
-  | { type: 'alarm'; id: string; alarm: UnitAlarm };
+  | { type: 'notification'; id: string; notification: UnitNotification };
 
 export const AUDIT_ACTIONS = [
   'auth.login',
@@ -358,6 +368,8 @@ export const AUDIT_ACTIONS = [
   'unit.update',
   'unit.delete',
   'unit.request_ack',
+  'unit.notification_create',
+  'unit.notification_update',
   'unit.alarm_create',
   'unit.alarm_update',
   'tracking_key.create',

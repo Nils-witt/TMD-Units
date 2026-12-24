@@ -22,8 +22,8 @@ info:
       user's stops working when their account is deleted or disabled at the
       provider.
 
-    An alarm receiver, a service account created by
-    `POST /api/alarm-receivers`, may only follow `GET /api/alarms/events`:
+    A notification receiver, a service account created by
+    `POST /api/notification-receivers`, may only follow `GET /api/notifications/events`:
     every other route that needs a token answers it with 403.
 
     A token issued before the provider's back-channel logout of its user or
@@ -224,17 +224,17 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
-  /api/alarm-receivers:
+  /api/notification-receivers:
     post:
       tags: [users]
-      summary: Create an alarm receiver
+      summary: Create a notification receiver
       description: >-
         Creates the service account `service:<name>` for a third-party system
-        that may only follow `GET /api/alarms/events`. Issue its tokens with
+        that may only follow `GET /api/notifications/events`. Issue its tokens with
         `POST /api/service-accounts/{name}/tokens`; `GET /api/users` lists it
-        with `alarmsOnly`, and `DELETE /api/users/{id}` deletes it with its
+        with `notificationsOnly`, and `DELETE /api/users/{id}` deletes it with its
         tokens. Recorded in the audit log as `user.create`.
-      operationId: createAlarmReceiver
+      operationId: createNotificationReceiver
       requestBody:
         required: true
         content:
@@ -972,7 +972,7 @@ paths:
       description: |
         WebSocket endpoint (`ws://` / `wss://`). After the upgrade the server
         sends one JSON text message, a `UnitEvent`, for every unit that is
-        created, updated or deleted, and for every alarm sent to a unit; it
+        created, updated or deleted, and for every notification sent to a unit; it
         ignores anything the client sends. Clients should skip event types
         they don't know.
 
@@ -995,46 +995,57 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
 
-  /api/alarms/events:
+  /api/notifications/events:
     get:
       tags: [units]
-      summary: Stream alarms
+      summary: Stream notifications
       description: |
         WebSocket endpoint (`ws://` / `wss://`) for third-party systems, open
-        to alarm receivers (`POST /api/alarm-receivers`) and every other
-        account. After the upgrade the server sends one JSON text message, an
-        `AlarmEvent`, for every alarm sent to any unit, new or updated; it
-        ignores anything the client sends. Clients should skip message types
-        they don't know.
+        to notification receivers (`POST /api/notification-receivers`) and
+        every other account. After the upgrade the server sends one JSON text
+        message, a `NotificationEvent`, for every notification sent to any
+        unit, new or updated; it ignores anything the client sends. Clients
+        should skip message types and kinds they don't know.
 
         The token goes in the Authorization header or, from a browser, in the
         subprotocols `bearer, <token>`. The stream closes when the token stops
         working (code 1008, checked once a minute), when the server shuts down
         (1001), or when the client falls too far behind (1013).
 
-        A client that reconnects passes the newest `alarm.updatedAt` it has as
-        `since` to get what it missed. Delivery is then at least once: the
-        replay starts ten seconds early, so the client must ignore an alarm
-        whose `id` and `updatedAt` it has already handled.
-      operationId: streamAlarms
+        A client that reconnects passes the newest `notification.updatedAt` it
+        has as `since` to get what it missed. Delivery is then at least once:
+        the replay starts ten seconds early, so the client must ignore a
+        notification whose `id` and `updatedAt` it has already handled.
+      operationId: streamNotifications
       parameters:
         - name: since
           in: query
           description: >-
-            First send the alarms received or updated since this time (RFC
-            3339), oldest change first; at most those of the last 24 hours.
-            An alarm updated several times is sent as it is now. Without it
-            the stream starts with the next alarm.
+            First send the notifications received or updated since this time
+            (RFC 3339), oldest change first; at most those of the last 24
+            hours. One updated several times is sent as it is now. Without it
+            the stream starts with the next notification.
           schema:
             type: string
             format: date-time
+        - name: kinds
+          in: query
+          description: >-
+            Send only these kinds, separated by commas. Without it the stream
+            has every kind, also those added later.
+          style: form
+          explode: false
+          schema:
+            type: array
+            items:
+              $ref: "#/components/schemas/NotificationKind"
       responses:
         "101":
-          description: Switched to the WebSocket protocol; messages are `AlarmEvent`s.
+          description: Switched to the WebSocket protocol; messages are `NotificationEvent`s.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/AlarmEvent"
+                $ref: "#/components/schemas/NotificationEvent"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -1408,13 +1419,113 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /api/units/{id}/notifications:
+    parameters:
+      - $ref: "#/components/parameters/UnitId"
+    get:
+      tags: [units]
+      summary: Get a unit's notifications
+      description: Lists the notifications sent to the unit, newest first.
+      operationId: getUnitNotifications
+      parameters:
+        - name: kind
+          in: query
+          description: Only notifications of this kind.
+          schema:
+            $ref: "#/components/schemas/NotificationKind"
+        - name: limit
+          in: query
+          description: Maximum number of notifications to return.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
+            default: 1000
+        - name: since
+          in: query
+          description: Only notifications whose `timestamp` is at or after this time (RFC 3339).
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          description: >
+            Only notifications whose `timestamp` is at or before this time
+            (RFC 3339). Must not be before `since`.
+          schema:
+            type: string
+            format: date-time
+      responses:
+        "200":
+          description: The unit's notifications.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/UnitNotification"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/UnitNotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags: [units]
+      summary: Notify a unit
+      description: >
+        Tells the unit about a mission, e.g. from a dispatch system: an alarm,
+        an update or an abort. The notification is stored and pushed on the
+        unit event stream and the stream of notifications as `notification`.
+        Notifications are a history and need no acknowledgement. Resending is
+        safe: an `alarm` or `mission_abort` with the `referenceId` of one of
+        its kind the unit already has replaces that one (200) instead of
+        adding another (201); a `mission_update` does so only with the same
+        `timestamp` too. Mirrored units can be notified too; their
+        notifications stay on this instance and are not synced. Recorded in
+        the audit log as `unit.notification_create` or
+        `unit.notification_update`.
+      operationId: createUnitNotification
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UnitNotificationInput"
+      responses:
+        "200":
+          description: Replaced the notification it repeats.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnitNotification"
+        "201":
+          description: Stored a new notification.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnitNotification"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/UnitNotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
   /api/units/{id}/alarms:
     parameters:
       - $ref: "#/components/parameters/UnitId"
     get:
       tags: [units]
       summary: Get a unit's alarms
-      description: Lists the alarms sent to the unit, newest first.
+      deprecated: true
+      description: >
+        Lists the alarms sent to the unit, newest first. Use
+        `GET /api/units/{id}/notifications?kind=alarm`.
       operationId: getUnitAlarms
       parameters:
         - name: limit
@@ -1459,14 +1570,10 @@ paths:
     post:
       tags: [units]
       summary: Alarm a unit
+      deprecated: true
       description: >
-        Stores an alarm for the unit, e.g. from a dispatch system, and pushes
-        it on the unit event stream as an `alarm` event. Alarms are a history
-        and need no acknowledgement. An alarm with the `referenceId` of one
-        the unit already has replaces that one (200) instead of adding
-        another (201), so resending is safe. Mirrored units can be alarmed
-        too; their alarms stay on this instance and are not synced. Recorded
-        in the audit log as `unit.alarm_create` or `unit.alarm_update`.
+        Sends the unit a notification of the kind `alarm`. Use
+        `POST /api/units/{id}/notifications`, which does the same.
       operationId: createUnitAlarm
       requestBody:
         required: true
@@ -2051,7 +2158,7 @@ components:
 
     User:
       type: object
-      required: [id, username, isAdmin, alarmsOnly, sso, adminManaged, groups, createdAt, updatedAt]
+      required: [id, username, isAdmin, notificationsOnly, sso, adminManaged, groups, createdAt, updatedAt]
       properties:
         id:
           type: integer
@@ -2060,11 +2167,11 @@ components:
           type: string
         isAdmin:
           type: boolean
-        alarmsOnly:
+        notificationsOnly:
           type: boolean
           description: >-
-            An alarm receiver: a service account that may only follow
-            `GET /api/alarms/events`.
+            A notification receiver: a service account that may only follow
+            `GET /api/notifications/events`.
         sso:
           type: boolean
           description: >-
@@ -2249,7 +2356,7 @@ components:
       description: >-
         `auth.login`, `auth.login_failed` and `auth.logout` appear only in
         entries of earlier versions, which had local sign-in. `user.create` is
-        a new alarm receiver, or in those entries a local account.
+        a new notification receiver, or in those entries a local account.
       enum:
         - auth.login
         - auth.login_failed
@@ -2269,6 +2376,8 @@ components:
         - unit.update
         - unit.delete
         - unit.request_ack
+        - unit.notification_create
+        - unit.notification_update
         - unit.alarm_create
         - unit.alarm_update
         - tracking_key.create
@@ -2984,17 +3093,136 @@ components:
             - $ref: "#/components/schemas/UserRef"
             - type: "null"
 
-    AlarmEvent:
+    NotificationKind:
+      type: string
+      description: >
+        `alarm` sends the unit to a mission, `mission_update` tells how the
+        mission is now and what changed, `mission_abort` calls the unit off.
+      enum: [alarm, mission_update, mission_abort]
+
+    NotificationField:
+      type: string
+      description: A part of a mission; `type` is the `title`.
+      enum: [type, address, position, details]
+
+    UnitNotificationInput:
       type: object
-      description: One alarm on the alarm stream.
-      required: [type, unit, alarm]
+      description: >
+        An `alarm` needs `lat`, `lon` and `title`; a `mission_update` needs
+        `referenceId`, `title` and `changed`; a `mission_abort` needs
+        `referenceId`. The rest is optional, but `lat` and `lon` only go
+        together. A `mission_update` holds the whole mission as it is now, not
+        only what changed.
+      required: [kind]
+      properties:
+        kind:
+          $ref: "#/components/schemas/NotificationKind"
+        lat:
+          type: [number, "null"]
+          minimum: -90
+          maximum: 90
+          description: Latitude (WGS 84) of the mission.
+        lon:
+          type: [number, "null"]
+          minimum: -180
+          maximum: 180
+        title:
+          type: [string, "null"]
+          maxLength: 200
+          description: The mission's type. Trimmed; no control characters. Blank means none.
+        address:
+          type: [string, "null"]
+          maxLength: 500
+          description: Blank means none; no control characters.
+        details:
+          type: [string, "null"]
+          maxLength: 10000
+          description: >
+            Free text, e.g. why the mission was aborted; may contain line
+            breaks and tabs. Blank means none.
+        referenceId:
+          type: [string, "null"]
+          maxLength: 128
+          description: >
+            The sender's own ID of the mission, e.g. its incident number, the
+            same for every notification about it. Blank means none.
+        changed:
+          type: array
+          description: What changed; only for a `mission_update`, at least one.
+          items:
+            $ref: "#/components/schemas/NotificationField"
+        timestamp:
+          type: string
+          format: date-time
+          description: >
+            When the alarm was raised, or the mission changed; defaults to
+            now. Send it with a `mission_update` that may be resent.
+
+    UnitNotification:
+      type: object
+      required: [id, unitId, kind, lat, lon, title, address, details, referenceId, changed, timestamp, createdAt, updatedAt, createdBy, updatedBy]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Stays the same when the notification is updated.
+        unitId:
+          type: string
+          format: uuid
+        kind:
+          $ref: "#/components/schemas/NotificationKind"
+        lat:
+          type: [number, "null"]
+        lon:
+          type: [number, "null"]
+        title:
+          type: [string, "null"]
+          description: The mission's type.
+        address:
+          type: [string, "null"]
+        details:
+          type: [string, "null"]
+        referenceId:
+          type: [string, "null"]
+          description: The sender's own ID of the mission.
+        changed:
+          type: array
+          description: What a `mission_update` changed; empty for other kinds.
+          items:
+            $ref: "#/components/schemas/NotificationField"
+        timestamp:
+          type: string
+          format: date-time
+          description: When the alarm was raised, or the mission changed.
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+          description: When the notification was last received.
+        createdBy:
+          description: Who first sent it; null once that user is deleted.
+          oneOf:
+            - $ref: "#/components/schemas/UserRef"
+            - type: "null"
+        updatedBy:
+          description: Who last sent it; null once that user is deleted.
+          oneOf:
+            - $ref: "#/components/schemas/UserRef"
+            - type: "null"
+
+    NotificationEvent:
+      type: object
+      description: One notification on the stream of notifications.
+      required: [type, unit, notification]
       properties:
         type:
           type: string
-          enum: [alarm]
+          enum: [notification]
         unit:
           type: object
-          description: The alarmed unit.
+          description: The notified unit.
           required: [id, name]
           properties:
             id:
@@ -3002,38 +3230,46 @@ components:
               format: uuid
             name:
               type: string
-        alarm:
+        notification:
           type: object
-          required: [id, lat, lon, title, address, details, referenceId, timestamp, createdAt, updatedAt]
+          required: [id, kind, lat, lon, title, address, details, referenceId, changed, timestamp, createdAt, updatedAt]
           properties:
             id:
               type: string
               format: uuid
-              description: Stays the same when the alarm is updated.
+              description: Stays the same when the notification is updated.
+            kind:
+              $ref: "#/components/schemas/NotificationKind"
             lat:
-              type: number
+              type: [number, "null"]
             lon:
-              type: number
+              type: [number, "null"]
             title:
-              type: string
+              type: [string, "null"]
+              description: The mission's type.
             address:
               type: [string, "null"]
             details:
               type: [string, "null"]
             referenceId:
               type: [string, "null"]
-              description: The sender's own ID of the alarm, unique per unit.
+              description: The sender's own ID of the mission.
+            changed:
+              type: array
+              description: What a `mission_update` changed; empty for other kinds.
+              items:
+                $ref: "#/components/schemas/NotificationField"
             timestamp:
               type: string
               format: date-time
-              description: When the alarm was raised.
+              description: When the alarm was raised, or the mission changed.
             createdAt:
               type: string
               format: date-time
             updatedAt:
               type: string
               format: date-time
-              description: When the alarm was last received.
+              description: When the notification was last received.
 
     UnitEvent:
       type: object
@@ -3042,7 +3278,7 @@ components:
       properties:
         type:
           type: string
-          enum: [created, updated, deleted, alarm]
+          enum: [created, updated, deleted, notification]
         id:
           type: string
           format: uuid
@@ -3050,9 +3286,9 @@ components:
         unit:
           description: The unit after the change; only for `created` and `updated`.
           $ref: "#/components/schemas/Unit"
-        alarm:
-          description: The new or updated alarm; only for `alarm`.
-          $ref: "#/components/schemas/UnitAlarm"
+        notification:
+          description: The new or updated notification; only for `notification`.
+          $ref: "#/components/schemas/UnitNotification"
 
     Version:
       type: object

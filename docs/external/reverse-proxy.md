@@ -25,10 +25,10 @@ of the UI.
   the proxy in `TRUSTED_PROXIES`. The client is taken from the rightmost
   `X-Forwarded-For` entry that isn't a trusted proxy; the headers are ignored
   from anyone else. Without it, the logs and the audit log show the proxy.
-- **Pass WebSocket upgrades on `/api/units/events` and `/api/alarms/events`**
+- **Pass WebSocket upgrades on `/api/units/events` and `/api/notifications/events`**
   with a long idle timeout (e.g. 1 h). The UI, the TMD API and sync remotes keep
   the first open to follow unit changes, third-party systems the second to
-  receive alarms.
+  receive notifications.
 - **Allow request bodies of 4 MiB** for the CSV import (`POST /api/units/csv`);
   JSON bodies are capped at 1 MiB.
 - **Preserve `Host`, pass `OPTIONS` through and add no `Access-Control-*`
@@ -58,7 +58,7 @@ The server limits only `/api/osmand` itself ([Tracking apps](#tracking-apps)). L
 | `/ui-config`, `/api/auth/backchannel-logout` (no token needed) | Strict, e.g. 30 per minute, burst 10 |
 | `POST /api/units/csv` | Moderate |
 | `/api/osmand` (no token; the server limits it) | None, or generous |
-| Everything else | Generous: devices report positions often, and dispatch systems send alarms in bursts |
+| Everything else | Generous: devices report positions often, and dispatch systems send notifications in bursts |
 
 Units that report positions from one network (e.g. a vehicle gateway) share
 one IP; give that address a higher limit or exempt it.
@@ -119,7 +119,7 @@ server {
         proxy_pass http://units:8080;
     }
 
-    location ~ ^/api/(units|alarms)/events$ {
+    location ~ ^/api/(units|notifications)/events$ {
         proxy_pass http://units:8080;
         proxy_read_timeout 1h;
         proxy_send_timeout 1h;

@@ -73,23 +73,23 @@ type Users interface {
 // context, with tmd-kit's principal for the token routes (tokenhttp). A
 // read-only token (one from an OIDC_READONLY_ISSUERS issuer) may
 // only GET and HEAD; anything else is refused with 403, and so is any
-// request RequireAdmin guards. An alarm receiver (domain.User.NotificationsOnly) is
-// refused with 403 too; only RequireAlarmAuth lets it in.
+// request RequireAdmin guards. A notification receiver (domain.User.NotificationsOnly) is
+// refused with 403 too; only RequireNotificationAuth lets it in.
 func RequireAuth(users Users) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return requireAuth(users, false, next)
 	}
 }
 
-// RequireAlarmAuth is RequireAuth for the routes that alarm receivers may
+// RequireNotificationAuth is RequireAuth for the routes that notification receivers may
 // use as well.
-func RequireAlarmAuth(users Users) func(http.Handler) http.Handler {
+func RequireNotificationAuth(users Users) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return requireAuth(users, true, next)
 	}
 }
 
-func requireAuth(users Users, alarmReceivers bool, next http.Handler) http.Handler {
+func requireAuth(users Users, allowReceivers bool, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token := TokenFromRequest(r)
 		if token == "" {
@@ -112,8 +112,8 @@ func requireAuth(users Users, alarmReceivers bool, next http.Handler) http.Handl
 			return
 		}
 
-		if caller.User.NotificationsOnly && !alarmReceivers {
-			writeAuthError(w, http.StatusForbidden, "this account may only receive alarms")
+		if caller.User.NotificationsOnly && !allowReceivers {
+			writeAuthError(w, http.StatusForbidden, "this account may only receive notifications")
 			return
 		}
 

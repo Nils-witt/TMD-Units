@@ -164,16 +164,16 @@ func TestUserAPIToken(t *testing.T) {
 	}
 }
 
-// TestAlarmReceiverAccount needs a scratch PostgreSQL database in
+// TestNotificationReceiverAccount needs a scratch PostgreSQL database in
 // TEST_DATABASE_URL (see TestSyncOIDCGroups).
-func TestAlarmReceiverAccount(t *testing.T) {
+func TestNotificationReceiverAccount(t *testing.T) {
 	t.Parallel()
 
 	s := newTestService(postgrestest.Open(t))
 	ctx := t.Context()
 	client := randomClient()
 
-	receiver, err := s.CreateAlarmReceiver(ctx, client)
+	receiver, err := s.CreateNotificationReceiver(ctx, client)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,11 +182,11 @@ func TestAlarmReceiverAccount(t *testing.T) {
 		t.Errorf("created %+v, want a service account for alarms only", receiver)
 	}
 
-	if _, err := s.CreateAlarmReceiver(ctx, client); !errors.Is(err, ErrServiceAccountExists) {
+	if _, err := s.CreateNotificationReceiver(ctx, client); !errors.Is(err, ErrServiceAccountExists) {
 		t.Errorf("create again: err = %v, want ErrServiceAccountExists", err)
 	}
 
-	if _, err := s.CreateAlarmReceiver(ctx, "Not Valid"); !errors.Is(err, tokens.ErrInvalid) {
+	if _, err := s.CreateNotificationReceiver(ctx, "Not Valid"); !errors.Is(err, tokens.ErrInvalid) {
 		t.Errorf("invalid name: err = %v, want tokens.ErrInvalid", err)
 	}
 
@@ -196,7 +196,7 @@ func TestAlarmReceiverAccount(t *testing.T) {
 	}
 
 	if u, err := s.UserForToken(ctx, secret); err != nil || u.ID != receiver.ID || !u.NotificationsOnly {
-		t.Fatalf("token acts as %+v, %v; want the alarm receiver", u, err)
+		t.Fatalf("token acts as %+v, %v; want the notification receiver", u, err)
 	}
 
 	if _, err := s.DeleteUser(ctx, receiver.ID); err != nil {

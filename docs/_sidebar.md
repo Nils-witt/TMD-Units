@@ -17,7 +17,7 @@
 - User guide
   - [Web UI](/user/README.md)
   - [Units](/user/units.md)
-  - [Alarms](/user/alarms.md)
+  - [Notifications](/user/notifications.md)
   - [Tracking apps](/user/tracking-apps.md)
   - [API and routes](/user/api.md)
 

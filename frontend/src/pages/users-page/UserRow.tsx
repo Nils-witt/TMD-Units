@@ -5,7 +5,8 @@ import { serviceAccountName } from './serviceAccount';
 import './UserRow.scss';
 
 function UserRole({ u }: { u: User }) {
-  if (u.alarmsOnly) return <Chip size="small" color="warning" label="Alarm receiver" />;
+  if (u.notificationsOnly)
+    return <Chip size="small" color="warning" label="Notification receiver" />;
   if (u.isAdmin) return <Chip size="small" color="primary" label="Administrator" />;
   return 'User';
 }

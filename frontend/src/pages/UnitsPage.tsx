@@ -8,7 +8,7 @@ import { useUnits } from '../hooks/useUnits';
 import { errorMessage } from '../lib/errors';
 import type { SortDirection } from '../lib/sort';
 import UnitDialog, { type UnitSubmission } from './units-page/UnitDialog';
-import UnitAlarmsDialog from './units-page/UnitAlarmsDialog';
+import UnitNotificationsDialog from './units-page/UnitNotificationsDialog';
 import UnitTrackingDialog from './units-page/UnitTrackingDialog';
 import UnitHistoryDialog from './units-page/UnitHistoryDialog';
 import UnitsListCard from './units-page/UnitsListCard';
@@ -30,8 +30,8 @@ export default function UnitsPage() {
   const [editingUnit, setEditingUnit] = useState<Unit | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyUnit, setHistoryUnit] = useState<Unit | null>(null);
-  const [alarmsOpen, setAlarmsOpen] = useState(false);
-  const [alarmsUnit, setAlarmsUnit] = useState<Unit | null>(null);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [notificationsUnit, setNotificationsUnit] = useState<Unit | null>(null);
   const [trackingOpen, setTrackingOpen] = useState(false);
   const [trackingUnit, setTrackingUnit] = useState<Unit | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -64,9 +64,9 @@ export default function UnitsPage() {
     setHistoryOpen(true);
   };
 
-  const openAlarms = (unit: Unit) => {
-    setAlarmsUnit(unit);
-    setAlarmsOpen(true);
+  const openNotifications = (unit: Unit) => {
+    setNotificationsUnit(unit);
+    setNotificationsOpen(true);
   };
 
   const openTracking = (unit: Unit) => {
@@ -194,7 +194,7 @@ export default function UnitsPage() {
         onSort={onSort}
         onEdit={openDialog}
         onHistory={openHistory}
-        onAlarms={openAlarms}
+        onNotifications={openNotifications}
         onTracking={openTracking}
         onDelete={(u) => void onDelete(u)}
       />
@@ -209,7 +209,11 @@ export default function UnitsPage() {
         unit={historyUnit}
         onClose={() => setHistoryOpen(false)}
       />
-      <UnitAlarmsDialog open={alarmsOpen} unit={alarmsUnit} onClose={() => setAlarmsOpen(false)} />
+      <UnitNotificationsDialog
+        open={notificationsOpen}
+        unit={notificationsUnit}
+        onClose={() => setNotificationsOpen(false)}
+      />
       <UnitTrackingDialog
         open={trackingOpen}
         unit={trackingUnit}
