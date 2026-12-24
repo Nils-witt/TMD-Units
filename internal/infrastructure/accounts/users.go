@@ -79,7 +79,7 @@ func (s *Service) UpdateUser(ctx context.Context, id uint, isAdmin bool) (*domai
 // DeleteUser removes the user and returns them as they were; their API
 // tokens go with them (ON DELETE CASCADE).
 func (s *Service) DeleteUser(ctx context.Context, id uint) (*domain.User, error) {
-	if err := s.revokeAlarmReceiver(ctx, id); err != nil {
+	if err := s.revokeNotificationReceiver(ctx, id); err != nil {
 		return nil, err
 	}
 
@@ -102,10 +102,10 @@ func (s *Service) DeleteUser(ctx context.Context, id uint) (*domain.User, error)
 	return &user, nil
 }
 
-// revokeAlarmReceiver revokes the tokens of the user with id if they are an
-// alarm receiver. It has to succeed before the account goes: a token left
+// revokeNotificationReceiver revokes the tokens of the user with id if they are an
+// notification receiver. It has to succeed before the account goes: a token left
 // over would recreate it as a service account with full access.
-func (s *Service) revokeAlarmReceiver(ctx context.Context, id uint) error {
+func (s *Service) revokeNotificationReceiver(ctx context.Context, id uint) error {
 	user, err := s.GetUser(ctx, id)
 	if err != nil {
 		return err

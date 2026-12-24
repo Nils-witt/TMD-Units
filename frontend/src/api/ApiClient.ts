@@ -199,9 +199,9 @@ export class ApiClient {
   }
 
   /** Creates the service account of a third-party system that may only
-   * receive alarms; 409 if a service account has the name already. */
-  createAlarmReceiver(name: string): Promise<User> {
-    return this.sendJsonForJson('/api/alarm-receivers', 'POST', { name });
+   * receive notifications; 409 if a service account has the name already. */
+  createNotificationReceiver(name: string): Promise<User> {
+    return this.sendJsonForJson('/api/notification-receivers', 'POST', { name });
   }
 
   deleteUser(id: number): Promise<void> {
@@ -353,10 +353,10 @@ export class ApiClient {
     return this.getJson(`/api/units/${id}/positions${query}`);
   }
 
-  /** The unit's alarms, newest first (GET /api/units/{id}/alarms). */
+  /** The unit's alarms, newest first (GET /api/units/{id}/notifications). */
   listUnitAlarms(id: string, limit?: number): Promise<UnitAlarm[]> {
-    const query = limit ? `?limit=${limit}` : '';
-    return this.getJson(`/api/units/${id}/alarms${query}`);
+    const query = limit ? `&limit=${limit}` : '';
+    return this.getJson(`/api/units/${id}/notifications?kind=alarm${query}`);
   }
 
   /** The keys tracking apps report the unit's position with

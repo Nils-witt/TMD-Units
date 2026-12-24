@@ -5,7 +5,7 @@ import type { UnitAlarm } from '../api/types';
 
 const NO_ALARMS: UnitAlarm[] = [];
 
-/** GET /api/units/{id}/alarms, newest first; refetched when the unit event
+/** The alarms among GET /api/units/{id}/notifications, newest first; refetched when the unit event
  * stream reports an alarm for the unit. Disabled while `id` is null. */
 export function useUnitAlarms(id: string | null): ApiQueryResult<UnitAlarm[]> {
   const api = useApi();

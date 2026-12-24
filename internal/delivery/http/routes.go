@@ -25,7 +25,8 @@ func (s *Server) Handler(frontend fs.FS, ready *health.Readiness, status *health
 	s.registerAuthRoutes(public, authed)
 	s.registerTokenRoutes(engine.Group("", fromMiddleware(auth.RequireAuth(s.auth)), s.recordTokenChanges))
 	s.registerAdminRoutes(admin)
-	routeGroup{engine.Group("", fromMiddleware(auth.RequireAlarmAuth(s.auth)))}.get(alarmEventsPath, s.handleAlarmEvents)
+	routeGroup{engine.Group("", fromMiddleware(auth.RequireNotificationAuth(s.auth)))}.
+		get(notificationEventsPath, s.handleNotificationEvents)
 	s.registerUnitRoutes(authed)
 
 	authed.get("/api/settings", s.handleGetSettings)
@@ -68,7 +69,7 @@ func (s *Server) registerAdminRoutes(admin routeGroup) {
 	admin.get("/api/users/:id/api-keys", s.handleListAPIKeys)
 	admin.post("/api/users/:id/api-keys", s.handleCreateAPIKey)
 	admin.delete("/api/users/:id/api-keys/:keyId", s.handleDeleteAPIKey)
-	admin.post("/api/alarm-receivers", s.handleCreateAlarmReceiver)
+	admin.post("/api/notification-receivers", s.handleCreateNotificationReceiver)
 	admin.get("/api/groups", s.handleListGroups)
 	admin.get("/api/audit-log", s.handleListAuditLog)
 	admin.put("/api/settings", s.handleUpdateSettings)
@@ -95,6 +96,9 @@ func (s *Server) registerUnitRoutes(authed routeGroup) {
 	authed.post("/api/units/csv", s.handleImportUnits)
 	authed.get("/api/units/:id", s.handleGetUnit)
 	authed.get("/api/units/:id/positions", s.handleUnitPositions)
+	authed.get("/api/units/:id/notifications", s.handleListUnitNotifications)
+	authed.post("/api/units/:id/notifications", s.handleCreateUnitNotification)
+	// Deprecated: the routes from before there were other kinds than alarms.
 	authed.get("/api/units/:id/alarms", s.handleListUnitAlarms)
 	authed.post("/api/units/:id/alarms", s.handleCreateUnitAlarm)
 	authed.put("/api/units/:id/position", s.handleSetUnitPosition)

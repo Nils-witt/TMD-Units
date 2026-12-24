@@ -15,7 +15,7 @@ Set `INSTANCE_ROLE=cache`, `CLOUD_URL`, `CLOUD_SERVER_ID` and `CLOUD_PUBLIC_KEY_
 It follows the cloud's units server, and other caches at their `units_url` while the cloud cannot be reached. A cache
 
 - refuses every change with 403 and the problem type `urn:universam:problem:read-only-instance`, and has no `/api/osmand`: **positions and status reported while it is offline are not recorded**. The web UI still shows its buttons;
-- sends changes on `/api/units/events` as they arrive. After a longer absence it leaves out alarms older than five minutes. The same goes for `/api/alarms/events`;
+- sends changes on `/api/units/events` as they arrive. After a longer absence it leaves out notifications older than five minutes. The same goes for `/api/notifications/events`;
 - does not sync from [other servers](../runtime/sync.md) and cleans nothing up: it gets the results from the cloud;
 - issues service tokens to its own stack's API over service discovery, but accepts none of the cloud's tokens or API keys. Access tokens of the OpenID provider work as long as they last; offline passes are for the TMD web app, which gets the units from the API;
 - writes nothing to the audit log, which is the cloud's.

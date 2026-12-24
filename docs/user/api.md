@@ -13,7 +13,7 @@ The full API is described in [`api/openapi.yaml`](https://github.com/Nils-witt/T
 | GET    | `/api/users/{id}/api-keys` | List the user's API keys (admin) |
 | POST   | `/api/users/{id}/api-keys` | `{id, name, publicKeyPem}`: register a public key (admin) |
 | DELETE | `/api/users/{id}/api-keys/{keyId}` | Delete an API key (admin) |
-| POST   | `/api/alarm-receivers` | `{name}`: create a service account that may only receive alarms (admin; 409 if the name is taken) |
+| POST   | `/api/notification-receivers` | `{name}`: create a service account that may only receive notifications (admin; 409 if the name is taken) |
 | GET    | `/api/tokens` | `{tokens}`: your API tokens (signed in at the provider) |
 | POST   | `/api/tokens` | `{name, expires_at}`: issue yourself an API token |
 | DELETE | `/api/tokens/{id}` | Revoke one of your API tokens |
@@ -34,8 +34,8 @@ The full API is described in [`api/openapi.yaml`](https://github.com/Nils-witt/T
 | GET    | `/api/audit-log?limit=&before=&action=&actor=&targetType=&targetId=&since=&to=` | Audit log, newest first (admin) |
 | GET    | `/api/units`       | List units                           |
 | POST   | `/api/units`       | `{name, position?: {lat, lon, height?, accuracy?, speed?, course?, timestamp?}, symbol?, tacticalName?}` |
-| GET    | `/api/units/events` | WebSocket pushing `{type, id, unit?}` on every unit create/update/delete |
-| GET    | `/api/alarms/events?since=` | WebSocket pushing `{type, unit, alarm}` for every alarm, after those since `since` ([Alarms](alarms.md#receiving-alarms-in-other-systems)) |
+| GET    | `/api/units/events` | WebSocket pushing `{type, id, unit?, notification?}` on every unit create/update/delete and every notification |
+| GET    | `/api/notifications/events?since=&kinds=` | WebSocket pushing `{type, unit, notification}` for every notification, after those since `since` ([Notifications](notifications.md#receiving-notifications-in-other-systems)) |
 | GET    | `/api/units/csv`   | Export the local units as CSV        |
 | GET    | `/api/units/positions?at=` | Where every unit was at `at` (RFC 3339): its newest position measured at or before it, `[{unitId, lat, lon, height, accuracy, speed, course, timestamp, recordedAt}]`; units without one are left out |
 | POST   | `/api/units/csv`   | Import units from CSV (up to 4 MiB)  |
@@ -46,8 +46,10 @@ The full API is described in [`api/openapi.yaml`](https://github.com/Nils-witt/T
 | POST   | `/api/units/{id}/status-requests/{code}/acknowledge` | Acknowledges the unit's request of code 0, 5 or 9; a synced unit's at its remote |
 | DELETE | `/api/units/{id}/status` | Clears the FMS status |
 | GET    | `/api/units/{id}/positions?limit=&since=&to=` | Position history, newest first; `since` and `to` (RFC 3339) limit it to measurements in that timeframe |
-| GET    | `/api/units/{id}/alarms?limit=&since=&to=` | The unit's alarms, newest first; same parameters as the position history |
-| POST   | `/api/units/{id}/alarms` | `{lat, lon, title, address?, details?, referenceId?, timestamp?}`: alarms the unit (201); the `referenceId` of one of its alarms updates that one (200) |
+| GET    | `/api/units/{id}/notifications?kind=&limit=&since=&to=` | The unit's notifications, newest first; same parameters as the position history |
+| POST   | `/api/units/{id}/notifications` | `{kind, lat?, lon?, title?, address?, details?, referenceId?, changed?, timestamp?}`: notifies the unit (201), or updates the notification it repeats (200) ([Notifications](notifications.md)) |
+| GET    | `/api/units/{id}/alarms?limit=&since=&to=` | Deprecated: the unit's alarms only |
+| POST   | `/api/units/{id}/alarms` | Deprecated: `{lat, lon, title, address?, details?, referenceId?, timestamp?}`, a notification of the kind `alarm` |
 | GET    | `/api/units/{id}/tracking-keys` | The unit's tracking app keys, without the keys ([Tracking apps](tracking-apps.md)) |
 | POST   | `/api/units/{id}/tracking-keys` | `{label?}`: a new key (201); `key` is in this response only. Not for mirrored units (409) |
 | DELETE | `/api/units/{id}/tracking-keys/{keyId}` | Deletes a key; its app can no longer report |

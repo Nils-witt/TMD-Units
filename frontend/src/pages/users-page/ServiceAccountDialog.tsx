@@ -7,7 +7,7 @@ import { SERVICE_NAME_PATTERN } from './serviceAccount';
 import './ServiceAccountDialog.scss';
 
 /** Asks for the name of a service account to issue tokens to. The account of
- * an alarm receiver is created right away, any other's when one of its tokens
+ * a notification receiver is created right away, any other's when one of its tokens
  * is first used. */
 export default function ServiceAccountDialog({
   open,
@@ -16,10 +16,10 @@ export default function ServiceAccountDialog({
 }: {
   open: boolean;
   onClose: () => void;
-  onSubmit: (name: string, alarmsOnly: boolean) => Promise<void>;
+  onSubmit: (name: string, notificationsOnly: boolean) => Promise<void>;
 }) {
   const [name, setName] = useState('');
-  const [alarmsOnly, setAlarmsOnly] = useState(false);
+  const [notificationsOnly, setNotificationsOnly] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const trimmed = name.trim();
@@ -31,9 +31,9 @@ export default function ServiceAccountDialog({
     setError(null);
     setSubmitting(true);
     try {
-      await onSubmit(trimmed, alarmsOnly);
+      await onSubmit(trimmed, notificationsOnly);
       setName('');
-      setAlarmsOnly(false);
+      setNotificationsOnly(false);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -67,9 +67,12 @@ export default function ServiceAccountDialog({
         />
         <FormControlLabel
           control={
-            <Checkbox checked={alarmsOnly} onChange={(e) => setAlarmsOnly(e.target.checked)} />
+            <Checkbox
+              checked={notificationsOnly}
+              onChange={(e) => setNotificationsOnly(e.target.checked)}
+            />
           }
-          label="Only receive alarms (third-party system, over the WebSocket /api/alarms/events)"
+          label="Only receive notifications (third-party system, over the WebSocket /api/notifications/events)"
         />
         <Stack direction="row" className="service-account-dialog__actions">
           <Button

@@ -16,7 +16,7 @@ type Action string
 
 // Actions. Sign-ins happen at the OpenID Connect provider now; the auth.*
 // actions remain for the entries earlier versions wrote. ActionUserCreate is
-// a new alarm receiver, or a local account in entries of earlier versions.
+// a new notification receiver, or a local account in entries of earlier versions.
 const (
 	ActionLogin       Action = "auth.login"
 	ActionLoginFailed Action = "auth.login_failed"
@@ -40,11 +40,12 @@ const (
 	ActionUnitDelete        Action = "unit.delete"
 	// ActionUnitRequestAck is an acknowledged FMS 0, 5 or 9 request.
 	ActionUnitRequestAck Action = "unit.request_ack"
-	// ActionUnitAlarmCreate and ActionUnitAlarmUpdate are an alarm sent to
-	// the unit, new or replacing one with the same reference ID; Details
-	// holds the alarm's ID, title and reference ID.
-	ActionUnitAlarmCreate Action = "unit.alarm_create"
-	ActionUnitAlarmUpdate Action = "unit.alarm_update"
+	// ActionUnitNotificationCreate and ActionUnitNotificationUpdate are a
+	// notification sent to the unit, new or replacing the one it repeats;
+	// Details holds its ID, kind, title and reference ID. Entries of earlier
+	// versions have unit.alarm_create and unit.alarm_update instead.
+	ActionUnitNotificationCreate Action = "unit.notification_create"
+	ActionUnitNotificationUpdate Action = "unit.notification_update"
 	// ActionTrackingKeyCreate and ActionTrackingKeyDelete target a unit's
 	// tracking key, named by its label; Details holds the unit's ID and name.
 	ActionTrackingKeyCreate Action = "tracking_key.create"

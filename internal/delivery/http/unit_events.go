@@ -16,9 +16,6 @@ import (
 )
 
 const (
-	// alarmMessageType is the type of an alarm on the event streams.
-	alarmMessageType = "alarm"
-
 	eventsWriteTimeout = 10 * time.Second
 	eventsPingInterval = 30 * time.Second
 	// eventsSessionCheck is how often a stream re-validates its session, so
@@ -27,12 +24,13 @@ const (
 )
 
 // unitEventMessage is one message on the unit event stream. Unit is set for
-// created and updated, Alarm for alarm, ID (the unit's) for every type.
+// created and updated, Notification for notification, ID (the unit's) for
+// every type.
 type unitEventMessage struct {
-	Type  string         `json:"type"`
-	ID    uuid.UUID      `json:"id"`
-	Unit  *unitResponse  `json:"unit,omitempty"`
-	Alarm *alarmResponse `json:"alarm,omitempty"`
+	Type         domain.EventType      `json:"type"`
+	ID           uuid.UUID             `json:"id"`
+	Unit         *unitResponse         `json:"unit,omitempty"`
+	Notification *notificationResponse `json:"notification,omitempty"`
 }
 
 // handleUnitEvents upgrades to a WebSocket and pushes every unit change until
@@ -45,10 +43,8 @@ func (s *Server) handleUnitEvents(w http.ResponseWriter, r *http.Request) {
 	defer unsubscribe()
 
 	s.serveEvents(w, r, events, eventStream{
-		name: "unit event stream",
-		message: func(ev domain.Event) (any, bool) {
-			return toUnitEventMessage(ev), ev.Type != domain.EventNotification || isAlarm(ev)
-		},
+		name:    "unit event stream",
+		message: func(ev domain.Event) (any, bool) { return toUnitEventMessage(ev), true },
 	})
 }
 
@@ -162,22 +158,16 @@ func (s *Server) streamEvents(conn *websocket.Conn, r *http.Request, events <-ch
 	}
 }
 
-// isAlarm reports whether ev is an alarm, the only kind of notification the
-// streams send so far.
-func isAlarm(ev domain.Event) bool {
-	return ev.Notification != nil && ev.Notification.Kind == domain.NotificationAlarm
-}
-
 func toUnitEventMessage(ev domain.Event) unitEventMessage {
-	msg := unitEventMessage{Type: string(ev.Type), ID: ev.ID}
+	msg := unitEventMessage{Type: ev.Type, ID: ev.ID}
 	if ev.Unit != nil {
 		resp := toUnitResponse(ev.Unit)
 		msg.Unit = &resp
 	}
 
-	if isAlarm(ev) {
-		resp := toAlarmResponse(ev.Notification)
-		msg.Type, msg.Alarm = alarmMessageType, &resp
+	if ev.Notification != nil {
+		resp := toNotificationResponse(ev.Notification)
+		msg.Notification = &resp
 	}
 
 	return msg

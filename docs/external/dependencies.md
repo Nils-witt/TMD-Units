@@ -2,7 +2,7 @@
 
 | Dependency | Required | Used for |
 |---|---|---|
-| PostgreSQL | yes | Units, positions, alarms, users, tokens, sync remotes, audit log |
+| PostgreSQL | yes | Units, positions, notifications, users, tokens, sync remotes, audit log |
 | Disk (`KEYS_DIR`) | yes | The instance's sync identity (server UUID and RSA key pair) |
 | OpenID Connect provider (Keycloak, Authentik, ...) | yes | Sign-in, group sync, back-channel logout |
 | RabbitMQ | no | Service discovery for the TMD services, sharing back-channel logouts |

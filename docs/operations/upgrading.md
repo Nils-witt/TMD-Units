@@ -26,17 +26,23 @@ following at once. Do them in one maintenance window:
 
 ## To the notifications release
 
-Units get mission updates and aborts as well as alarms ([Alarms](../user/alarms.md)):
+Units get mission updates and aborts as well as alarms ([Notifications](../user/notifications.md)):
 
 - Migration `00006` renames the table `unit_alarms` to `unit_notifications` and the column `users.alarms_only` to
   `users.notifications_only`; it runs on start. Stored alarms are kept. Change queries of your own that read either.
 - Read-only caches exchange data only at the same migration: update them together with the cloud.
+- The unit event stream (`/api/units/events`) sends alarms as `{type: "notification", notification: {kind: "alarm", …}}`
+  instead of `{type: "alarm", alarm}`. The web UI, the TMD API and syncing instances need no change.
+- `/api/alarms/events` is now `/api/notifications/events` and `/api/alarm-receivers` is `/api/notification-receivers`,
+  without an alias: only builds between v2.1.0 and this release had them. Accounts and tokens created there keep
+  working. Change the reverse proxy's WebSocket path ([Reverse proxy](../external/reverse-proxy.md)).
+- `/api/units/{id}/alarms` still works, but is deprecated: use `/api/units/{id}/notifications`.
 - Rolling the migration back deletes the mission updates and aborts, which the older release doesn't know.
 
 ## To the alarm receivers release
 
 Third-party systems can receive alarms over a WebSocket, with a service account that may do nothing else
-([Alarms](../user/alarms.md#receiving-alarms-in-other-systems)):
+([Notifications](../user/notifications.md#receiving-notifications-in-other-systems)):
 
 - A new migration adds the column `users.alarms_only`; it runs on start. Read-only caches exchange data only at the
   same schema, so update the cloud first, then the caches.
