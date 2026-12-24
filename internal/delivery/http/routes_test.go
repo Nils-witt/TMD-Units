@@ -58,9 +58,9 @@ func TestRoutes(t *testing.T) {
 		{http.MethodPatch, "/api/units/7", http.StatusUnauthorized, ""},
 		{http.MethodDelete, "/api/users/3/api-keys/k1", http.StatusUnauthorized, ""},
 		{http.MethodPut, "/api/settings", http.StatusUnauthorized, ""},
-		{http.MethodGet, "/api/auth/me", http.StatusUnauthorized, ""},
+		{http.MethodGet, mePath, http.StatusUnauthorized, ""},
 		// tmd-kit's token routes; the old per-user ones are gone.
-		{http.MethodGet, "/api/tokens", http.StatusUnauthorized, ""},
+		{http.MethodGet, tokensPath, http.StatusUnauthorized, ""},
 		{http.MethodPost, "/api/service-accounts/api/tokens", http.StatusUnauthorized, ""},
 		{http.MethodGet, "/api/users/3/tokens", http.StatusNotFound, bodyNotFound},
 		{http.MethodGet, "/ui-config", http.StatusOK, `"issuer":"https://idp.example"`},
@@ -68,7 +68,7 @@ func TestRoutes(t *testing.T) {
 		// Password sign-in and the server-side SSO flow are gone.
 		{http.MethodPost, "/api/auth/login", http.StatusNotFound, bodyNotFound},
 		{http.MethodGet, "/api/auth/oidc/login", http.StatusNotFound, bodyNotFound},
-		{http.MethodPost, "/api/users", http.StatusNotFound, bodyNotFound},
+		{http.MethodPost, usersPath, http.StatusNotFound, bodyNotFound},
 		{http.MethodGet, "/api/version", http.StatusOK, `"version"`},
 		{http.MethodHead, "/api/version", http.StatusOK, ""},
 		{http.MethodGet, "/health", http.StatusOK, `"ok"`},
@@ -79,7 +79,7 @@ func TestRoutes(t *testing.T) {
 		// The ServeMux's "/api/" catch-all answered a JSON 404 to unknown
 		// API paths and to known ones with another method.
 		{http.MethodGet, "/api/nope", http.StatusNotFound, bodyNotFound},
-		{http.MethodPatch, "/api/users", http.StatusNotFound, bodyNotFound},
+		{http.MethodPatch, usersPath, http.StatusNotFound, bodyNotFound},
 		{http.MethodGet, "/api/units/", http.StatusNotFound, bodyNotFound},
 		{http.MethodGet, "/units/7", http.StatusOK, "<!doctype html>"},
 		{http.MethodGet, "/", http.StatusOK, "<!doctype html>"},
@@ -199,7 +199,7 @@ func TestRoutes_ReadOnlyCache(t *testing.T) {
 	}{
 		{http.MethodGet, unitsPath, http.StatusUnauthorized},
 		{http.MethodPost, unitsPath, http.StatusForbidden},
-		{http.MethodPost, "/api/tokens", http.StatusForbidden},
+		{http.MethodPost, tokensPath, http.StatusForbidden},
 		{http.MethodPost, "/api/auth/backchannel-logout", http.StatusForbidden},
 		// A report is a write with GET.
 		{http.MethodGet, osmandPath + "?id=k&lat=1&lon=2", http.StatusNotFound},

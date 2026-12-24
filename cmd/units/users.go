@@ -12,12 +12,20 @@ import (
 // every instance is down.
 const userEventsQueue = "tmd.users.units"
 
+// userAccounts are what the events of disabled users change.
+type userAccounts interface {
+	userbus.OwnerRevoker
+	userbus.UserDisabler
+}
+
 // startUserEvents revokes the API tokens of the users the API's directory
-// sync disables, until ctx is done. Without an AMQP URL it does nothing:
-// such a user's tokens keep working until they expire or are revoked here.
-func startUserEvents(ctx context.Context, amqpURL string, owners userbus.OwnerRevoker, host string) {
+// sync disables, and shuts out their client certificates, until ctx is done.
+// Without an AMQP URL it does nothing: such a user's tokens keep working until
+// they expire or are revoked here, and their certificates until the account is
+// deleted.
+func startUserEvents(ctx context.Context, amqpURL string, users userAccounts, host string) {
 	if amqpURL == "" {
-		slog.Warn("AMQP_URL is unset; the API tokens of users disabled in the directory are not revoked")
+		slog.Warn("AMQP_URL is unset; the API tokens and client certificates of users disabled in the directory keep working")
 		return
 	}
 
@@ -25,5 +33,5 @@ func startUserEvents(ctx context.Context, amqpURL string, owners userbus.OwnerRe
 		URL: amqpURL, Queue: userEventsQueue, Origin: logoutOrigin, Name: "tmd-units users " + host,
 	})
 
-	go bus.Run(ctx, userbus.RevokeTokens(owners, slog.Default()))
+	go bus.Run(ctx, userbus.DisableUsers(users, userbus.RevokeTokens(users, slog.Default())))
 }

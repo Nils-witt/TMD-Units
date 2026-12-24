@@ -22,4 +22,4 @@ How to register the client, and how accounts, groups and tokens work, is in [Aut
 
 ## RabbitMQ
 
-With `AMQP_URL` set, the server shares back-channel logouts on the fanout exchange `AMQP_LOGOUT_EXCHANGE` (`oidc.logout`, queue `oidc.logout.units`), revokes the tokens of users the API's directory sync disables (fanout exchange `tmd.users`, queue `tmd.users.units`), and, with `SERVICE_DISCOVERY_SECRET`, takes part in [service discovery](../configuration/service-discovery.md).
+With `AMQP_URL` set, the server shares back-channel logouts on the fanout exchange `AMQP_LOGOUT_EXCHANGE` (`oidc.logout`, queue `oidc.logout.units`), revokes the tokens and refuses the client certificates of users the API's directory sync disables (fanout exchange `tmd.users`, queue `tmd.users.units`), and, with `SERVICE_DISCOVERY_SECRET`, takes part in [service discovery](../configuration/service-discovery.md).

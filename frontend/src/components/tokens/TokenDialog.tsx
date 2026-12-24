@@ -18,7 +18,9 @@ import {
 import type { ApiToken, CreatedApiToken, TokenOwner } from '../../api/types';
 import ErrorBanner from '../ErrorBanner';
 import Modal from '../Modal';
+import SsoRequiredNotice from '../SsoRequiredNotice';
 import { useApi } from '../../hooks/useApi';
+import { useAuth } from '../../hooks/useAuth';
 import { useConfirm } from '../../hooks/useConfirm';
 import { useTokens } from '../../hooks/useTokens';
 import { errorMessage } from '../../lib/errors';
@@ -265,7 +267,8 @@ function TokenManager({ owner }: { owner: TokenOwner }) {
 }
 
 /** Lists, creates and revokes the API tokens of `owner`: the signed-in
- * user's own, or a service account's. */
+ * user's own, or a service account's. The server refuses all of it to a client
+ * certificate, so such a session gets a notice instead. */
 export default function TokenDialog({
   open,
   owner,
@@ -275,10 +278,11 @@ export default function TokenDialog({
   owner: TokenOwner | null;
   onClose: () => void;
 }) {
+  const { method } = useAuth();
   const title = owner?.kind === 'service' ? `API tokens of service:${owner.name}` : 'My API tokens';
   return (
     <Modal open={open} title={title} onClose={onClose}>
-      {owner && <TokenManager owner={owner} />}
+      {method === 'certificate' ? <SsoRequiredNotice /> : owner && <TokenManager owner={owner} />}
     </Modal>
   );
 }

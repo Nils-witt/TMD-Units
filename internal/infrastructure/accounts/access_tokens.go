@@ -111,6 +111,7 @@ func (s *Service) userForAccessToken(ctx context.Context, raw string) (user *dom
 		}
 	}
 
+	s.recordSignIn(ctx, user.ID, id)
 	a.Remember(key, user.ID, id, expiry)
 
 	return user, id, true, nil

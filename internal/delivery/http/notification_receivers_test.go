@@ -21,6 +21,7 @@ import (
 	"nilswitt.dev/tmd-kit/tokens/apitoken"
 
 	"nilswitt.dev/tmd-units/internal/config"
+	"nilswitt.dev/tmd-units/internal/delivery/http/auth"
 	"nilswitt.dev/tmd-units/internal/domain"
 	"nilswitt.dev/tmd-units/internal/infrastructure/accounts"
 	"nilswitt.dev/tmd-units/internal/infrastructure/postgres"
@@ -152,9 +153,9 @@ func TestNotificationReceiver(t *testing.T) {
 		{http.MethodPost, unitsPath},
 		{http.MethodGet, "/api/units/events"},
 		{http.MethodGet, "/api/settings"},
-		{http.MethodGet, "/api/auth/me"},
-		{http.MethodGet, "/api/users"},
-		{http.MethodGet, "/api/tokens"},
+		{http.MethodGet, mePath},
+		{http.MethodGet, usersPath},
+		{http.MethodGet, tokensPath},
 	} {
 		if got := requestStatus(t, tc.method, srv.URL+tc.path, secret, ""); got != http.StatusForbidden {
 			t.Errorf("%s %s = %d, want 403", tc.method, tc.path, got)
@@ -228,10 +229,16 @@ func dialNotifications(t *testing.T, url, token string) *websocket.Conn {
 func newDBServer(t *testing.T) (*Server, *httptest.Server, *pgxpool.Pool) {
 	t.Helper()
 
+	return newDBServerWith(t, auth.Certificates{})
+}
+
+func newDBServerWith(t *testing.T, certificates auth.Certificates) (*Server, *httptest.Server, *pgxpool.Pool) {
+	t.Helper()
+
 	db := postgrestest.Open(t)
 	apiTokens := apitoken.New(db, accounts.TokenService, nil)
 	s := New(&config.Config{}, Deps{
-		Auth: accounts.NewService(db, apiTokens), APITokens: apiTokens,
+		Auth: accounts.NewService(db, apiTokens), Certificates: certificates, APITokens: apiTokens,
 		Units: units.NewService(postgres.NewUnitStore(db)), Settings: &settings.Service{},
 		Audit: audit.NewService(postgres.NewAuditStore(db)),
 	})

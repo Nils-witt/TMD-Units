@@ -35,6 +35,13 @@ info:
     `exp` no more than an hour apart, and be unexpired. Other instances
     syncing units from this one authenticate this way (see the `sync` tag).
 
+    A request without a token that a proxy in `TRUSTED_PROXIES` names in
+    `PROXY_AUTH_HEADER` by a verified client certificate's common name acts
+    as the account of that username (or, with `PROXY_AUTH_MATCH=email`, that
+    email address), except on the token routes. A name without an account is
+    answered with 401 and `unknown client certificate user`, and so is, as
+    `unauthorized`, a browser's write from another site.
+
     Errors are returned as `{"error": "<message>"}`, except on the token
     routes (the `api-tokens` tag), which are tmd-kit's and answer with
     `application/problem+json`.
@@ -75,6 +82,7 @@ tags:
 
 security:
   - bearerAuth: []
+  - clientCertificate: []
 
 paths:
   /ui-config:
@@ -979,7 +987,8 @@ paths:
         Browsers can't set headers on a WebSocket, so besides the
         Authorization header the token is accepted as the subprotocols
         `bearer, <token>`; the server then selects `bearer`. Upgrades from
-        any origin are accepted. The stream closes when the
+        any origin are accepted with a token; with a client certificate only
+        from the server's own origin (403 otherwise). The stream closes when the
         session ends (code 1008), when the server shuts down (1001), or when
         the client falls too far behind (1013). Changes made while
         disconnected are not replayed, so clients should refetch
@@ -1008,7 +1017,8 @@ paths:
         should skip message types and kinds they don't know.
 
         The token goes in the Authorization header or, from a browser, in the
-        subprotocols `bearer, <token>`. The stream closes when the token stops
+        subprotocols `bearer, <token>`. A client certificate needs none, but
+        the server's own origin. The stream closes when the token stops
         working (code 1008, checked once a minute), when the server shuts down
         (1001), or when the client falls too far behind (1013).
 
@@ -1901,6 +1911,14 @@ components:
         An access token of the OpenID Connect provider or of a trusted or
         read-only issuer, or an API token (`tmd_units_api_…`) from
         `POST /api/tokens` or `POST /api/service-accounts/{name}/tokens`.
+    clientCertificate:
+      type: apiKey
+      in: header
+      name: X-SSL-Client-CN
+      description: |
+        The common name of a verified client certificate, set by the mTLS
+        proxy, never by the client. The header's name is `PROXY_AUTH_HEADER`;
+        off by default. A bearer token wins over it.
 
   parameters:
     OsmAndId:

@@ -19,14 +19,17 @@ func (s *Server) Handler(frontend fs.FS, ready *health.Readiness, status *health
 	engine := newEngine()
 
 	public := routeGroup{engine}
-	authed := routeGroup{engine.Group("", fromMiddleware(auth.RequireAuth(s.auth)))}
-	admin := routeGroup{engine.Group("", fromMiddleware(auth.RequireAuth(s.auth)), fromMiddleware(auth.RequireAdmin))}
+	requireAuth := fromMiddleware(auth.RequireAuth(s.auth, s.certificates))
+	authed := routeGroup{engine.Group("", requireAuth)}
+	admin := routeGroup{engine.Group("", requireAuth, fromMiddleware(auth.RequireAdmin))}
 
 	s.registerAuthRoutes(public, authed)
-	s.registerTokenRoutes(engine.Group("", fromMiddleware(auth.RequireAuth(s.auth)), s.recordTokenChanges))
+	s.registerTokenRoutes(engine.Group("", requireAuth, s.recordTokenChanges))
 	s.registerAdminRoutes(admin)
-	routeGroup{engine.Group("", fromMiddleware(auth.RequireNotificationAuth(s.auth)))}.
+	routeGroup{engine.Group("", fromMiddleware(auth.RequireNotificationAuth(s.auth, s.certificates)))}.
 		get(notificationEventsPath, s.handleNotificationEvents)
+	routeGroup{engine.Group("", fromMiddleware(auth.RequireWebSocketAuth(s.auth, s.certificates)))}.
+		get(unitEventsPath, s.handleUnitEvents)
 	s.registerUnitRoutes(authed)
 
 	authed.get("/api/settings", s.handleGetSettings)
@@ -54,7 +57,9 @@ func (s *Server) Handler(frontend fs.FS, ready *health.Readiness, status *health
 		routes = instance.RefuseWrites(engine, nil)
 	}
 
-	return realIP(s.cfg.TrustedProxies, logRequests(securityHeaders(s.mapOrigin, s.providerOrigins, s.cors(routes))))
+	handler := logRequests(securityHeaders(s.mapOrigin, s.providerOrigins, s.cors(routes)))
+
+	return auth.KeepPeer(realIP(s.cfg.ProxyAuth.TrustedProxies, handler))
 }
 
 func (s *Server) registerAuthRoutes(public, authed routeGroup) {
@@ -89,7 +94,6 @@ func (s *Server) registerSyncRoutes(admin routeGroup) {
 
 func (s *Server) registerUnitRoutes(authed routeGroup) {
 	authed.get("/api/units", s.handleListUnits)
-	authed.get("/api/units/events", s.handleUnitEvents)
 	authed.post("/api/units", s.handleCreateUnit)
 	authed.get("/api/units/csv", s.handleExportUnits)
 	authed.get("/api/units/positions", s.handleUnitPositionsAt)

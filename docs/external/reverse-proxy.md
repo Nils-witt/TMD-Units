@@ -2,7 +2,8 @@
 
 The server speaks plain HTTP. In production, put it behind a reverse proxy
 that terminates TLS, and don't expose its port anywhere else: every request
-carries a bearer token. Coming from a release with local sign-in, see
+carries a bearer token or, behind an [mTLS proxy](#client-certificates-mtls),
+the name of a client certificate. Coming from a release with local sign-in, see
 [Upgrading](../operations/upgrading.md#to-the-oidc-only-release) for what changed.
 
 The web UI signs in at the OpenID Connect provider itself (authorization code
@@ -33,6 +34,9 @@ of the UI.
   JSON bodies are capped at 1 MiB.
 - **Preserve `Host`, pass `OPTIONS` through and add no `Access-Control-*`
   headers**: the server answers CORS itself (`CORS_ALLOWED_ORIGINS`).
+- **Clear `PROXY_AUTH_HEADER`** (e.g. `X-SSL-Client-CN`) in what clients send,
+  if it is set: whoever gets it through signs in as anyone. Only the mTLS proxy
+  sets it ([Client certificates](#client-certificates-mtls)).
 - **Rate limit** (below).
 - **Pass `/api/osmand` without a token** (below).
 - **With `INSTANCE_ROLE`, pass `/api/replica/` through** with its
@@ -107,6 +111,7 @@ server {
     proxy_set_header X-Forwarded-Proto $scheme;
     proxy_set_header Upgrade           $http_upgrade;
     proxy_set_header Connection        $connection_upgrade;
+    proxy_set_header X-SSL-Client-CN   "";   # never from the client
 
     location ~ ^/(ui-config|api/auth/backchannel-logout)$ {
         limit_req zone=units_auth burst=10 nodelay;
@@ -139,4 +144,72 @@ server {
 
 With Traefik (as in the TMD compose stack), Traefik sets the forwarded headers
 and passes WebSockets itself; add a `rateLimit` middleware (and a stricter one
-on a separate router for `/ui-config` and `/api/auth/backchannel-logout`) and a `headers` middleware for HSTS.
+on a separate router for `/ui-config` and `/api/auth/backchannel-logout`) and a `headers` middleware that clears `X-SSL-Client-CN` and sends HSTS.
+
+## Client certificates (mTLS)
+
+Users with a client certificate reach the server through a proxy that verifies
+the certificate and names the client, the same way as at the API, the tile
+server and address-serv. The web UI, opened at that proxy, signs them in with
+the certificate, without the provider:
+
+```nginx
+# The CN alone. $ssl_client_s_dn starts with the most specific attribute; a
+# subject that doesn't start with a plain CN names nobody.
+map $ssl_client_s_dn $ssl_client_cn {
+    default "";
+    "~^CN=(?<cn>[^,+\x5c]+)(?:[,+]|$)" $cn;
+}
+
+server {
+    listen 443 ssl;
+    server_name mtls.units.example.com;
+    ssl_verify_client on;
+    ssl_client_certificate /etc/nginx/client-ca.pem;
+
+    location / {
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-SSL-Client-CN $ssl_client_cn;  # always overwritten
+        proxy_http_version 1.1;                           # WebSockets
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;  # the map in the example above
+        proxy_read_timeout 1h;
+        proxy_pass http://units:8080;
+    }
+}
+```
+
+The header carries the bare common name (`alice`), not the subject DN
+(`CN=alice,O=Example`), which is not parsed. nginx has no variable for
+the CN, hence the `map` (in the `http` block). Don't match `CN=` anywhere in
+the subject: another attribute's value may contain it.
+
+Set `PROXY_AUTH_HEADER=X-SSL-Client-CN` and this proxy's address in
+`TRUSTED_PROXIES`. Every other proxy listed there must clear the header.
+
+- The common name names an account, ignoring case, and the client may do
+  everything the account may, with the administrator role as of its last
+  access token. A name without an account, or that several have, gets 401.
+- The first access token creates the account, so let certificate users sign in
+  once with the provider. Its username is the one of that first sign-in.
+- With `PROXY_AUTH_MATCH=email` the common name is compared with the accounts'
+  email addresses instead. They come from access tokens (not those of
+  `OIDC_READONLY_ISSUERS`), so an account is only found after a sign-in since
+  the upgrade. Every address must be unique, and users should not be able to
+  change their own.
+- A user disabled in the directory gets 401 until they sign in with the
+  provider again. This needs `AMQP_URL`; without it, revoke the certificate at
+  the proxy.
+- Token management doesn't accept certificates. In the web UI it asks for a
+  sign-in with the provider.
+- A bearer token in the request wins over the certificate, and a rejected one
+  doesn't fall back to it.
+- A browser sends the certificate by itself, for any site. So a write it sends
+  for another site gets 401, and the WebSockets (`/api/units/events`,
+  `/api/notifications/events`) open only from the server's own origin.
+  `CORS_ALLOWED_ORIGINS` doesn't extend that: those apps use tokens. Pass the
+  client's `Host` on unchanged, as above: the origin is compared with it.
+- An open WebSocket checks every minute that the certificate's user may still
+  sign in.

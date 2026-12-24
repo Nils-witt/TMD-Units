@@ -24,6 +24,19 @@ following at once. Do them in one maintenance window:
 7. **Register the new server UUID on every sync remote**, if `server.uuid` was a random UUID
    ([server UUID](#the-server-uuid-is-replaced)).
 
+## To the client certificates release
+
+The server accepts the client certificates an mTLS proxy verified, and the web UI signs in with them
+([Client certificates](../external/reverse-proxy.md#client-certificates-mtls)). They are off until `PROXY_AUTH_HEADER`
+is set.
+
+- **Before setting `PROXY_AUTH_HEADER`, make every proxy in `TRUSTED_PROXIES` clear or overwrite that header** on this
+  server's host too, not only on the hosts of the other TMD services: otherwise anyone can sign in as anyone. The TMD
+  `compose.yaml` passes the services' shared `PROXY_AUTH_HEADER` on to this server as well.
+- Migration `00007` adds `users.email` and `users.disabled_at`; it runs on start. With `PROXY_AUTH_MATCH=email`, an
+  account is found after its next sign-in with the provider.
+- Read-only caches exchange data only at the same migration: update them together with the cloud.
+
 ## To the notifications release
 
 Units get mission updates and aborts as well as alarms ([Notifications](../user/notifications.md)):

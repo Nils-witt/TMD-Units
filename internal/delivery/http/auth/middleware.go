@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	kitauth "nilswitt.dev/tmd-kit/auth"
+	"nilswitt.dev/tmd-kit/proxyauth"
 
 	"nilswitt.dev/tmd-units/internal/domain"
 	"nilswitt.dev/tmd-units/internal/infrastructure/accounts"
@@ -66,6 +67,9 @@ type Users interface {
 	// Authenticate returns who token authenticates as, or an error if it
 	// doesn't authenticate anyone.
 	Authenticate(ctx context.Context, token string) (accounts.Caller, error)
+	// UserForCertificate returns the account a client certificate names, or
+	// accounts.ErrUnknownCertificateUser.
+	UserForCertificate(ctx context.Context, match proxyauth.Match, name string) (*domain.User, error)
 }
 
 // RequireAuth returns a middleware that rejects requests without an access
@@ -75,31 +79,43 @@ type Users interface {
 // only GET and HEAD; anything else is refused with 403, and so is any
 // request RequireAdmin guards. A notification receiver (domain.User.NotificationsOnly) is
 // refused with 403 too; only RequireNotificationAuth lets it in.
-func RequireAuth(users Users) func(http.Handler) http.Handler {
-	return func(next http.Handler) http.Handler {
-		return requireAuth(users, false, next)
-	}
+//
+// Without a token, a client certificate certificates accepts acts as the
+// account it names, with all its rights, but has no tmd-kit principal, so the
+// token routes refuse it. It opens no WebSocket; see RequireWebSocketAuth.
+func RequireAuth(users Users, certificates Certificates) func(http.Handler) http.Handler {
+	return guard{users: users, certificates: certificates}.middleware
 }
 
-// RequireNotificationAuth is RequireAuth for the routes that notification receivers may
-// use as well.
-func RequireNotificationAuth(users Users) func(http.Handler) http.Handler {
-	return func(next http.Handler) http.Handler {
-		return requireAuth(users, true, next)
-	}
+// RequireWebSocketAuth is RequireAuth for a WebSocket endpoint, which must
+// check the Origin header itself if ByCertificate reports true.
+func RequireWebSocketAuth(users Users, certificates Certificates) func(http.Handler) http.Handler {
+	return guard{users: users, certificates: certificates, isWebSocket: true}.middleware
 }
 
-func requireAuth(users Users, allowReceivers bool, next http.Handler) http.Handler {
+// RequireNotificationAuth is RequireWebSocketAuth for the stream that
+// notification receivers may use as well.
+func RequireNotificationAuth(users Users, certificates Certificates) func(http.Handler) http.Handler {
+	return guard{users: users, certificates: certificates, isWebSocket: true, allowReceivers: true}.middleware
+}
+
+// guard is what the Require middlewares differ in.
+type guard struct {
+	users          Users
+	certificates   Certificates
+	isWebSocket    bool
+	allowReceivers bool
+}
+
+func (g guard) middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token := TokenFromRequest(r)
 		if token == "" {
-			w.Header().Set("WWW-Authenticate", "Bearer")
-			writeAuthError(w, http.StatusUnauthorized, "unauthorized")
-
+			g.serveCertificate(w, r, next)
 			return
 		}
 
-		caller, err := users.Authenticate(r.Context(), token)
+		caller, err := g.users.Authenticate(r.Context(), token)
 		if err != nil {
 			w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
 			writeAuthError(w, http.StatusUnauthorized, "unauthorized")
@@ -112,12 +128,17 @@ func requireAuth(users Users, allowReceivers bool, next http.Handler) http.Handl
 			return
 		}
 
-		if caller.User.NotificationsOnly && !allowReceivers {
+		if caller.User.NotificationsOnly && !g.allowReceivers {
 			writeAuthError(w, http.StatusForbidden, "this account may only receive notifications")
 			return
 		}
 
 		ctx := context.WithValue(r.Context(), ctxKey{}, caller.User)
+		ctx = context.WithValue(ctx, recheckKey{}, recheck(func(ctx context.Context) error {
+			_, err := g.users.Authenticate(ctx, token)
+			return err
+		}))
+
 		if caller.ReadOnly {
 			ctx = context.WithValue(ctx, readOnlyKey{}, true)
 		}

@@ -1,5 +1,6 @@
-import { Link, NavLink, Outlet } from 'react-router';
+import { Link, NavLink, Outlet, useLocation } from 'react-router';
 import {
+  Alert,
   AppBar,
   Box,
   Button,
@@ -7,6 +8,7 @@ import {
   IconButton,
   Menu,
   MenuItem,
+  Snackbar,
   Toolbar,
   Tooltip,
   Typography,
@@ -17,6 +19,7 @@ import TokenDialog from './tokens/TokenDialog.tsx';
 import type { TokenOwner } from '../api/types.ts';
 import { useAuth } from '../hooks/useAuth.ts';
 import { useInstanceName } from '../hooks/useInstanceName.ts';
+import { useSsoSignIn } from '../hooks/useSsoSignIn.ts';
 import './BaseLayout.scss';
 import { useState, type MouseEvent } from 'react';
 import { ROUTES } from '../routes.ts';
@@ -26,7 +29,9 @@ const SELF_TOKENS: TokenOwner = { kind: 'self' };
 
 export default function BaseLayout() {
   const instanceName = useInstanceName();
-  const { user, logout } = useAuth();
+  const { user, method, logout } = useAuth();
+  const { signIn, error: signInError, clearError } = useSsoSignIn();
+  const { pathname } = useLocation();
   const [anchorElNav, setAnchorElNav] = useState<null | HTMLElement>(null);
   const [anchorElUser, setAnchorElUser] = useState<null | HTMLElement>(null);
   const [tokensOpen, setTokensOpen] = useState(false);
@@ -69,6 +74,11 @@ export default function BaseLayout() {
   const handleLogout = () => {
     handleCloseUserMenu();
     void logout();
+  };
+
+  const handleSsoSignIn = () => {
+    handleCloseUserMenu();
+    void signIn(pathname);
   };
 
   return (
@@ -165,7 +175,12 @@ export default function BaseLayout() {
                 onClose={handleCloseUserMenu}
               >
                 <MenuItem onClick={handleOpenTokens}>API tokens</MenuItem>
-                <MenuItem onClick={handleLogout}>Logout</MenuItem>
+                {/* Logging out of a certificate session would only sign in again. */}
+                {method === 'certificate' ? (
+                  <MenuItem onClick={handleSsoSignIn}>Sign in with SSO</MenuItem>
+                ) : (
+                  <MenuItem onClick={handleLogout}>Logout</MenuItem>
+                )}
               </Menu>
             </Box>
           </Toolbar>
@@ -177,6 +192,11 @@ export default function BaseLayout() {
       </Container>
       <TokenDialog open={tokensOpen} owner={SELF_TOKENS} onClose={() => setTokensOpen(false)} />
       <NotificationSnackbar />
+      <Snackbar open={signInError !== null} onClose={clearError}>
+        <Alert severity="error" onClose={clearError}>
+          {signInError}
+        </Alert>
+      </Snackbar>
       <Footer />
     </Box>
   );
