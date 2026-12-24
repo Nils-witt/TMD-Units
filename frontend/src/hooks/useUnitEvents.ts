@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '../api/queryKeys';
 import type { GroupRef, Unit, UnitEvent } from '../api/types';
-import { isAlarm, notifyAlarm } from '../lib/alarmNotifications';
+import { announceNotification } from '../lib/notificationEvents';
 import { useApi } from './useApi';
 
 const MIN_RETRY_MS = 1_000;
@@ -28,10 +28,9 @@ export function useUnitEvents(): void {
 
     const apply = (event: UnitEvent) => {
       if (event.type === 'notification') {
-        // The unit itself is unchanged; an open alarm list refetches.
-        if (!isAlarm(event.notification)) return;
-        void queryClient.invalidateQueries({ queryKey: queryKeys.unitAlarms(event.id) });
-        notifyAlarm(event.notification);
+        // The unit itself is unchanged; an open list refetches.
+        void queryClient.invalidateQueries({ queryKey: queryKeys.unitNotifications(event.id) });
+        announceNotification(event.notification);
         return;
       }
       let groupsChanged = false;

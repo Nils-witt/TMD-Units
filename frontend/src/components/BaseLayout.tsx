@@ -11,7 +11,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import AlarmSnackbar from './AlarmSnackbar.tsx';
+import NotificationSnackbar from './NotificationSnackbar.tsx';
 import Footer from './Footer.tsx';
 import TokenDialog from './tokens/TokenDialog.tsx';
 import type { TokenOwner } from '../api/types.ts';
@@ -176,7 +176,7 @@ export default function BaseLayout() {
         <Outlet />
       </Container>
       <TokenDialog open={tokensOpen} owner={SELF_TOKENS} onClose={() => setTokensOpen(false)} />
-      <AlarmSnackbar />
+      <NotificationSnackbar />
       <Footer />
     </Box>
   );

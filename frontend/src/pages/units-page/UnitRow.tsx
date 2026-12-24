@@ -12,14 +12,14 @@ export default function UnitRow({
   u,
   onEdit,
   onHistory,
-  onAlarms,
+  onNotifications,
   onTracking,
   onDelete,
 }: {
   u: Unit;
   onEdit: () => void;
   onHistory: () => void;
-  onAlarms: () => void;
+  onNotifications: () => void;
   onTracking: () => void;
   onDelete: () => void;
 }) {
@@ -124,8 +124,8 @@ export default function UnitRow({
           <Button size="small" onClick={onHistory} aria-label={`Position history of ${u.name}`}>
             History
           </Button>
-          <Button size="small" onClick={onAlarms} aria-label={`Alarms of ${u.name}`}>
-            Alarms
+          <Button size="small" onClick={onNotifications} aria-label={`Notifications of ${u.name}`}>
+            Notifications
           </Button>
           <Button
             size="small"

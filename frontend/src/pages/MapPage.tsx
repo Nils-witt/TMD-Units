@@ -17,11 +17,12 @@ import * as maplibregl from 'maplibre-gl';
 import type { StyleSpecification } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
-import type { Position, PositionHistoryEntry, Unit, UnitAlarm } from '../api/types';
+import type { Position, PositionHistoryEntry, Unit } from '../api/types';
 import ErrorBanner from '../components/ErrorBanner';
 import { useApi } from '../hooks/useApi';
 import { useSettings } from '../hooks/useSettings';
-import { useUnitAlarms } from '../hooks/useUnitAlarms';
+import { useUnitNotifications } from '../hooks/useUnitNotifications';
+import { type MissionPlace, missionPlace, notificationKindLabels } from '../lib/notifications';
 import { useUnitPositions } from '../hooks/useUnitPositions';
 import { useUnits } from '../hooks/useUnits';
 import { errorMessage } from '../lib/errors';
@@ -87,7 +88,7 @@ const SYMBOL_HEIGHT_KEY = 'map.symbolHeight';
 const TRACK_SOURCE = 'gps-track';
 const TRACK_COLOR = '#d32f2f';
 // Distinct from the track's red, which runs right up to the unit.
-const ALARM_COLOR = '#ff6d00';
+const MISSION_COLOR = '#ff6d00';
 const TRACK_POINTS_LAYER = `${TRACK_SOURCE}-points`;
 // Including the stroke; also the popup's offset and the extra hit area.
 const TRACK_POINT_RADIUS = 6;
@@ -305,9 +306,9 @@ export default function MapPage() {
     since,
     rangeTo,
   );
-  // The tracked unit's latest alarm is shown with its track.
-  const { data: trackAlarms } = useUnitAlarms(trackUnit?.id ?? null);
-  const trackAlarm = trackAlarms[0] ?? null;
+  // The tracked unit's current mission is shown with its track.
+  const { data: trackNotifications } = useUnitNotifications(trackUnit?.id ?? null);
+  const trackMission = missionPlace(trackNotifications);
   useEffect(() => {
     if (trackId === null || trackSpan === null || trackSpan === 'custom') return;
     const timer = setInterval(() => setNow(Date.now()), 60_000);
@@ -377,7 +378,7 @@ export default function MapPage() {
           positions={track}
         />
       )}
-      {map && trackUnit && trackAlarm && <AlarmMarker map={map} alarm={trackAlarm} />}
+      {map && trackUnit && trackMission && <MissionMarker map={map} mission={trackMission} />}
       {map &&
         placed.map((u) => (
           <UnitMarker
@@ -716,11 +717,13 @@ function TrackPointPopupContent({ entry }: { entry: PositionHistoryEntry }) {
   );
 }
 
-/** A red pin where a unit is alarmed to, with the alarm in its popup. */
-function AlarmMarker({ map, alarm }: { map: maplibregl.Map; alarm: UnitAlarm }) {
+/** A pin where a unit's mission is, with its latest alarm or update in the
+ * popup. */
+function MissionMarker({ map, mission }: { map: maplibregl.Map; mission: MissionPlace }) {
+  const { lat, lon, latest } = mission;
   const [popupContent] = useState(() => document.createElement('div'));
   const [marker] = useState(() =>
-    new maplibregl.Marker({ color: ALARM_COLOR }).setPopup(
+    new maplibregl.Marker({ color: MISSION_COLOR }).setPopup(
       new maplibregl.Popup({ className: 'map-page__popup', offset: 30 }).setDOMContent(
         popupContent,
       ),
@@ -728,8 +731,8 @@ function AlarmMarker({ map, alarm }: { map: maplibregl.Map; alarm: UnitAlarm }) 
   );
 
   useEffect(() => {
-    marker.setLngLat([alarm.lon, alarm.lat]);
-  }, [marker, alarm.lat, alarm.lon]);
+    marker.setLngLat([lon, lat]);
+  }, [marker, lat, lon]);
 
   useEffect(() => {
     marker.addTo(map);
@@ -740,12 +743,14 @@ function AlarmMarker({ map, alarm }: { map: maplibregl.Map; alarm: UnitAlarm }) 
 
   return createPortal(
     <>
-      <strong>Alarm: {alarm.title}</strong>
-      {alarm.address && <div>{alarm.address}</div>}
-      {alarm.details && <div className="map-page__popup-details">{alarm.details}</div>}
+      <strong>
+        {notificationKindLabels[latest.kind]}: {latest.title}
+      </strong>
+      {latest.address && <div>{latest.address}</div>}
+      {latest.details && <div className="map-page__popup-details">{latest.details}</div>}
       <div className="map-page__popup-time">
-        {fmtDate(alarm.timestamp)}
-        {alarm.referenceId && ` · ${alarm.referenceId}`}
+        {fmtDate(latest.timestamp)}
+        {latest.referenceId && ` · ${latest.referenceId}`}
       </div>
     </>,
     popupContent,
