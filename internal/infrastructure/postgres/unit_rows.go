@@ -17,12 +17,12 @@ const (
 	unitColumns = `id, name, latitude, longitude, height, accuracy, speed, course, position_timestamp,
 		status, status_timestamp, symbol, tactical_name, attributes,
 		created_at, updated_at, created_by_id, updated_by_id, sync_remote_id`
-	userColumns       = `id, username, is_admin, alarms_only, oidc_issuer, oidc_subject, created_at, updated_at`
-	groupColumns      = `id, name, created_at, updated_at`
-	requestColumns    = `unit_id, code, "timestamp", acknowledged_at, acknowledged_by`
-	positionColumns   = `id, unit_id, latitude, longitude, height, accuracy, speed, course, "timestamp", created_at, recorded_by_id`
-	alarmColumns      = `id, unit_id, latitude, longitude, title, address, details, reference_id, "timestamp", created_at, updated_at, created_by_id, updated_by_id`
-	syncRemoteColumns = `id, name, base_url, poll_interval_sec, enabled, last_sync_at, last_sync_status, last_sync_error, created_at, updated_at`
+	userColumns         = `id, username, is_admin, notifications_only, oidc_issuer, oidc_subject, created_at, updated_at`
+	groupColumns        = `id, name, created_at, updated_at`
+	requestColumns      = `unit_id, code, "timestamp", acknowledged_at, acknowledged_by`
+	positionColumns     = `id, unit_id, latitude, longitude, height, accuracy, speed, course, "timestamp", created_at, recorded_by_id`
+	notificationColumns = `id, unit_id, kind, latitude, longitude, title, address, details, reference_id, changed, "timestamp", created_at, updated_at, created_by_id, updated_by_id`
+	syncRemoteColumns   = `id, name, base_url, poll_interval_sec, enabled, last_sync_at, last_sync_status, last_sync_error, created_at, updated_at`
 )
 
 // getUnit returns the row of the unit with id, without its relations, or
@@ -42,7 +42,7 @@ func getUnit(ctx context.Context, q Querier, id uuid.UUID, lock string) (domain.
 }
 
 // unitExists checks that the unit exists, so an unknown ID isn't reported
-// as an empty history or alarm list.
+// as an empty history or notification list.
 func unitExists(ctx context.Context, q Querier, id uuid.UUID) error {
 	ok, err := Exists(ctx, q, `SELECT EXISTS (SELECT 1 FROM units WHERE id = $1)`, id)
 	if err != nil {

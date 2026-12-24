@@ -16,7 +16,7 @@ import (
 )
 
 // UnitStore keeps the units, their groups, status requests, position history
-// and alarms. Each change runs in one transaction, and the use case's patch
+// and notifications. Each change runs in one transaction, and the use case's patch
 // runs under the unit's row lock.
 type UnitStore struct {
 	db *pgxpool.Pool

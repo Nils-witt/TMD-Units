@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 	"time"
@@ -42,9 +43,11 @@ type alarmResponse struct {
 	UpdatedBy   *userRefResponse `json:"updatedBy"`
 }
 
-func toAlarmResponse(a *domain.UnitAlarm) alarmResponse {
+// toAlarmResponse converts a, which must be an alarm: those have a position
+// and a title.
+func toAlarmResponse(a *domain.UnitNotification) alarmResponse {
 	return alarmResponse{
-		ID: a.ID, UnitID: a.UnitID, Lat: a.Latitude, Lon: a.Longitude, Title: a.Title,
+		ID: a.ID, UnitID: a.UnitID, Lat: *a.Latitude, Lon: *a.Longitude, Title: *a.Title,
 		Address: a.Address, Details: a.Details, ReferenceID: a.ReferenceID, Timestamp: a.Timestamp,
 		CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt,
 		CreatedBy: toUserRef(a.CreatedBy), UpdatedBy: toUserRef(a.UpdatedBy),
@@ -69,8 +72,8 @@ func (s *Server) handleCreateUnitAlarm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	in := domain.AlarmInput{
-		Latitude: *req.Lat, Longitude: *req.Lon, Title: *req.Title,
+	in := domain.NotificationInput{
+		Kind: domain.NotificationAlarm, Latitude: req.Lat, Longitude: req.Lon, Title: req.Title,
 		Address: req.Address, Details: req.Details, ReferenceID: req.ReferenceID,
 	}
 	if req.Timestamp != nil {
@@ -79,7 +82,7 @@ func (s *Server) handleCreateUnitAlarm(w http.ResponseWriter, r *http.Request) {
 
 	current := auth.UserFromContext(r.Context())
 
-	alarm, created, err := s.units.RecordAlarm(r.Context(), id, in, current)
+	alarm, created, err := s.units.Notify(r.Context(), id, in, current)
 	if err != nil {
 		writeUnitError(w, err)
 		return
@@ -92,7 +95,7 @@ func (s *Server) handleCreateUnitAlarm(w http.ResponseWriter, r *http.Request) {
 
 	slog.Info("unit alarmed", "by", current.Username, "unit", alarm.Unit.Name, "alarm", alarm.ID, "created", created)
 
-	details := map[string]any{"alarmId": alarm.ID.String(), "title": alarm.Title}
+	details := map[string]any{"alarmId": alarm.ID.String(), "title": *alarm.Title}
 	if alarm.ReferenceID != nil {
 		details["referenceId"] = *alarm.ReferenceID
 	}
@@ -107,5 +110,9 @@ func (s *Server) handleCreateUnitAlarm(w http.ResponseWriter, r *http.Request) {
 // handleListUnitAlarms lists the unit's alarms, newest first, with the
 // limit, since and to parameters of the position history.
 func (s *Server) handleListUnitAlarms(w http.ResponseWriter, r *http.Request) {
-	serveUnitHistory(w, r, s.units.Alarms, toAlarmResponse)
+	serveUnitHistory(w, r, func(ctx context.Context, id uuid.UUID, limit int, since, to time.Time) ([]domain.UnitNotification, error) {
+		return s.units.Notifications(ctx, id, domain.NotificationFilter{
+			Kinds: []domain.NotificationKind{domain.NotificationAlarm}, Limit: limit, Since: since, To: to,
+		})
+	}, toAlarmResponse)
 }

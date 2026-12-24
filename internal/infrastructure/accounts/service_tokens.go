@@ -39,7 +39,7 @@ func (s *Service) CreateAlarmReceiver(ctx context.Context, name string) (*domain
 	}
 
 	user, err := postgres.One[domain.User](ctx, s.db, `
-		INSERT INTO users (username, is_admin, alarms_only, created_at, updated_at)
+		INSERT INTO users (username, is_admin, notifications_only, created_at, updated_at)
 		VALUES ($1, false, true, now(), now()) ON CONFLICT DO NOTHING
 		RETURNING `+userColumns, owner)
 	if errors.Is(err, postgres.ErrNotFound) {

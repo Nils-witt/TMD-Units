@@ -48,7 +48,7 @@ func (f *follower) committed(ctx context.Context, tables []string) {
 		{f.logouts.Load, []string{postgres.TableLogouts}},
 		{f.settings.Reload, []string{postgres.TableSettings}},
 		{f.units.PublishUnits, []string{postgres.TableUnits, postgres.TableUnitGroups, postgres.TableStatusRequests, postgres.TableGroups}},
-		{f.units.PublishAlarms, []string{postgres.TableUnitAlarms}},
+		{f.units.PublishNotifications, []string{postgres.TableNotifications}},
 	} {
 		if !slices.ContainsFunc(step.tables, func(t string) bool { return slices.Contains(tables, t) }) {
 			continue

@@ -73,7 +73,7 @@ type Users interface {
 // context, with tmd-kit's principal for the token routes (tokenhttp). A
 // read-only token (one from an OIDC_READONLY_ISSUERS issuer) may
 // only GET and HEAD; anything else is refused with 403, and so is any
-// request RequireAdmin guards. An alarm receiver (domain.User.AlarmsOnly) is
+// request RequireAdmin guards. An alarm receiver (domain.User.NotificationsOnly) is
 // refused with 403 too; only RequireAlarmAuth lets it in.
 func RequireAuth(users Users) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
@@ -112,7 +112,7 @@ func requireAuth(users Users, alarmReceivers bool, next http.Handler) http.Handl
 			return
 		}
 
-		if caller.User.AlarmsOnly && !alarmReceivers {
+		if caller.User.NotificationsOnly && !alarmReceivers {
 			writeAuthError(w, http.StatusForbidden, "this account may only receive alarms")
 			return
 		}

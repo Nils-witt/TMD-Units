@@ -180,7 +180,9 @@ func TestMigrateAdoptsGormSchema(t *testing.T) {
 		has  bool
 	}{
 		{"column users.password_hash", false},
-		{"column users.alarms_only", true},
+		{"column users.notifications_only", true},
+		{"column unit_notifications.kind", true},
+		{"column unit_alarms.id", false},
 		{"column provider_logouts.issuer", true},
 		{"column sessions.token_hash", false},
 		{"column api_tokens.owner", true},
@@ -289,5 +291,72 @@ func TestMigrateKitTokensDown(t *testing.T) {
 
 	if hasTable("sessions") || !hasTable("api_tokens") {
 		t.Fatal("up did not replace sessions with tmd-kit's tables")
+	}
+}
+
+// TestMigrateUnitNotifications takes an alarm through 00006 and back: it
+// stays an alarm, and going down drops the kinds the older release doesn't
+// know.
+func TestMigrateUnitNotifications(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	db, schema := openIsolatedDB(t)
+
+	sqlDB := stdlib.OpenDBFromPool(db)
+
+	t.Cleanup(func() { _ = sqlDB.Close() })
+
+	provider, err := newMigrationProvider(sqlDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	exec := func(sql string) {
+		t.Helper()
+
+		if _, err := db.Exec(ctx, sql); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+	}
+
+	if _, err := provider.UpTo(ctx, 5); err != nil {
+		t.Fatal(err)
+	}
+
+	before := describeSchema(t, db, schema)
+
+	exec(`INSERT INTO units (id, name) VALUES ('00000000-0000-7000-8000-000000000001', 'RTW 1')`)
+	exec(`INSERT INTO unit_alarms (id, unit_id, latitude, longitude, title, reference_id, "timestamp")
+		VALUES ('00000000-0000-7000-8000-000000000002', '00000000-0000-7000-8000-000000000001', 50, 7, 'Brand', 'E-1', now())`)
+
+	if _, err := provider.UpTo(ctx, 6); err != nil {
+		t.Fatal(err)
+	}
+
+	kinds, err := Column[string](ctx, db, `SELECT kind FROM unit_notifications`)
+	if err != nil || !slices.Equal(kinds, []string{"alarm"}) {
+		t.Fatalf("kinds = %v, err = %v; want the alarm", kinds, err)
+	}
+
+	exec(`INSERT INTO unit_notifications (id, unit_id, kind, reference_id, "timestamp")
+		VALUES ('00000000-0000-7000-8000-000000000003', '00000000-0000-7000-8000-000000000001', 'mission_abort', 'E-1', now())`)
+
+	if _, err := db.Exec(ctx, `INSERT INTO unit_notifications (id, unit_id, kind, "timestamp")
+		VALUES ('00000000-0000-7000-8000-000000000004', '00000000-0000-7000-8000-000000000001', 'alarm', now())`); err == nil {
+		t.Error("an alarm without a title and a position was stored")
+	}
+
+	if _, err := provider.DownTo(ctx, 5); err != nil {
+		t.Fatal(err)
+	}
+
+	if diff := diffLines(before, describeSchema(t, db, schema)); diff != "" {
+		t.Errorf("down left a different schema:\n%s", diff)
+	}
+
+	titles, err := Column[string](ctx, db, `SELECT title FROM unit_alarms`)
+	if err != nil || !slices.Equal(titles, []string{"Brand"}) {
+		t.Errorf("alarms after down = %v, err = %v; want only the alarm", titles, err)
 	}
 }

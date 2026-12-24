@@ -54,7 +54,7 @@ func (s *Server) toUserResponse(u *domain.User) userResponse {
 		ID:           u.ID,
 		Username:     u.Username,
 		IsAdmin:      u.IsAdmin,
-		AlarmsOnly:   u.AlarmsOnly,
+		AlarmsOnly:   u.NotificationsOnly,
 		SSO:          u.SSO(),
 		AdminManaged: s.adminManaged(u),
 		Groups:       groupRefs(u.Groups),

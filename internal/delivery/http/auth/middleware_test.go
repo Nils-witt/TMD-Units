@@ -96,7 +96,7 @@ func (fakeUsers) Authenticate(_ context.Context, token string) (accounts.Caller,
 	case "ro":
 		return accounts.Caller{User: &domain.User{Username: "ro"}, ReadOnly: true}, nil
 	case alarmsToken:
-		return accounts.Caller{User: &domain.User{Username: alarmsToken, AlarmsOnly: true}}, nil
+		return accounts.Caller{User: &domain.User{Username: alarmsToken, NotificationsOnly: true}}, nil
 	default:
 		return accounts.Caller{}, errors.New("invalid token")
 	}

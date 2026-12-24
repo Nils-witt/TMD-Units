@@ -86,15 +86,17 @@ Table unit_status_requests {
   Note: 'The latest report of each FMS status that asks for attention (0, 5, 9). acknowledged_at NULL: pending.'
 }
 
-Table unit_alarms {
+Table unit_notifications {
   id uuid [pk]
   unit_id uuid [not null]
-  latitude "double precision" [not null]
-  longitude "double precision" [not null]
-  title text [not null]
+  kind text [not null, note: 'alarm, mission_update or mission_abort']
+  latitude "double precision"
+  longitude "double precision"
+  title text
   address text
   details text
   reference_id text
+  changed "text[]" [default: '{}', not null, note: 'mission_update: which of type, address, position and details changed']
   timestamp timestamptz [not null]
   created_at timestamptz
   updated_at timestamptz
@@ -102,11 +104,18 @@ Table unit_alarms {
   updated_by_id bigint
 
   indexes {
-    (unit_id, reference_id) [name: 'idx_unit_alarms_unit_reference', note: 'UNIQUE WHERE (reference_id IS NOT NULL)']
-    (unit_id, `"timestamp" DESC`) [name: 'idx_unit_alarms_unit_timestamp']
+    (unit_id, kind, reference_id) [name: 'idx_unit_notifications_reference', note: "UNIQUE WHERE (reference_id IS NOT NULL AND kind <> 'mission_update')"]
+    (unit_id, reference_id, timestamp) [name: 'idx_unit_notifications_update', note: "UNIQUE WHERE (kind = 'mission_update')"]
+    (unit_id, `"timestamp" DESC`) [name: 'idx_unit_notifications_unit_timestamp']
   }
 
-  Note: 'Alarms sent to a unit.'
+  checks {
+    `(latitude IS NULL) = (longitude IS NULL)` [name: 'chk_unit_notifications_position']
+    `kind <> 'alarm' OR (title IS NOT NULL AND latitude IS NOT NULL)` [name: 'chk_unit_notifications_alarm']
+    `kind NOT IN ('mission_update', 'mission_abort') OR reference_id IS NOT NULL` [name: 'chk_unit_notifications_mission']
+  }
+
+  Note: 'What a unit was told about its missions: alarms, updates and aborts.'
 }
 
 Table tracking_keys {
@@ -132,7 +141,7 @@ Table users {
   id bigint [pk, increment]
   username text [not null]
   is_admin boolean [default: false, not null]
-  alarms_only boolean [default: false, not null, note: 'Alarm receiver: may only follow the alarm stream']
+  notifications_only boolean [default: false, not null, note: 'Third-party receiver: may only follow the stream of notifications']
   oidc_issuer text
   oidc_subject text
   created_at timestamptz
@@ -332,9 +341,9 @@ Ref: unit_groups.unit_id > units.id [delete: cascade]
 Ref: unit_positions.recorded_by_id > users.id [delete: set null]
 Ref: unit_positions.unit_id > units.id [delete: cascade]
 Ref: unit_status_requests.unit_id > units.id [delete: cascade]
-Ref: unit_alarms.created_by_id > users.id [delete: set null]
-Ref: unit_alarms.unit_id > units.id [delete: cascade]
-Ref: unit_alarms.updated_by_id > users.id [delete: set null]
+Ref: unit_notifications.created_by_id > users.id [delete: set null]
+Ref: unit_notifications.unit_id > units.id [delete: cascade]
+Ref: unit_notifications.updated_by_id > users.id [delete: set null]
 Ref: tracking_keys.created_by_id > users.id [delete: set null]
 Ref: tracking_keys.unit_id > units.id [delete: cascade]
 Ref: user_groups.group_id > groups.id [delete: cascade]
@@ -348,7 +357,7 @@ TableGroup units {
   unit_groups
   unit_positions
   unit_status_requests
-  unit_alarms
+  unit_notifications
   tracking_keys
 }
 

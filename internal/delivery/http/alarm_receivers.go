@@ -67,9 +67,9 @@ func (s *Server) handleCreateAlarmReceiver(w http.ResponseWriter, r *http.Reques
 // alarmEventMessage is one message on the alarm stream. Receivers can't look
 // units up, so it carries the unit's name.
 type alarmEventMessage struct {
-	Type  domain.EventType `json:"type"`
-	Unit  alarmedUnit      `json:"unit"`
-	Alarm receivedAlarm    `json:"alarm"`
+	Type  string        `json:"type"`
+	Unit  alarmedUnit   `json:"unit"`
+	Alarm receivedAlarm `json:"alarm"`
 }
 
 type alarmedUnit struct {
@@ -92,12 +92,12 @@ type receivedAlarm struct {
 	UpdatedAt   time.Time `json:"updatedAt"`
 }
 
-func toAlarmEventMessage(a *domain.UnitAlarm) alarmEventMessage {
+func toAlarmEventMessage(a *domain.UnitNotification) alarmEventMessage {
 	msg := alarmEventMessage{
-		Type: domain.EventAlarm,
+		Type: alarmMessageType,
 		Unit: alarmedUnit{ID: a.UnitID},
 		Alarm: receivedAlarm{
-			ID: a.ID, Lat: a.Latitude, Lon: a.Longitude, Title: a.Title, Address: a.Address, Details: a.Details,
+			ID: a.ID, Lat: *a.Latitude, Lon: *a.Longitude, Title: *a.Title, Address: a.Address, Details: a.Details,
 			ReferenceID: a.ReferenceID, Timestamp: a.Timestamp, CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt,
 		},
 	}
@@ -121,10 +121,10 @@ func (s *Server) handleAlarmEvents(w http.ResponseWriter, r *http.Request) {
 	events, unsubscribe := s.units.Subscribe()
 	defer unsubscribe()
 
-	var missed []domain.UnitAlarm
+	var missed []domain.UnitNotification
 
 	if !since.IsZero() {
-		if missed, err = s.units.AlarmsChangedAfter(r.Context(), since); err != nil {
+		if missed, err = s.units.NotificationsChangedAfter(r.Context(), since, []domain.NotificationKind{domain.NotificationAlarm}); err != nil {
 			writeUnitError(w, err)
 			return
 		}
@@ -154,7 +154,7 @@ func parseAlarmsSince(raw string, now time.Time) (time.Time, error) {
 
 // newAlarmStream sends the missed alarms, then each alarm event that is not
 // among them already.
-func newAlarmStream(missed []domain.UnitAlarm) eventStream {
+func newAlarmStream(missed []domain.UnitNotification) eventStream {
 	stream := eventStream{name: "alarm stream", backlog: make([]any, len(missed))}
 	replayed := make(map[uuid.UUID]time.Time, len(missed))
 
@@ -164,15 +164,15 @@ func newAlarmStream(missed []domain.UnitAlarm) eventStream {
 	}
 
 	stream.message = func(ev domain.Event) (any, bool) {
-		if ev.Type != domain.EventAlarm || ev.Alarm == nil {
+		if !isAlarm(ev) {
 			return nil, false
 		}
 
-		if at, ok := replayed[ev.Alarm.ID]; ok && !ev.Alarm.UpdatedAt.After(at) {
+		if at, ok := replayed[ev.Notification.ID]; ok && !ev.Notification.UpdatedAt.After(at) {
 			return nil, false
 		}
 
-		return toAlarmEventMessage(ev.Alarm), true
+		return toAlarmEventMessage(ev.Notification), true
 	}
 
 	return stream

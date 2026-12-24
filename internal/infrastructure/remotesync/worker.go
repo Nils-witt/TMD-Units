@@ -246,8 +246,8 @@ func (w *worker) apply(ctx context.Context, ev remoteEvent) {
 		}
 	case domain.EventDeleted:
 		_, err = w.units.DeleteSynced(ctx, w.remote.ID, ev.ID)
-	case domain.EventAlarm:
-		// An alarm leaves the unit unchanged: there is nothing to mirror.
+	case domain.EventNotification:
+		// A notification leaves the unit unchanged: there is nothing to mirror.
 		return
 	default:
 		return

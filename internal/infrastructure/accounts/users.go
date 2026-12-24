@@ -111,7 +111,7 @@ func (s *Service) revokeAlarmReceiver(ctx context.Context, id uint) error {
 		return err
 	}
 
-	if !user.AlarmsOnly {
+	if !user.NotificationsOnly {
 		return nil
 	}
 

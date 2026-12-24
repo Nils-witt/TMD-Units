@@ -10,16 +10,16 @@ const (
 	EventCreated EventType = "created"
 	EventUpdated EventType = "updated"
 	EventDeleted EventType = "deleted"
-	// EventAlarm reports an alarm sent to the unit ID, new or updated (see
-	// RecordAlarm in usecase/units); the unit itself is unchanged.
-	EventAlarm EventType = "alarm"
+	// EventNotification reports a notification sent to the unit ID, new or
+	// updated (see Notify in usecase/units); the unit itself is unchanged.
+	EventNotification EventType = "notification"
 )
 
 // Event describes a change to a unit. Unit is set for EventCreated and
-// EventUpdated, Alarm for EventAlarm.
+// EventUpdated, Notification for EventNotification.
 type Event struct {
-	Type  EventType
-	ID    uuid.UUID
-	Unit  *Unit
-	Alarm *UnitAlarm
+	Type         EventType
+	ID           uuid.UUID
+	Unit         *Unit
+	Notification *UnitNotification
 }
