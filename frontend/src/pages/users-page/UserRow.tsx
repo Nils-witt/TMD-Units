@@ -4,6 +4,12 @@ import { fmtDate } from '../../lib/format';
 import { serviceAccountName } from './serviceAccount';
 import './UserRow.scss';
 
+function UserRole({ u }: { u: User }) {
+  if (u.alarmsOnly) return <Chip size="small" color="warning" label="Alarm receiver" />;
+  if (u.isAdmin) return <Chip size="small" color="primary" label="Administrator" />;
+  return 'User';
+}
+
 export default function UserRow({
   u,
   self,
@@ -32,7 +38,7 @@ export default function UserRow({
         </Stack>
       </TableCell>
       <TableCell>
-        {u.isAdmin ? <Chip size="small" color="primary" label="Administrator" /> : 'User'}
+        <UserRole u={u} />
       </TableCell>
       <TableCell>
         <Stack direction="row" spacing={0.5} useFlexGap className="user-row__chips">

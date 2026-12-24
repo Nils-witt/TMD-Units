@@ -13,6 +13,7 @@ The full API is described in [`api/openapi.yaml`](https://github.com/Nils-witt/T
 | GET    | `/api/users/{id}/api-keys` | List the user's API keys (admin) |
 | POST   | `/api/users/{id}/api-keys` | `{id, name, publicKeyPem}`: register a public key (admin) |
 | DELETE | `/api/users/{id}/api-keys/{keyId}` | Delete an API key (admin) |
+| POST   | `/api/alarm-receivers` | `{name}`: create a service account that may only receive alarms (admin; 409 if the name is taken) |
 | GET    | `/api/tokens` | `{tokens}`: your API tokens (signed in at the provider) |
 | POST   | `/api/tokens` | `{name, expires_at}`: issue yourself an API token |
 | DELETE | `/api/tokens/{id}` | Revoke one of your API tokens |
@@ -34,6 +35,7 @@ The full API is described in [`api/openapi.yaml`](https://github.com/Nils-witt/T
 | GET    | `/api/units`       | List units                           |
 | POST   | `/api/units`       | `{name, position?: {lat, lon, height?, accuracy?, speed?, course?, timestamp?}, symbol?, tacticalName?}` |
 | GET    | `/api/units/events` | WebSocket pushing `{type, id, unit?}` on every unit create/update/delete |
+| GET    | `/api/alarms/events?since=` | WebSocket pushing `{type, unit, alarm}` for every alarm, after those since `since` ([Alarms](alarms.md#receiving-alarms-in-other-systems)) |
 | GET    | `/api/units/csv`   | Export the local units as CSV        |
 | GET    | `/api/units/positions?at=` | Where every unit was at `at` (RFC 3339): its newest position measured at or before it, `[{unitId, lat, lon, height, accuracy, speed, course, timestamp, recordedAt}]`; units without one are left out |
 | POST   | `/api/units/csv`   | Import units from CSV (up to 4 MiB)  |

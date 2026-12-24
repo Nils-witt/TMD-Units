@@ -36,15 +36,34 @@ type unitEventMessage struct {
 // the client leaves, the session ends or the server shuts down. The client
 // only receives; anything it sends is ignored.
 func (s *Server) handleUnitEvents(w http.ResponseWriter, r *http.Request) {
-	s.streams.Add(1)
-	defer s.streams.Done()
-
-	log := slog.With("user", auth.UserFromContext(r.Context()).Username, "remote", r.RemoteAddr)
-
 	// Subscribe before the upgrade so no change between the client's list
 	// fetch and the first message is missed.
 	events, unsubscribe := s.units.Subscribe()
 	defer unsubscribe()
+
+	s.serveEvents(w, r, events, eventStream{
+		name:    "unit event stream",
+		message: func(ev domain.Event) (any, bool) { return toUnitEventMessage(ev), true },
+	})
+}
+
+// eventStream is what a WebSocket of serveEvents sends.
+type eventStream struct {
+	// name says in the log which stream it is.
+	name string
+	// backlog are the messages to send before the events.
+	backlog []any
+	// message returns the message for an event, or false to skip it.
+	message func(ev domain.Event) (any, bool)
+}
+
+// serveEvents upgrades to a WebSocket and pushes stream's messages for events
+// until the client leaves, the session ends or the server shuts down.
+func (s *Server) serveEvents(w http.ResponseWriter, r *http.Request, events <-chan domain.Event, stream eventStream) {
+	s.streams.Add(1)
+	defer s.streams.Done()
+
+	log := slog.With("user", auth.UserFromContext(r.Context()).Username, "remote", r.RemoteAddr)
 
 	// The client authenticates with the subprotocols "bearer, <token>"; the
 	// browser fails the handshake unless the server selects one of them.
@@ -55,7 +74,7 @@ func (s *Server) handleUnitEvents(w http.ResponseWriter, r *http.Request) {
 		InsecureSkipVerify: true,
 	})
 	if err != nil {
-		log.Warn("unit event stream rejected", "origin", r.Header.Get("Origin"), "err", err)
+		log.Warn(stream.name+" rejected", "origin", r.Header.Get("Origin"), "err", err)
 		return
 	}
 	// Closing twice is harmless and a failed close has no one left to tell.
@@ -63,28 +82,28 @@ func (s *Server) handleUnitEvents(w http.ResponseWriter, r *http.Request) {
 
 	start := time.Now()
 
-	log.Info("unit event stream opened")
+	log.Info(stream.name + " opened")
 
-	end := s.streamUnitEvents(conn, r, events)
+	end := s.streamEvents(conn, r, events, stream)
 
 	attrs := []any{"reason", end.reason, "duration", time.Since(start), "events", end.sent}
 	if end.err != nil && !clientGone(end.err) {
-		log.Warn("unit event stream closed", append(attrs, "err", end.err)...)
+		log.Warn(stream.name+" closed", append(attrs, "err", end.err)...)
 		return
 	}
 
-	log.Info("unit event stream closed", attrs...)
+	log.Info(stream.name+" closed", attrs...)
 }
 
-// streamEnd tells why a unit event stream ended.
+// streamEnd tells why an event stream ended.
 type streamEnd struct {
 	reason string
-	// sent counts the events delivered before the end.
+	// sent counts the messages delivered before the end.
 	sent int
 	err  error
 }
 
-func (s *Server) streamUnitEvents(conn *websocket.Conn, r *http.Request, events <-chan domain.Event) streamEnd {
+func (s *Server) streamEvents(conn *websocket.Conn, r *http.Request, events <-chan domain.Event, stream eventStream) streamEnd {
 	// ctx ends when the client closes or drops the connection.
 	ctx := conn.CloseRead(r.Context())
 
@@ -96,7 +115,10 @@ func (s *Server) streamUnitEvents(conn *websocket.Conn, r *http.Request, events 
 	sessionCheck := time.NewTicker(eventsSessionCheck)
 	defer sessionCheck.Stop()
 
-	sent := 0
+	sent, err := writeBacklog(ctx, conn, stream.backlog)
+	if err != nil {
+		return streamEnd{reason: "write failed", sent: sent, err: err}
+	}
 
 	for {
 		select {
@@ -112,18 +134,18 @@ func (s *Server) streamUnitEvents(conn *websocket.Conn, r *http.Request, events 
 				return streamEnd{reason: "client too slow", sent: sent}
 			}
 
-			if err := s.writeUnitEvent(ctx, conn, ev); err != nil {
+			msg, ok := stream.message(ev)
+			if !ok {
+				continue
+			}
+
+			if err := writeEvent(ctx, conn, msg); err != nil {
 				return streamEnd{reason: "write failed", sent: sent, err: err}
 			}
 
 			sent++
 		case <-ping.C:
-			pingCtx, cancelPing := context.WithTimeout(ctx, eventsWriteTimeout)
-			err := conn.Ping(pingCtx)
-
-			cancelPing()
-
-			if err != nil {
+			if err := pingClient(ctx, conn); err != nil {
 				return streamEnd{reason: "ping failed", sent: sent, err: err}
 			}
 		case <-sessionCheck.C:
@@ -135,7 +157,7 @@ func (s *Server) streamUnitEvents(conn *websocket.Conn, r *http.Request, events 
 	}
 }
 
-func (s *Server) writeUnitEvent(ctx context.Context, conn *websocket.Conn, ev domain.Event) error {
+func toUnitEventMessage(ev domain.Event) unitEventMessage {
 	msg := unitEventMessage{Type: ev.Type, ID: ev.ID}
 	if ev.Unit != nil {
 		resp := toUnitResponse(ev.Unit)
@@ -147,10 +169,32 @@ func (s *Server) writeUnitEvent(ctx context.Context, conn *websocket.Conn, ev do
 		msg.Alarm = &resp
 	}
 
+	return msg
+}
+
+func writeEvent(ctx context.Context, conn *websocket.Conn, msg any) error {
 	ctx, cancel := context.WithTimeout(ctx, eventsWriteTimeout)
 	defer cancel()
 
 	return wsjson.Write(ctx, conn, msg)
+}
+
+// writeBacklog sends msgs and returns how many it sent.
+func writeBacklog(ctx context.Context, conn *websocket.Conn, msgs []any) (int, error) {
+	for i, msg := range msgs {
+		if err := writeEvent(ctx, conn, msg); err != nil {
+			return i, err
+		}
+	}
+
+	return len(msgs), nil
+}
+
+func pingClient(ctx context.Context, conn *websocket.Conn) error {
+	ctx, cancel := context.WithTimeout(ctx, eventsWriteTimeout)
+	defer cancel()
+
+	return conn.Ping(ctx)
 }
 
 // clientGone reports whether err only means the client went away.

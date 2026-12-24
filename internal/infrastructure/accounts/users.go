@@ -79,6 +79,10 @@ func (s *Service) UpdateUser(ctx context.Context, id uint, isAdmin bool) (*domai
 // DeleteUser removes the user and returns them as they were; their API
 // tokens go with them (ON DELETE CASCADE).
 func (s *Service) DeleteUser(ctx context.Context, id uint) (*domain.User, error) {
+	if err := s.revokeAlarmReceiver(ctx, id); err != nil {
+		return nil, err
+	}
+
 	user, err := postgres.One[domain.User](ctx, s.db, `DELETE FROM users WHERE id = $1 RETURNING `+userColumns, id)
 	if errors.Is(err, postgres.ErrNotFound) {
 		return nil, ErrUserNotFound
@@ -96,6 +100,24 @@ func (s *Service) DeleteUser(ctx context.Context, id uint) (*domain.User, error)
 	}
 
 	return &user, nil
+}
+
+// revokeAlarmReceiver revokes the tokens of the user with id if they are an
+// alarm receiver. It has to succeed before the account goes: a token left
+// over would recreate it as a service account with full access.
+func (s *Service) revokeAlarmReceiver(ctx context.Context, id uint) error {
+	user, err := s.GetUser(ctx, id)
+	if err != nil {
+		return err
+	}
+
+	if !user.AlarmsOnly {
+		return nil
+	}
+
+	_, err = s.RevokeOwner(ctx, user.Username)
+
+	return err
 }
 
 // tokenOwner returns the owner of user's API tokens: the OIDC subject of a

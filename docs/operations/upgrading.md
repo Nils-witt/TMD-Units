@@ -24,6 +24,16 @@ following at once. Do them in one maintenance window:
 7. **Register the new server UUID on every sync remote**, if `server.uuid` was a random UUID
    ([server UUID](#the-server-uuid-is-replaced)).
 
+## To the alarm receivers release
+
+Third-party systems can receive alarms over a WebSocket, with a service account that may do nothing else
+([Alarms](../user/alarms.md#receiving-alarms-in-other-systems)):
+
+- A new migration adds the column `users.alarms_only`; it runs on start. Read-only caches exchange data only at the
+  same schema, so update the cloud first, then the caches.
+- Let the reverse proxy pass WebSocket upgrades on `/api/alarms/events`, with the long idle timeout of
+  `/api/units/events` ([Reverse proxy](../external/reverse-proxy.md)).
+
 ## To the tracking apps release
 
 Units can report their own position from tracking apps (OsmAnd protocol, [Tracking apps](../user/tracking-apps.md)):

@@ -22,6 +22,10 @@ info:
       user's stops working when their account is deleted or disabled at the
       provider.
 
+    An alarm receiver, a service account created by
+    `POST /api/alarm-receivers`, may only follow `GET /api/alarms/events`:
+    every other route that needs a token answers it with 403.
+
     A token issued before the provider's back-channel logout of its user or
     session (`POST /api/auth/backchannel-logout`) is refused.
 
@@ -217,6 +221,50 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/UserNotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/alarm-receivers:
+    post:
+      tags: [users]
+      summary: Create an alarm receiver
+      description: >-
+        Creates the service account `service:<name>` for a third-party system
+        that may only follow `GET /api/alarms/events`. Issue its tokens with
+        `POST /api/service-accounts/{name}/tokens`; `GET /api/users` lists it
+        with `alarmsOnly`, and `DELETE /api/users/{id}` deletes it with its
+        tokens. Recorded in the audit log as `user.create`.
+      operationId: createAlarmReceiver
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+                  pattern: "^[a-z][a-z0-9-]{0,62}$"
+      responses:
+        "201":
+          description: The new account.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          description: A service account has this name already; it is left as it is.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -946,6 +994,53 @@ paths:
                 $ref: "#/components/schemas/UnitEvent"
         "401":
           $ref: "#/components/responses/Unauthorized"
+
+  /api/alarms/events:
+    get:
+      tags: [units]
+      summary: Stream alarms
+      description: |
+        WebSocket endpoint (`ws://` / `wss://`) for third-party systems, open
+        to alarm receivers (`POST /api/alarm-receivers`) and every other
+        account. After the upgrade the server sends one JSON text message, an
+        `AlarmEvent`, for every alarm sent to any unit, new or updated; it
+        ignores anything the client sends. Clients should skip message types
+        they don't know.
+
+        The token goes in the Authorization header or, from a browser, in the
+        subprotocols `bearer, <token>`. The stream closes when the token stops
+        working (code 1008, checked once a minute), when the server shuts down
+        (1001), or when the client falls too far behind (1013).
+
+        A client that reconnects passes the newest `alarm.updatedAt` it has as
+        `since` to get what it missed. Delivery is then at least once: the
+        replay starts ten seconds early, so the client must ignore an alarm
+        whose `id` and `updatedAt` it has already handled.
+      operationId: streamAlarms
+      parameters:
+        - name: since
+          in: query
+          description: >-
+            First send the alarms received or updated since this time (RFC
+            3339), oldest change first; at most those of the last 24 hours.
+            An alarm updated several times is sent as it is now. Without it
+            the stream starts with the next alarm.
+          schema:
+            type: string
+            format: date-time
+      responses:
+        "101":
+          description: Switched to the WebSocket protocol; messages are `AlarmEvent`s.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AlarmEvent"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/units/{id}:
     parameters:
@@ -1956,7 +2051,7 @@ components:
 
     User:
       type: object
-      required: [id, username, isAdmin, sso, adminManaged, groups, createdAt, updatedAt]
+      required: [id, username, isAdmin, alarmsOnly, sso, adminManaged, groups, createdAt, updatedAt]
       properties:
         id:
           type: integer
@@ -1965,6 +2060,11 @@ components:
           type: string
         isAdmin:
           type: boolean
+        alarmsOnly:
+          type: boolean
+          description: >-
+            An alarm receiver: a service account that may only follow
+            `GET /api/alarms/events`.
         sso:
           type: boolean
           description: >-
@@ -2147,8 +2247,9 @@ components:
     AuditAction:
       type: string
       description: >-
-        `auth.login`, `auth.login_failed`, `auth.logout` and `user.create`
-        appear only in entries of earlier versions, which had local sign-in.
+        `auth.login`, `auth.login_failed` and `auth.logout` appear only in
+        entries of earlier versions, which had local sign-in. `user.create` is
+        a new alarm receiver, or in those entries a local account.
       enum:
         - auth.login
         - auth.login_failed
@@ -2882,6 +2983,57 @@ components:
           oneOf:
             - $ref: "#/components/schemas/UserRef"
             - type: "null"
+
+    AlarmEvent:
+      type: object
+      description: One alarm on the alarm stream.
+      required: [type, unit, alarm]
+      properties:
+        type:
+          type: string
+          enum: [alarm]
+        unit:
+          type: object
+          description: The alarmed unit.
+          required: [id, name]
+          properties:
+            id:
+              type: string
+              format: uuid
+            name:
+              type: string
+        alarm:
+          type: object
+          required: [id, lat, lon, title, address, details, referenceId, timestamp, createdAt, updatedAt]
+          properties:
+            id:
+              type: string
+              format: uuid
+              description: Stays the same when the alarm is updated.
+            lat:
+              type: number
+            lon:
+              type: number
+            title:
+              type: string
+            address:
+              type: [string, "null"]
+            details:
+              type: [string, "null"]
+            referenceId:
+              type: [string, "null"]
+              description: The sender's own ID of the alarm, unique per unit.
+            timestamp:
+              type: string
+              format: date-time
+              description: When the alarm was raised.
+            createdAt:
+              type: string
+              format: date-time
+            updatedAt:
+              type: string
+              format: date-time
+              description: When the alarm was last received.
 
     UnitEvent:
       type: object

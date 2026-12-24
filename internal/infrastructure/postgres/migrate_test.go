@@ -180,6 +180,7 @@ func TestMigrateAdoptsGormSchema(t *testing.T) {
 		has  bool
 	}{
 		{"column users.password_hash", false},
+		{"column users.alarms_only", true},
 		{"column provider_logouts.issuer", true},
 		{"column sessions.token_hash", false},
 		{"column api_tokens.owner", true},

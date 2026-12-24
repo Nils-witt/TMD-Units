@@ -25,6 +25,7 @@ func (s *Server) Handler(frontend fs.FS, ready *health.Readiness, status *health
 	s.registerAuthRoutes(public, authed)
 	s.registerTokenRoutes(engine.Group("", fromMiddleware(auth.RequireAuth(s.auth)), s.recordTokenChanges))
 	s.registerAdminRoutes(admin)
+	routeGroup{engine.Group("", fromMiddleware(auth.RequireAlarmAuth(s.auth)))}.get(alarmEventsPath, s.handleAlarmEvents)
 	s.registerUnitRoutes(authed)
 
 	authed.get("/api/settings", s.handleGetSettings)
@@ -67,6 +68,7 @@ func (s *Server) registerAdminRoutes(admin routeGroup) {
 	admin.get("/api/users/:id/api-keys", s.handleListAPIKeys)
 	admin.post("/api/users/:id/api-keys", s.handleCreateAPIKey)
 	admin.delete("/api/users/:id/api-keys/:keyId", s.handleDeleteAPIKey)
+	admin.post("/api/alarm-receivers", s.handleCreateAlarmReceiver)
 	admin.get("/api/groups", s.handleListGroups)
 	admin.get("/api/audit-log", s.handleListAuditLog)
 	admin.put("/api/settings", s.handleUpdateSettings)

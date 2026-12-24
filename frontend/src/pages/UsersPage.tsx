@@ -68,6 +68,14 @@ export default function UsersPage() {
     setTokenDialogOpen(true);
   };
 
+  const onNewServiceAccount = async (serviceName: string, alarmsOnly: boolean) => {
+    if (alarmsOnly) {
+      await api.createAlarmReceiver(serviceName);
+      void reloadUsers();
+    }
+    openTokenDialog(serviceName);
+  };
+
   const closeTokenDialog = () => {
     setTokenDialogOpen(false);
     // A service account appears once one of its tokens is first used.
@@ -132,7 +140,7 @@ export default function UsersPage() {
       <ServiceAccountDialog
         open={serviceDialogOpen}
         onClose={() => setServiceDialogOpen(false)}
-        onSubmit={openTokenDialog}
+        onSubmit={onNewServiceAccount}
       />
       <TokenDialog open={tokenDialogOpen} owner={tokenOwner} onClose={closeTokenDialog} />
       <ApiKeyDialog

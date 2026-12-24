@@ -198,6 +198,12 @@ export class ApiClient {
     return this.sendJsonForJson(`/api/users/${id}`, 'PUT', input);
   }
 
+  /** Creates the service account of a third-party system that may only
+   * receive alarms; 409 if a service account has the name already. */
+  createAlarmReceiver(name: string): Promise<User> {
+    return this.sendJsonForJson('/api/alarm-receivers', 'POST', { name });
+  }
+
   deleteUser(id: number): Promise<void> {
     return this.del(`/api/users/${id}`);
   }

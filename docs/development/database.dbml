@@ -132,6 +132,7 @@ Table users {
   id bigint [pk, increment]
   username text [not null]
   is_admin boolean [default: false, not null]
+  alarms_only boolean [default: false, not null, note: 'Alarm receiver: may only follow the alarm stream']
   oidc_issuer text
   oidc_subject text
   created_at timestamptz
