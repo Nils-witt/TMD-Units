@@ -68,9 +68,9 @@ export default function UsersPage() {
     setTokenDialogOpen(true);
   };
 
-  const onNewServiceAccount = async (serviceName: string, alarmsOnly: boolean) => {
-    if (alarmsOnly) {
-      await api.createAlarmReceiver(serviceName);
+  const onNewServiceAccount = async (serviceName: string, notificationsOnly: boolean) => {
+    if (notificationsOnly) {
+      await api.createNotificationReceiver(serviceName);
       void reloadUsers();
     }
     openTokenDialog(serviceName);

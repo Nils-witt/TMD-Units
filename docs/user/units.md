@@ -16,6 +16,6 @@ Tracking apps on phones or trackers can report the position themselves; see [Tra
 
 `GET /api/units/csv` exports the local units; `POST /api/units/csv` imports units from CSV (up to 4 MiB). Both are on the Units page.
 
-## Alarms
+## Notifications
 
-Other systems alarm units; see [Alarms](alarms.md). Units mirrored from another instance can only be changed there ([Sync between instances](../runtime/sync.md)).
+Other systems alarm units and tell them about changed and aborted missions; see [Notifications](notifications.md). Units mirrored from another instance can only be changed there ([Sync between instances](../runtime/sync.md)).

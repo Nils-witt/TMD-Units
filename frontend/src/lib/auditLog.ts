@@ -19,6 +19,8 @@ export const auditActionLabels: Record<AuditAction, string> = {
   'unit.update': 'Unit changed',
   'unit.delete': 'Unit deleted',
   'unit.request_ack': 'Status request acknowledged',
+  'unit.notification_create': 'Unit notified',
+  'unit.notification_update': 'Unit notification updated',
   'unit.alarm_create': 'Unit alarmed',
   'unit.alarm_update': 'Unit alarm updated',
   'tracking_key.create': 'Tracking key created',

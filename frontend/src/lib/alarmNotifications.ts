@@ -1,8 +1,12 @@
-import type { UnitAlarm } from '../api/types';
+import type { UnitAlarm, UnitNotification } from '../api/types';
 
 type Listener = (alarm: UnitAlarm) => void;
 
 const listeners = new Set<Listener>();
+
+export function isAlarm(n: UnitNotification): n is UnitAlarm {
+  return n.kind === 'alarm';
+}
 
 /** Tells every listener (the alarm snackbar) about an alarm pushed over the
  * unit event stream. */

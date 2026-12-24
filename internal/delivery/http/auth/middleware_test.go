@@ -82,11 +82,11 @@ func TestTokenFromRequest(t *testing.T) {
 	}
 }
 
-// alarmsToken is the alarm receiver's token of fakeUsers.
-const alarmsToken = "alarms"
+// receiverToken is the notification receiver's token of fakeUsers.
+const receiverToken = "receiver"
 
 // fakeUsers authenticates the token "rw" as a full and "ro" as a read-only
-// user, and alarmsToken as an alarm receiver.
+// user, and receiverToken as a notification receiver.
 type fakeUsers struct{}
 
 func (fakeUsers) Authenticate(_ context.Context, token string) (accounts.Caller, error) {
@@ -95,8 +95,8 @@ func (fakeUsers) Authenticate(_ context.Context, token string) (accounts.Caller,
 		return accounts.Caller{User: &domain.User{Username: "rw"}}, nil
 	case "ro":
 		return accounts.Caller{User: &domain.User{Username: "ro"}, ReadOnly: true}, nil
-	case alarmsToken:
-		return accounts.Caller{User: &domain.User{Username: alarmsToken, NotificationsOnly: true}}, nil
+	case receiverToken:
+		return accounts.Caller{User: &domain.User{Username: receiverToken, NotificationsOnly: true}}, nil
 	default:
 		return accounts.Caller{}, errors.New("invalid token")
 	}
@@ -121,7 +121,7 @@ func TestRequireAuth(t *testing.T) {
 		{"read-only head", http.MethodHead, "ro", http.StatusOK},
 		{"read-only post", http.MethodPost, "ro", http.StatusForbidden},
 		{"read-only delete", http.MethodDelete, "ro", http.StatusForbidden},
-		{"alarm receiver", http.MethodGet, alarmsToken, http.StatusForbidden},
+		{"notification receiver", http.MethodGet, receiverToken, http.StatusForbidden},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -142,19 +142,19 @@ func TestRequireAuth(t *testing.T) {
 	}
 }
 
-func TestRequireAlarmAuth(t *testing.T) {
+func TestRequireNotificationAuth(t *testing.T) {
 	t.Parallel()
 
 	ok := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 
 	for token, want := range map[string]int{
-		alarmsToken: http.StatusOK, "rw": http.StatusOK, "ro": http.StatusOK, "bad": http.StatusUnauthorized,
+		receiverToken: http.StatusOK, "rw": http.StatusOK, "ro": http.StatusOK, "bad": http.StatusUnauthorized,
 	} {
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
 		req.Header.Set("Authorization", "Bearer "+token)
 
 		rec := httptest.NewRecorder()
-		RequireAlarmAuth(fakeUsers{})(ok).ServeHTTP(rec, req)
+		RequireNotificationAuth(fakeUsers{})(ok).ServeHTTP(rec, req)
 
 		if rec.Code != want {
 			t.Errorf("%s: status = %d, want %d", token, rec.Code, want)
