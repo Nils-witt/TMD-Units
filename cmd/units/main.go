@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"nilswitt.dev/tmd-kit/buildinfo"
+	"nilswitt.dev/tmd-kit/configlog"
 	"nilswitt.dev/tmd-kit/health"
 	"nilswitt.dev/tmd-kit/instance"
 	"nilswitt.dev/tmd-kit/logging"
@@ -59,6 +60,7 @@ func run() error {
 
 	slog.SetDefault(logging.New(os.Stderr, cfg.Log))
 
+	configlog.Log[config.Config](slog.Default(), configUnset)
 	warnRenamed(cfg)
 
 	arrived := &follower{}
@@ -194,6 +196,14 @@ func newProbes(db *pgxpool.Pool, serverUUID uuid.UUID, instanceName string, node
 		With("replica", node.StatusFields)
 
 	return ready, status
+}
+
+// configUnset describes in the startup log what an unset variable without a
+// default stands for.
+var configUnset = map[string]string{
+	"OIDC_AUDIENCE":            "OIDC_CLIENT_ID",
+	"AMQP_URL":                 "back-channel logouts not shared",
+	"SERVICE_DISCOVERY_SECRET": "service discovery off",
 }
 
 // warnRenamed logs the configuration that is set but no longer read, so an

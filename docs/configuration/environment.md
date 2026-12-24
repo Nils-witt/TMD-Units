@@ -2,6 +2,8 @@
 
 The server reads its configuration from environment variables, and from a `.env` file in the working directory if there is one (real environment variables take precedence). The `Config` struct in [`internal/config`](https://github.com/Nils-witt/TMD-Units/tree/main/internal/config) defines them, and the server refuses to start when a value is missing or invalid. [`.env.example`](https://github.com/Nils-witt/TMD-Units/blob/main/.env.example) lists every variable; a test keeps it and the table below in step with `Config`.
 
+At startup the server logs every variable it reads, one `config` record each at level `info`, with its value or the default that applies. Secrets are masked: passwords in URLs, and variables named `*_SECRET`, `*_TOKEN`, `*_PASSWORD` or `*_KEY`, show at most their last five characters.
+
 Variables of earlier versions that are no longer read (`ADDR`, `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `SESSION_TTL`, `COOKIE_SECURE`, `JWT_SECRET`, `OIDC_ISSUER_URL`, `OIDC_CLIENT_SECRET`, `OIDC_REDIRECT_URL`, `OIDC_DISPLAY_NAME`, `OIDC_ADMIN_GROUP`, `OIDC_EXTRA_SCOPES`, `OIDC_ACCESS_TOKEN_AUDIENCE`, `OIDC_ACCESS_TOKEN_ISSUERS`) are logged as a warning at startup, with what replaced them.
 
 Set `INSTANCE_NAME` to label the deployment (e.g. `Kreis Nord`); it replaces the product name in the header. The browser tab title names the page and the application, as in every TMD UI: `Units - Units - TMD`.
