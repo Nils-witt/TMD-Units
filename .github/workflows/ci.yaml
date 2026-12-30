@@ -61,7 +61,7 @@ jobs:
       # frontend/embed.go embeds frontend/dist; the Go jobs need it to exist,
       # not the real UI, so they run in parallel with the UI job.
       - run: mkdir -p frontend/dist && touch frontend/dist/.gitkeep
-      - uses: golangci/golangci-lint-action@v9
+      - uses: golangci/golangci-lint-action@v10
         with:
           version: latest
 
