@@ -3,8 +3,9 @@ import { useAuth } from './useAuth';
 import { errorMessage } from '../lib/errors';
 
 export interface SsoSignIn {
-  /** Leaves the page for the OpenID provider, to come back to `from`. */
-  signIn: (from: string | null) => Promise<void>;
+  /** Leaves the page for the OpenID provider, to come back to `from`; with
+   * `fresh` it asks for the credentials again. */
+  signIn: (from: string | null, fresh?: boolean) => Promise<void>;
   submitting: boolean;
   error: string | null;
   clearError: () => void;
@@ -17,12 +18,12 @@ export function useSsoSignIn(): SsoSignIn {
   const [error, setError] = useState<string | null>(null);
 
   const signIn = useCallback(
-    async (from: string | null) => {
+    async (from: string | null, fresh = false) => {
       setError(null);
       setSubmitting(true);
       try {
         // Leaves the page on success.
-        await login(from);
+        await login(from, fresh);
       } catch (err) {
         setError(`Sign-in failed: ${errorMessage(err)}`);
         setSubmitting(false);

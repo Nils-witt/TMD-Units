@@ -16,8 +16,8 @@ The full API is described in [`api/openapi.yaml`](https://github.com/Nils-witt/T
 | POST   | `/api/users/{id}/api-keys` | `{id, name, publicKeyPem}`: register a public key (admin) |
 | DELETE | `/api/users/{id}/api-keys/{keyId}` | Delete an API key (admin) |
 | POST   | `/api/notification-receivers` | `{name}`: create a service account that may only receive notifications (admin; 409 if the name is taken) |
-| GET    | `/api/tokens` | `{tokens}`: your API tokens (signed in at the provider) |
-| POST   | `/api/tokens` | `{name, expires_at}`: issue yourself an API token |
+| GET    | `/api/tokens` | `{tokens, max_lifetime_seconds, login_required}`: your API tokens (signed in at the provider) |
+| POST   | `/api/tokens` | `{name, expires_at}`: issue yourself an API token ([limits](#limits-of-api-tokens)) |
 | DELETE | `/api/tokens/{id}` | Revoke one of your API tokens |
 | GET    | `/api/service-accounts/{name}/tokens` | A service account's API tokens (`ADMIN_GROUP`) |
 | POST   | `/api/service-accounts/{name}/tokens` | `{name, expires_at}`: issue a service account a token (`ADMIN_GROUP`) |
@@ -65,3 +65,7 @@ The full API is described in [`api/openapi.yaml`](https://github.com/Nils-witt/T
 | GET    | `/api/status`      | Build info and the instance (tmd-kit): `instance` is the server UUID, `instance_name` the `INSTANCE_NAME` |
 | GET    | `/health`          | Liveness: the process serves HTTP (no dependency checked) |
 | GET    | `/ready`           | Readiness: the database answers; `503` while shutting down |
+
+## Limits of API tokens
+
+Issuing one needs a sign-in at the provider within `TOKEN_LOGIN_MAX_AGE` (15 minutes), so a stolen access token is not enough: otherwise the answer is 403 with the type `urn:universam:problem:login-required`, and the client signs in again with `prompt=login`. A token is valid for `TOKEN_MAX_LIFETIME` (a year) at most, which is also what one without an `expires_at` gets; a later one is a 400. The lists say what applies in `max_lifetime_seconds` (null: no limit) and `login_required`.

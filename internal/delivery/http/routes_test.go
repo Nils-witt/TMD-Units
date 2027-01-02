@@ -215,3 +215,33 @@ func TestRoutes_ReadOnlyCache(t *testing.T) {
 		}
 	}
 }
+
+func TestAuthFailuresLimited(t *testing.T) {
+	t.Parallel()
+
+	s, _, _ := newDBServer(t)
+	s.cfg.AuthFailures.PerMinute = 2
+	h := s.Handler(fstest.MapFS{}, health.NewReadiness("i1"), health.NewStatus(buildinfo.Get(), "i1"))
+	valid := issueToken(t, s, "service:limits")
+
+	for _, tt := range []struct {
+		name, token string
+		want        int
+	}{
+		{"valid", valid, http.StatusOK},
+		{"first guess", "guess-1", http.StatusUnauthorized},
+		{"second guess", "guess-2", http.StatusUnauthorized},
+		{"third guess", "guess-3", http.StatusTooManyRequests},
+		{"valid again", valid, http.StatusOK},
+	} {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, unitsPath, nil)
+		req.Header.Set("Authorization", "Bearer "+tt.token)
+
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+
+		if rec.Code != tt.want {
+			t.Errorf("%s: status = %d, want %d (%s)", tt.name, rec.Code, tt.want, rec.Body)
+		}
+	}
+}

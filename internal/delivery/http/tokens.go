@@ -20,6 +20,7 @@ import (
 // server has no MCP endpoint, so it issues no MCP tokens.
 func (s *Server) registerTokenRoutes(r gin.IRouter) {
 	tokenhttp.Register(r, tokenhttp.Options{
+		Config:         s.cfg.Tokens,
 		APITokens:      s.apiTokens,
 		AdminGroup:     s.cfg.OIDC.AdminGroup,
 		ServiceAccount: s.auth.CheckServiceAccount,

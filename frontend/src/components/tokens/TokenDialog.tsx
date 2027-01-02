@@ -25,15 +25,18 @@ import { useConfirm } from '../../hooks/useConfirm';
 import { useTokens } from '../../hooks/useTokens';
 import { errorMessage } from '../../lib/errors';
 import { fmtDate } from '../../lib/format';
+import { fmtMaxLifetime } from '../../lib/tokenLifetime';
 import './TokenDialog.scss';
 import SymbolIcon from '../symbols/SymbolIcon';
 
 const UNIT_SECONDS = { hours: 3600, days: 86400 } as const;
-type TtlUnit = keyof typeof UNIT_SECONDS | 'never';
+/** longest: as long as the server allows, which may be for ever. */
+type TtlUnit = keyof typeof UNIT_SECONDS | 'longest';
 
 /** tmd-kit's longest token name. */
 const MAX_NAME_LENGTH = 200;
-const MAX_TTL_SECONDS = 10 * 365 * 86400;
+/** Without a limit of the server's. */
+const DEFAULT_MAX_TTL_SECONDS = 10 * 365 * 86400;
 
 /** Shows a just-created token's secret, which the server won't return again. */
 function CreatedToken({ created }: { created: CreatedApiToken }) {
@@ -132,8 +135,10 @@ function TokensTable({
 }
 
 function CreateTokenForm({
+  maxLifetimeSeconds,
   onCreate,
 }: {
+  maxLifetimeSeconds: number | null;
   onCreate: (name: string, expiresAt: string | null) => Promise<void>;
 }) {
   const [name, setName] = useState('');
@@ -142,21 +147,24 @@ function CreateTokenForm({
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  const ttlSeconds = unit === 'never' ? 0 : Math.round(Number(amount) * UNIT_SECONDS[unit]);
+  const maxSeconds = maxLifetimeSeconds ?? DEFAULT_MAX_TTL_SECONDS;
+  const ttlSeconds = unit === 'longest' ? 0 : Math.round(Number(amount) * UNIT_SECONDS[unit]);
   const ttlInvalid =
-    unit !== 'never' &&
+    unit !== 'longest' &&
     (amount.trim() === '' ||
       !Number.isFinite(ttlSeconds) ||
       ttlSeconds < 1 ||
-      ttlSeconds > MAX_TTL_SECONDS);
+      ttlSeconds > maxSeconds);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
     setSubmitting(true);
     try {
-      const expiresAt =
-        unit === 'never' ? null : new Date(Date.now() + ttlSeconds * 1000).toISOString();
+      // The maximum itself is left to the server: a clock that is ahead here
+      // would exceed it.
+      const longest = unit === 'longest' || ttlSeconds === maxLifetimeSeconds;
+      const expiresAt = longest ? null : new Date(Date.now() + ttlSeconds * 1000).toISOString();
       await onCreate(name.trim(), expiresAt);
       setName('');
     } catch (err) {
@@ -185,10 +193,14 @@ function CreateTokenForm({
           label="Valid for"
           type="number"
           size="small"
-          required={unit !== 'never'}
-          disabled={unit === 'never'}
+          required={unit !== 'longest'}
+          disabled={unit === 'longest'}
           error={ttlInvalid}
-          helperText="Up to 10 years"
+          helperText={
+            maxLifetimeSeconds === null
+              ? 'Up to 10 years'
+              : `Up to ${fmtMaxLifetime(maxLifetimeSeconds)}`
+          }
           value={amount}
           onChange={(e) => setAmount(e.target.value)}
           slotProps={{ htmlInput: { min: 1, step: 1 } }}
@@ -204,7 +216,9 @@ function CreateTokenForm({
         >
           <MenuItem value="hours">Hours</MenuItem>
           <MenuItem value="days">Days</MenuItem>
-          <MenuItem value="never">Never</MenuItem>
+          <MenuItem value="longest">
+            {maxLifetimeSeconds === null ? 'Never expires' : 'Maximum'}
+          </MenuItem>
         </TextField>
       </Stack>
       <Stack direction="row" className="token-dialog__actions">
@@ -224,13 +238,17 @@ function CreateTokenForm({
 function TokenManager({ owner }: { owner: TokenOwner }) {
   const api = useApi();
   const confirm = useConfirm();
-  const { data: tokens, loading, error: loadError, reload } = useTokens(owner);
+  const { data: list, loading, error: loadError, reload } = useTokens(owner);
   const [created, setCreated] = useState<CreatedApiToken | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const onCreate = async (name: string, expiresAt: string | null) => {
-    setCreated(await api.createToken(owner, { name, expires_at: expiresAt }));
-    await reload();
+    try {
+      setCreated(await api.createToken(owner, { name, expires_at: expiresAt }));
+    } finally {
+      // Also after a refusal: the sign-in may have become too old meanwhile.
+      await reload();
+    }
   };
 
   const onRevoke = async (token: ApiToken) => {
@@ -260,8 +278,12 @@ function TokenManager({ owner }: { owner: TokenOwner }) {
       </Alert>
       {created && <CreatedToken key={created.id} created={created} />}
       <ErrorBanner message={error ?? loadError} />
-      <TokensTable tokens={tokens} loading={loading} onRevoke={(tok) => void onRevoke(tok)} />
-      <CreateTokenForm onCreate={onCreate} />
+      <TokensTable tokens={list.tokens} loading={loading} onRevoke={(tok) => void onRevoke(tok)} />
+      {list.login_required ? (
+        <SsoRequiredNotice reason="recent" />
+      ) : (
+        <CreateTokenForm maxLifetimeSeconds={list.max_lifetime_seconds} onCreate={onCreate} />
+      )}
     </Stack>
   );
 }

@@ -3,9 +3,11 @@ package http
 import (
 	"io/fs"
 	"net/http"
+	"net/netip"
 
 	"github.com/gin-gonic/gin"
 
+	kitauth "nilswitt.dev/tmd-kit/auth"
 	"nilswitt.dev/tmd-kit/health"
 	"nilswitt.dev/tmd-kit/instance"
 	"nilswitt.dev/tmd-units/internal/delivery/http/auth"
@@ -18,17 +20,22 @@ import (
 func (s *Server) Handler(frontend fs.FS, ready *health.Readiness, status *health.Status) http.Handler {
 	engine := newEngine()
 
+	// realIP replaces the address, but leaves the headers ClientAddr reads.
+	limiter := kitauth.NewFailureLimiter(s.cfg.AuthFailures, func(r *http.Request) (netip.Addr, bool) {
+		return s.cfg.ProxyAuth.TrustedProxies.ClientAddr(auth.FromPeer(r))
+	})
+
 	public := routeGroup{engine}
-	requireAuth := fromMiddleware(auth.RequireAuth(s.auth, s.certificates))
+	requireAuth := limiter.Wrap(fromMiddleware(auth.RequireAuth(s.auth, s.certificates)))
 	authed := routeGroup{engine.Group("", requireAuth)}
 	admin := routeGroup{engine.Group("", requireAuth, fromMiddleware(auth.RequireAdmin))}
 
 	s.registerAuthRoutes(public, authed)
 	s.registerTokenRoutes(engine.Group("", requireAuth, s.recordTokenChanges))
 	s.registerAdminRoutes(admin)
-	routeGroup{engine.Group("", fromMiddleware(auth.RequireNotificationAuth(s.auth, s.certificates)))}.
+	routeGroup{engine.Group("", limiter.Wrap(fromMiddleware(auth.RequireNotificationAuth(s.auth, s.certificates))))}.
 		get(notificationEventsPath, s.handleNotificationEvents)
-	routeGroup{engine.Group("", fromMiddleware(auth.RequireWebSocketAuth(s.auth, s.certificates)))}.
+	routeGroup{engine.Group("", limiter.Wrap(fromMiddleware(auth.RequireWebSocketAuth(s.auth, s.certificates))))}.
 		get(unitEventsPath, s.handleUnitEvents)
 	s.registerUnitRoutes(authed)
 

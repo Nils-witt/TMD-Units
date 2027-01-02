@@ -38,7 +38,7 @@ export type TokenOwner = { kind: 'self' } | { kind: 'service'; name: string };
 export interface CreateTokenInput {
   /** Identifies the token, e.g. the device using it; 1 to 200 characters. */
   name: string;
-  /** RFC 3339; null never expires. */
+  /** RFC 3339; null for as long as the server allows. */
   expires_at: string | null;
 }
 
@@ -56,6 +56,15 @@ export interface ApiToken {
   /** Null never expires. */
   expires_at: string | null;
   last_used_at: string | null;
+}
+
+/** GET /api/tokens: the caller's tokens, and what applies to a new one. */
+export interface ApiTokenList {
+  tokens: ApiToken[];
+  /** How long a new token may be valid; null without a limit. */
+  max_lifetime_seconds: number | null;
+  /** The sign-in at the provider is too long ago to create a token. */
+  login_required: boolean;
 }
 
 /** A just-created token: the only time its secret is returned. */

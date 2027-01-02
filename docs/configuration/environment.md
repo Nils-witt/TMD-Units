@@ -38,9 +38,13 @@ The unit position history is kept forever unless `POSITION_HISTORY_RETENTION` is
 | `OIDC_TRUSTED_ISSUERS` | empty | Comma-separated issuers of other applications whose access tokens (for `OIDC_AUDIENCE`) get full access |
 | `OIDC_READONLY_ISSUERS` | empty | Comma-separated issuers whose access tokens, for any audience, may only make GET and HEAD requests, never on admin routes. In the TMD stack, Universam's (the SPA's) |
 | `OIDC_DISCOVERY_TIMEOUT` | `15s` | How long the discovery of every issuer at startup may take |
+| `OIDC_MAX_TOKEN_LIFETIME` | `24h` | Access tokens valid for longer are refused, as a logout that revokes them would be forgotten too early |
 | `OIDC_CACHE_DIR` | empty (`KEYS_DIR`/oidc on a cache) | Keeps the discovery documents and signing keys, so the server starts while the provider cannot be reached. Whoever can write there can forge tokens |
 | `ADMIN_GROUP` | empty | Group whose members are administrators |
-| `OIDC_LOGOUT_RETENTION` | `24h` | How long a back-channel logout is remembered; longer than the provider's access tokens live |
+| `TOKEN_MAX_LIFETIME` | `8760h` | How long an API token may be valid (a year), and is without an expiry. `0` allows tokens that never expire |
+| `TOKEN_LOGIN_MAX_AGE` | `15m` | How recently a user must have signed in at the provider (`auth_time`) to issue an API token. `0` does not ask, for a provider that does not say |
+| `RATE_LIMIT_AUTH_FAILURES_PER_MINUTE` | `60` | Different credentials of one client address (an IPv6 /64) that may be rejected in a minute, per instance, before it gets 429. Credentials accepted within the last hour still work. Behind a reverse proxy it needs `TRUSTED_PROXIES`. `0` disables |
+| `OIDC_LOGOUT_RETENTION` | `48h` | How long a logout is remembered; at least 5 minutes longer than `OIDC_MAX_TOKEN_LIFETIME` and the API's `OFFLINE_PASS_TTL` (the server checks the first only) |
 | `AMQP_LOGOUT_EXCHANGE` | `oidc.logout` | Fanout exchange the back-channel logouts are shared on |
 | `AMQP_LOGOUT_QUEUE` | `oidc.logout.units` | This service's queue on it, shared by its instances |
 | `AMQP_URL` | empty (off) | RabbitMQ for service discovery, sharing back-channel logouts and shutting out disabled users (tokens and client certificates) |
