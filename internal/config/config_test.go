@@ -33,7 +33,7 @@ func TestLoadDefaults(t *testing.T) {
 
 	if cfg.Addr != ":8080" || cfg.DatabaseURL != testDSN || cfg.KeysDir != "./data/keys" ||
 		cfg.OIDC.GroupsClaim != "groups" || cfg.OIDC.AdminGroup != "" || cfg.OIDC.DiscoveryTimeout != 15*time.Second ||
-		cfg.Logout.Retention != 24*time.Hour || cfg.Logout.Queue != "oidc.logout.units" ||
+		cfg.Logout.Retention != 48*time.Hour || cfg.Logout.Queue != "oidc.logout.units" ||
 		cfg.AuditLogRetention != 0 || cfg.PositionHistoryRetention != 0 || len(cfg.Renamed) != 0 {
 		t.Errorf("defaults = %+v", cfg)
 	}
@@ -66,6 +66,7 @@ func TestLoadRejects(t *testing.T) {
 		"scopes without openid":  {"OIDC_SCOPES": "profile email"},
 		"zero discovery timeout": {"OIDC_DISCOVERY_TIMEOUT": "0s"},
 		"zero logout retention":  {"OIDC_LOGOUT_RETENTION": "0s"},
+		"short logout retention": {"OIDC_LOGOUT_RETENTION": "24h"},
 	}
 	for name, vars := range tests {
 		t.Run(name, func(t *testing.T) {

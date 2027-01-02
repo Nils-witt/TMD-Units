@@ -43,8 +43,8 @@ func KeepPeer(next http.Handler) http.Handler {
 	})
 }
 
-// fromPeer returns r with the RemoteAddr that KeepPeer saw.
-func fromPeer(r *http.Request) *http.Request {
+// FromPeer returns r with the RemoteAddr that KeepPeer saw.
+func FromPeer(r *http.Request) *http.Request {
 	peer, ok := r.Context().Value(peerKey{}).(string)
 	if !ok {
 		return r
@@ -84,7 +84,7 @@ func (g guard) serveCertificate(w http.ResponseWriter, r *http.Request, next htt
 		commonName = g.certificates.Authenticator.CommonNameForWebSocket
 	}
 
-	name, ok := commonName(fromPeer(r))
+	name, ok := commonName(FromPeer(r))
 	if !ok {
 		w.Header().Set("WWW-Authenticate", "Bearer")
 		writeAuthError(w, http.StatusUnauthorized, "unauthorized")

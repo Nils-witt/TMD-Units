@@ -107,7 +107,7 @@ func NewAccessTokens(t *testing.T, adminGroup string, readOnly bool) (*oidc.Acce
 
 	mint := func(claims map[string]any) string {
 		all := map[string]any{
-			"iss": issuer, "sub": Subject, "aud": Audience,
+			"iss": issuer, "sub": Subject, "aud": Audience, "azp": Audience, "scope": "openid",
 			"iat": time.Now().Unix(), "exp": time.Now().Add(time.Minute).Unix(),
 		}
 		maps.Copy(all, claims)

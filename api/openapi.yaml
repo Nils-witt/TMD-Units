@@ -301,7 +301,10 @@ paths:
       description: >-
         Issues the caller a token (`tmd_units_api_…`) that authenticates as
         them. The response is the only time the token is shown; the server
-        keeps just its hash.
+        keeps just its hash. Needs a sign-in at the provider within
+        `TOKEN_LOGIN_MAX_AGE`; otherwise the answer is 403 with the type
+        `urn:universam:problem:login-required`. The same holds for the tokens
+        of service accounts.
       operationId: createAPIToken
       requestBody:
         required: true
@@ -2225,8 +2228,15 @@ components:
 
     APITokenList:
       type: object
-      required: [tokens]
+      required: [tokens, max_lifetime_seconds, login_required]
       properties:
+        max_lifetime_seconds:
+          type: [integer, "null"]
+          description: How long a new token may be valid (`TOKEN_MAX_LIFETIME`); null without a limit.
+          example: 31536000
+        login_required:
+          type: boolean
+          description: The caller must sign in at the provider again to issue a token (`TOKEN_LOGIN_MAX_AGE`).
         tokens:
           type: array
           items:
@@ -2244,7 +2254,9 @@ components:
         expires_at:
           type: [string, "null"]
           format: date-time
-          description: When the token stops working; must be in the future. Omit or null for no expiry.
+          description: >-
+            When the token stops working; must be in the future, and at most `max_lifetime_seconds` (see the
+            list) from now. Omitted or null is the latest possible; without a maximum, it never expires.
           example: "2027-01-01T00:00:00Z"
 
     APIToken:

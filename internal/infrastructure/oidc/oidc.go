@@ -33,6 +33,9 @@ type Identity struct {
 	IssuedAt time.Time
 	// ExpiresAt is the token's exp.
 	ExpiresAt time.Time
+	// AuthTime is when the user last entered their credentials at the
+	// provider, zero if unknown.
+	AuthTime time.Time
 }
 
 // parseGroups accepts a list of group names or, as some providers send for

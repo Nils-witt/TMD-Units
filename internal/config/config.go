@@ -16,10 +16,13 @@ import (
 	"github.com/caarlos0/env/v11"
 	"github.com/joho/godotenv"
 
+	"nilswitt.dev/tmd-kit/auth"
 	"nilswitt.dev/tmd-kit/instance"
 	"nilswitt.dev/tmd-kit/logging"
+	"nilswitt.dev/tmd-kit/logout"
 	"nilswitt.dev/tmd-kit/oidcauth"
 	"nilswitt.dev/tmd-kit/proxyauth"
+	"nilswitt.dev/tmd-kit/tokens/tokenhttp"
 )
 
 // Config is the server configuration.
@@ -63,6 +66,12 @@ type Config struct {
 
 	// OIDC is the identity provider everyone signs in at.
 	OIDC OIDC
+
+	// AuthFailures is RATE_LIMIT_AUTH_FAILURES_PER_MINUTE: how many
+	// credentials a client address can try.
+	AuthFailures auth.FailureConfig
+	// Tokens limits the static tokens users issue (TOKEN_*).
+	Tokens tokenhttp.Config
 
 	// Logout shares the provider's back-channel logouts with the other
 	// services.
@@ -108,8 +117,8 @@ type Logout struct {
 	Exchange string `env:"AMQP_LOGOUT_EXCHANGE" envDefault:"oidc.logout"`
 	Queue    string `env:"AMQP_LOGOUT_QUEUE"    envDefault:"oidc.logout.units"`
 	// Retention is how long a logout is remembered: longer than the
-	// provider's access tokens live.
-	Retention time.Duration `env:"OIDC_LOGOUT_RETENTION" envDefault:"24h"`
+	// access tokens and offline passes it revokes live.
+	Retention time.Duration `env:"OIDC_LOGOUT_RETENTION" envDefault:"48h"`
 }
 
 // renamedVars are the variables earlier versions read, with what replaced
@@ -221,8 +230,10 @@ func (c *Config) Validate() error {
 		return err
 	}
 
-	if err := c.Instance.Validate(); err != nil {
-		return err //nolint:wrapcheck // names the variable
+	for _, validate := range []func() error{c.OIDC.Validate, c.validateRetention, c.AuthFailures.Validate, c.Tokens.Validate, c.Instance.Validate} {
+		if err := validate(); err != nil {
+			return err
+		}
 	}
 
 	// A cache must start without the provider. The keys directory is as
@@ -232,6 +243,11 @@ func (c *Config) Validate() error {
 	}
 
 	return c.Discovery.validate()
+}
+
+// validateRetention checks that logouts outlast the access tokens.
+func (c *Config) validateRetention() error {
+	return logout.CheckRetention(c.Logout.Retention, c.OIDC.MaxTokenLifetime) //nolint:wrapcheck // names the variable
 }
 
 func (o OIDC) validate() error {

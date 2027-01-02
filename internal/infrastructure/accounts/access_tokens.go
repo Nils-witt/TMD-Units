@@ -37,7 +37,7 @@ func (s *Service) callerForAccessToken(ctx context.Context, raw string) (Caller,
 
 	op := oidcauth.Principal{
 		Issuer: id.Issuer, Subject: id.Subject, Username: id.PreferredUsername, Email: id.Email, Groups: id.Groups,
-		IssuedAt: id.IssuedAt, ExpiresAt: id.ExpiresAt, SID: id.SID, ReadOnly: id.ReadOnly,
+		IssuedAt: id.IssuedAt, ExpiresAt: id.ExpiresAt, AuthTime: id.AuthTime, SID: id.SID, ReadOnly: id.ReadOnly,
 	}
 
 	return Caller{

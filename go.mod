@@ -12,7 +12,7 @@ require (
 	github.com/jackc/pgx/v5 v5.14.1
 	github.com/joho/godotenv v1.5.1
 	github.com/pressly/goose/v3 v3.30.2
-	nilswitt.dev/tmd-kit v0.3.4-0.20261224174726-df11e71fc869
+	nilswitt.dev/tmd-kit v0.3.4-0.20270102102443-333704e3739d
 )
 
 require (

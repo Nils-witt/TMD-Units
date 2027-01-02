@@ -100,11 +100,9 @@ func (a *AccessTokens) Verify(ctx context.Context, raw string) (Identity, time.T
 		return Identity{}, time.Time{}, false, fmt.Errorf("verify oidc access token: %w", err)
 	}
 
-	// An ID token isn't a bearer credential for an API, even if its
-	// audience happens to match (e.g. when the accepted audience is the
-	// client id); rule out the ones that say what they are: Keycloak's
-	// "typ" claim, or a nonce, which only ID tokens carry.
-	if typ, _ := p.Claims["typ"].(string); typ == "ID" || p.Claims["nonce"] != nil {
+	// The verifier refuses ID tokens by the claims they lack. Keycloak's also
+	// say what they are. A nonce does not: Authentik's access tokens carry one.
+	if typ, _ := p.Claims["typ"].(string); typ == "ID" {
 		return Identity{}, time.Time{}, false, errors.New("id tokens are not accepted as access tokens")
 	}
 
@@ -118,6 +116,7 @@ func (a *AccessTokens) Verify(ctx context.Context, raw string) (Identity, time.T
 		SID:               p.SID,
 		IssuedAt:          p.IssuedAt,
 		ExpiresAt:         p.ExpiresAt,
+		AuthTime:          p.AuthTime,
 	}
 
 	// The claim is read again rather than taken from p.Groups, so a string

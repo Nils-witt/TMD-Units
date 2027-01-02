@@ -30,7 +30,7 @@ func TestAccessTokenVerify(t *testing.T) {
 		{"wrong audience", map[string]any{claimAud: "client"}, true, nil, nil},
 		{"expired", map[string]any{claimExp: time.Now().Add(-time.Minute).Unix()}, true, nil, nil},
 		{"keycloak id token", map[string]any{"typ": "ID"}, true, nil, nil},
-		{"id token with nonce", map[string]any{"nonce": "n"}, true, nil, nil},
+		{"id token", map[string]any{"scope": nil, "azp": nil}, true, nil, nil},
 		{"malformed groups", map[string]any{claimGroups: 42}, true, nil, nil},
 	}
 	for _, tc := range tests {

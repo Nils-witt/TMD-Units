@@ -9,7 +9,7 @@
 
 import type {
   ApiKey,
-  ApiToken,
+  ApiTokenList,
   AuditLogEntry,
   AuditLogQuery,
   CreateApiKeyInput,
@@ -243,10 +243,9 @@ export class ApiClient {
     return this.del(`/api/users/${id}`);
   }
 
-  /** The owner's unexpired API tokens. */
-  async listTokens(owner: TokenOwner): Promise<ApiToken[]> {
-    const { tokens } = await this.getJson<{ tokens: ApiToken[] }>(tokensPath(owner));
-    return tokens;
+  /** The owner's unexpired API tokens, and what applies to a new one. */
+  listTokens(owner: TokenOwner): Promise<ApiTokenList> {
+    return this.getJson(tokensPath(owner));
   }
 
   /** Issues an API token to the owner; its secret is only returned here. */
